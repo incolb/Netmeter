@@ -20,9 +20,19 @@ public enum ShieldCategory
     UrlFilter
 }
 
+[JsonConverter(typeof(JsonStringEnumConverter))]
+public enum ProtectionLevel
+{
+    Light,
+    Balanced,
+    Terminator,
+    Family
+}
+
 public sealed class ShieldConfig
 {
     public bool Enabled { get; set; } = true;
+    public ProtectionLevel Level { get; set; } = ProtectionLevel.Terminator;
     public ShieldMode Mode { get; set; } = ShieldMode.Terminator;
     public bool BlockAds { get; set; } = true;
     public bool AntiBanner { get; set; } = true;
@@ -41,9 +51,52 @@ public sealed class ShieldConfig
     public bool BlockHttpAds { get; set; } = true;
     public string ActiveDnsPreset { get; set; } = "auto";
 
+    /// <summary>1-klik Himoya Darajasini barcha texnik sozlamalarga avtomatik qo'llaydi.</summary>
+    public void ApplyLevel(ProtectionLevel level)
+    {
+        Level = level;
+        Enabled = true;
+        switch (level)
+        {
+            case ProtectionLevel.Light:
+                Mode = ShieldMode.Standard;
+                BlockAds = true; AntiBanner = true; UrlFilterEnabled = false;
+                BlockTrackers = false; BlockMalware = true; BlockTelemetry = false;
+                BlockAdult = false; SmartAntiPorn = false;
+                BlockTlsSni = true; BlockQuic = false; BlockDohBypass = false;
+                BlockCnameCloaking = false; BlockHttpAds = true;
+                break;
+            case ProtectionLevel.Balanced:
+                Mode = ShieldMode.Strict;
+                BlockAds = true; AntiBanner = true; UrlFilterEnabled = true;
+                BlockTrackers = true; BlockMalware = true; BlockTelemetry = true;
+                BlockAdult = false; SmartAntiPorn = false;
+                BlockTlsSni = true; BlockQuic = true; BlockDohBypass = false;
+                BlockCnameCloaking = true; BlockHttpAds = true;
+                break;
+            case ProtectionLevel.Terminator:
+                Mode = ShieldMode.Terminator;
+                BlockAds = true; AntiBanner = true; UrlFilterEnabled = true;
+                BlockTrackers = true; BlockMalware = true; BlockTelemetry = true;
+                BlockAdult = false; SmartAntiPorn = false;
+                BlockTlsSni = true; BlockQuic = true; BlockDohBypass = true;
+                BlockCnameCloaking = true; BlockHttpAds = true;
+                break;
+            case ProtectionLevel.Family:
+                Mode = ShieldMode.Terminator;
+                BlockAds = true; AntiBanner = true; UrlFilterEnabled = true;
+                BlockTrackers = true; BlockMalware = true; BlockTelemetry = true;
+                BlockAdult = true; SmartAntiPorn = true; EnforceSafeSearch = true;
+                BlockTlsSni = true; BlockQuic = true; BlockDohBypass = true;
+                BlockCnameCloaking = true; BlockHttpAds = true;
+                break;
+        }
+    }
+
     public ShieldConfig Clone() => new()
     {
         Enabled = Enabled,
+        Level = Level,
         Mode = Mode,
         BlockAds = BlockAds,
         AntiBanner = AntiBanner,
@@ -145,6 +198,7 @@ public sealed class DnsShieldEngine
     private readonly object _statsLock = new();
 
     private ShieldConfig _config = new();
+    private volatile ShieldConfig _cfgSnap = new();
     private readonly Dictionary<ShieldCategory, HashSet<string>> _sets = new();
     private readonly HashSet<string> _customBlock = new(StringComparer.OrdinalIgnoreCase);
     private readonly HashSet<string> _customAllow = new(StringComparer.OrdinalIgnoreCase);
@@ -189,65 +243,13 @@ public sealed class DnsShieldEngine
     private bool _updatingLists;
     private string _updateMessage = "";
 
-    public bool IsEnabled
-    {
-        get
-        {
-            _rw.EnterReadLock();
-            try { return _config.Enabled; }
-            finally { _rw.ExitReadLock(); }
-        }
-    }
-
-    public bool BlockTlsSni
-    {
-        get
-        {
-            _rw.EnterReadLock();
-            try { return _config.Enabled && _config.BlockTlsSni; }
-            finally { _rw.ExitReadLock(); }
-        }
-    }
-
-    public bool BlockQuic
-    {
-        get
-        {
-            _rw.EnterReadLock();
-            try { return _config.Enabled && _config.BlockQuic; }
-            finally { _rw.ExitReadLock(); }
-        }
-    }
-
-    public bool BlockDohBypass
-    {
-        get
-        {
-            _rw.EnterReadLock();
-            try { return _config.Enabled && _config.BlockDohBypass; }
-            finally { _rw.ExitReadLock(); }
-        }
-    }
-
-    public bool BlockCnameCloaking
-    {
-        get
-        {
-            _rw.EnterReadLock();
-            try { return _config.Enabled && _config.BlockCnameCloaking; }
-            finally { _rw.ExitReadLock(); }
-        }
-    }
-
-    public bool BlockHttpAds
-    {
-        get
-        {
-            _rw.EnterReadLock();
-            try { return _config.Enabled && _config.BlockHttpAds; }
-            finally { _rw.ExitReadLock(); }
-        }
-    }
+    // Lock-free hot-path flaglar (har bir paketda lock olmasdan o'qiladi)
+    public bool IsEnabled => _cfgSnap.Enabled;
+    public bool BlockTlsSni { get { var c = _cfgSnap; return c.Enabled && c.BlockTlsSni; } }
+    public bool BlockQuic { get { var c = _cfgSnap; return c.Enabled && c.BlockQuic; } }
+    public bool BlockDohBypass { get { var c = _cfgSnap; return c.Enabled && c.BlockDohBypass; } }
+    public bool BlockCnameCloaking { get { var c = _cfgSnap; return c.Enabled && c.BlockCnameCloaking; } }
+    public bool BlockHttpAds { get { var c = _cfgSnap; return c.Enabled && c.BlockHttpAds; } }
 
     public static bool IsDirectDohIp(string ip) => !string.IsNullOrEmpty(ip) && DirectDohIps.Contains(ip);
 
@@ -283,7 +285,9 @@ public sealed class DnsShieldEngine
             "*/ads/*", "*/adserver/*", "*/banner/*", "*/banners/*", "*/popunder*",
             "*/clickunder*", "*/teaser/*", "*/tizer/*", "*yandex.ru/clck/*",
             "*yandex.ru/ads/*", "*youtube.com/pagead/*", "*youtube.com/api/stats/ads*",
-            "*vk.com/rtrg*", "*/vast.xml*", "*/prebid*"
+            "*vk.com/rtrg*", "*/vast*", "*/vpaid*", "*/vmap*", "*/preroll*",
+            "*/pre-roll*", "*/midroll*", "*/ima3.js*", "*/adtag*", "*/ad_tag*",
+            "*/video_ad*", "*/videoad*", "*/prebid*"
         };
         int idx = 1;
         foreach (string p in defaults)
@@ -308,7 +312,7 @@ public sealed class DnsShieldEngine
                         if (loaded != null)
                         {
                             _rw.EnterWriteLock();
-                            try { _config = loaded; }
+                            try { _config = loaded; _cfgSnap = loaded.Clone(); }
                             finally { _rw.ExitWriteLock(); }
                         }
                     }
@@ -652,6 +656,7 @@ public sealed class DnsShieldEngine
         {
             _config = cfg.Clone();
             if (_config.SmartAntiPorn) _config.BlockAdult = true;
+            _cfgSnap = _config.Clone();
             if ((_config.SmartAntiPorn || _config.BlockAdult) && _sets[ShieldCategory.Adult].Count < 500)
                 needNsfwDownload = true;
         }
@@ -1041,6 +1046,24 @@ public sealed class DnsShieldEngine
                 cmd.Parameters.AddWithValue("$bq", blockedQ);
                 cmd.Parameters.AddWithValue("$cj", catJson);
                 cmd.Parameters.AddWithValue("$tj", topJson);
+                cmd.ExecuteNonQuery();
+            });
+        }
+        catch { }
+    }
+
+    public void PruneOldStats(int keepDays = 90)
+    {
+        if (_db == null) return;
+        string cutoff = DateTime.Now.Date.AddDays(-Math.Max(7, keepDays)).ToString("yyyy-MM-dd");
+        try
+        {
+            _db.Execute((conn, tx) =>
+            {
+                using var cmd = conn.CreateCommand();
+                cmd.Transaction = tx;
+                cmd.CommandText = "DELETE FROM shield_daily_stats WHERE day < $c;";
+                cmd.Parameters.AddWithValue("$c", cutoff);
                 cmd.ExecuteNonQuery();
             });
         }
@@ -1496,7 +1519,15 @@ public sealed class DnsShieldEngine
             "dsp-rambler.ru", "ad.rambler.ru", "kraken.rambler.ru", "sync.rambler.ru",
             "relap.io", "smi2.ru", "24smi.info", "lentainform.com", "gnezdo.ru", "trafmag.com",
             "hybrid.ai", "astralab.ru", "amberdata.ru", "getintent.com", "rtmark.net", "pushprofit.ru",
-            "tovarro.com", "idealmedia.io", "rs.mail.ru", "use-application-dns.net"
+            "tovarro.com", "idealmedia.io", "rs.mail.ru", "use-application-dns.net",
+            // Video / Translyatsiya Pre-Roll (VAST/VPAID) reklama tarmoqlari
+            "videonow.ru", "uniontraff.com", "beseed.ru", "seedr.com", "boeseed.com", "viboom.com",
+            "adskeeper.co.uk", "adskeeper.com", "moevideo.biz", "playstream.media", "videoroll.net",
+            "vidigital.ru", "gpt.mail.ru", "r.mradx.net", "cdn.exosrv.com", "syndication.exoclick.com",
+            "a.realsrv.com", "a.magsrv.com", "tsyndicate.com", "adspyglass.com", "asg.vid",
+            "alexametrics.com", "clksite.com", "advombat.ru", "mixadvert.com", "advertur.ru",
+            "redtram.com", "actionteaser.ru", "teaser.net", "tizer.net", "rtb-media.ru",
+            "adbetnet.com", "kcdn.click", "pladform.ru"
         });
 
         AddBuiltIn(ShieldCategory.Trackers, new[]

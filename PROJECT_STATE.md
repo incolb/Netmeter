@@ -1,6 +1,6 @@
-# NetMeter 3.2.0 — Loyiha Holati
+# NetMeter 3.3.0 — Loyiha Holati
 
-- **Arxitektura:** `NetMeter.sln` (4 ta loyiha: `NetMeter.Core`, `NetMeter.Service`, `NetMeter`, `NetMeter.Tests`), `Version=3.2.0`.
+- **Arxitektura:** `NetMeter.sln` (4 ta loyiha: `NetMeter.Core`, `NetMeter.Service`, `NetMeter`, `NetMeter.Tests`), `Version=3.3.0`.
 - **Ma'lumotlar bazasi:** SQLite WAL (`NetMeterDb`) + `AppPaths.MigrateLegacyData()` (`%ProgramData%\NetMeter`, `AuthenticatedUserSid` Modify ACL) + `ImportLegacyJsonIfEmpty()` + `EnsureColumnNames()`.
 - **NetLimiter 2.1 (Ravon va Aniq):**
   - `WinDivertEngine`: 5-tuple bog'lanish, big-endian port konvertatsiyasi (`HostPort`), oldindan ochiq ulanishlarni ham `ActiveConnectionsService` orqali darhol tutish.
@@ -59,4 +59,10 @@
   - **Custom Filter URL (`shield_filter_urls`):** foydalanuvchi istagan tashqi Hosts/AdGuard/domen ro'yxati havolasini qo'shishi, yoqib/o'chirishi + 1-klik `StevenBlack`, `OISD NSFW`, `HaGeZi Gambling` presetlari.
   - **Aqlli Anti-Porn & Majburiy SafeSearch:** HaGeZi NSFW 85k+ bazasi + zero-day evristika (`.xxx`/`.porn`/adult tokenlar + `camera`/`essex`/`campus` safe-word himoyasi) + Kernel DNS SafeSearch VIP (`Google 216.239.38.120`, `Bing 204.79.197.220`, `DuckDuckGo 52.149.246.39`) + Yandex/Google/Bing qidiruv URL SafeSearch.
   - **Maxsus Statistika (`ShieldPage` -> 4 tabli Command Center):** `Anti-Banner / URL-Filtr / Anti-Porn / Ad-Hunter` KPI kartalari, 7 kunlik bloklash grafigi (`StatsChart`), modullar ulushi (`DonutChartControl`), ilovalar bo'yicha bloklanganlar (`TopBlockedApps`) va Top 10 domenlar.
+- **NetMeter 3.3.0 — Translyatsiya Pre-Roll Killer, Soddalashtirilgan 4-Darajali UI & Modulli Backend:**
+  - **Translyatsiya / Video Pre-Roll Terminator (`BrowserTerminatorService` MAIN world `main_hunter.js` + `hunter.js` + `DnsShieldEngine`):**
+    - `fetch` va `XMLHttpRequest` VAST/VPAID/VMAP/IMA so'rovlarini sahifaning MAIN JS olamida `0ms` da bo'sh `<VAST version="3.0"></VAST>` ga almashtirib translyatsiyani kutishsiz darhol ochadi.
+    - Hardcode `.mp4` pre-roll videolarni `16x` tezlatib `ended` hodisasi beradi, "Пропустить через N сек" / "Skip" tugmalarini blokdan ochib avtomatik bosadi, YouTube `adPlacements` ni kesadi va MDH video-ad tarmoqlarini (`videonow`, `buzzoola`, `nativeroll`, `viqeo`, `uniontraff`, `adspyglass`, `exosrv`, `*/vast*`, `*/preroll*`) yadro darajasida bloklaydi.
+  - **Soddalashtirilgan `ShieldPage` (Umumiy | Kengaytirilgan):** 4 ta aniq 1-klik **Himoya Darajasi** (`Asosiy` / `Kuchli` / `Terminator` / `Oila (Anti-Porn)`); barcha murakkab sozlamalar `Kengaytirilgan` qismiga tartibli ko'chirildi.
+  - **Modulli & Optimallashtirilgan Backend (`PacketPipeline` + `IPacketInspector` + Lock-Free `_cfgSnap`):** har bir paket lock olmasdan tekshiriladi; kelajakdagi yirik modullar (GeoIP xarita, LAN Radar, Anomaly Detektor, QoS) `IPacketInspector` plagin sifatida to'g'ridan-to'g'ri ulanadi; 90 kunlik DB tozalash va 6 soatlik fon scheduler qo'shildi.
 - **Testlar:** `dotnet test -c Release` — 18/18 o'tdi (0 xato, 0 ogohlantirish).

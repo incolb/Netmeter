@@ -17,6 +17,7 @@ public sealed class WinDivertEngine : IDisposable
     private readonly PacketShaper _shaper;
     private readonly DnsMap _dns;
     private readonly DnsShieldEngine? _shield;
+    private readonly PacketPipeline _pipeline = new();
     private readonly ConcurrentDictionary<string, string> _flowApp = new();
     private readonly ConcurrentDictionary<string, string> _localPortApp = new();
     private readonly ConcurrentDictionary<int, (string Name, long SeenTick)> _pidName = new();
@@ -34,12 +35,18 @@ public sealed class WinDivertEngine : IDisposable
 
     public bool IsRunning { get; private set; }
     public string? Error { get; private set; }
+    public PacketPipeline Pipeline => _pipeline;
 
     public WinDivertEngine(PacketShaper shaper, DnsMap dns, DnsShieldEngine? shield = null)
     {
         _shaper = shaper;
         _dns = dns;
         _shield = shield;
+        if (_shield != null)
+        {
+            _pipeline.Register(new DnsShieldPacketInspector(_shield));
+            _pipeline.Register(new WebAdTerminatorInspector(_shield, _dns));
+        }
     }
 
     public bool Start()
@@ -309,122 +316,33 @@ public sealed class WinDivertEngine : IDisposable
                         app = found;
                     }
 
-                    // 0) Kiruvchi UDP:53 DNS javobida CNAME Cloaking inspektori
-                    if (!addr.Outbound && pkt.Protocol == TlsSniParser.ProtoUdp && pkt.SrcPort == 53)
+                    var ctx = new PacketContext
                     {
-                        if (shield.BlockCnameCloaking &&
-                            DnsPacketCodec.TryExtractResponseCnames(payload, out string qDom, out var cnames))
-                        {
-                            string? badTarget = null;
-                            foreach (string cn in cnames)
-                            {
-                                if (shield.CheckOnly(cn).Blocked) { badTarget = cn; break; }
-                            }
-                            if (badTarget != null)
-                            {
-                                shield.RecordCnameCloakBlock(qDom, badTarget, app);
-                                if (DnsPacketCodec.TryRewriteInboundResponseToBlocked(span, out byte[] rewritten))
-                                {
-                                    fixed (byte* rp = rewritten)
-                                    {
-                                        WinDivertNative.Send(h, rp, (uint)rewritten.Length, out _, ref addr);
-                                    }
-                                }
-                                continue;
-                            }
-                        }
-                        WinDivertNative.Send(h, p, len, out _, ref addr);
-                        continue;
-                    }
+                        RawPacket = span,
+                        Parsed = pkt,
+                        Payload = payload,
+                        Outbound = addr.Outbound,
+                        App = app
+                    };
 
-                    // 1) Chiquvchi DNS UDP:53 so'rovlarini tekshirish (0ms bloklash + Aqlli Anti-Porn SafeSearch VIP)
-                    if (pkt.Protocol == TlsSniParser.ProtoUdp && pkt.DstPort == 53 &&
-                        DnsPacketCodec.TryExtractQuery(payload, out var q))
-                    {
-                        if (shield.TryGetSafeSearchIp(q.Domain, out var vip) &&
-                            DnsPacketCodec.TryBuildSafeSearchResponse(span, vip.A, vip.B, vip.C, vip.D, out byte[] ssResp))
-                        {
-                            var replyAddr = addr;
-                            replyAddr.Outbound = false;
-                            fixed (byte* rp = ssResp)
-                            {
-                                WinDivertNative.Send(h, rp, (uint)ssResp.Length, out _, ref replyAddr);
-                            }
-                            continue;
-                        }
+                    var act = _pipeline.Execute(in ctx);
+                    if (act.Kind == PacketActionKind.Drop)
+                        continue;
 
-                        var dec = shield.Evaluate(q.Domain, app, DnsPacketCodec.QueryTypeName(q.QueryType), "DNS");
-                        if (dec.Blocked)
-                        {
-                            if (DnsPacketCodec.TryBuildBlockedResponse(span, out byte[] resp))
-                            {
-                                var replyAddr = addr;
-                                replyAddr.Outbound = false;
-                                fixed (byte* rp = resp)
-                                {
-                                    WinDivertNative.Send(h, rp, (uint)resp.Length, out _, ref replyAddr);
-                                }
-                            }
-                            continue;
-                        }
-                    }
-                    // 2) QUIC (UDP:443) ni to'xtatish -> brauzerlar 1ms da TCP:443 ga o'tadi va SNI to'liq ko'rinadi
-                    else if (pkt.Protocol == TlsSniParser.ProtoUdp && pkt.DstPort == 443 && shield.BlockQuic)
+                    if (act.Kind == PacketActionKind.InjectReply && act.ReplyPacket is { Length: > 0 } replyBytes)
                     {
+                        var replyAddr = addr;
+                        if (act.FlipDirection) replyAddr.Outbound = !addr.Outbound;
+                        fixed (byte* rp = replyBytes)
+                        {
+                            WinDivertNative.Send(h, rp, (uint)replyBytes.Length, out _, ref replyAddr);
+                        }
                         continue;
-                    }
-                    // 3) DoT / DoQ (853-port) shifrlangan DNS bypass ni yopish
-                    else if ((pkt.Protocol == TlsSniParser.ProtoTcp || pkt.Protocol == TlsSniParser.ProtoUdp) &&
-                             pkt.DstPort == 853 && shield.BlockDohBypass)
-                    {
-                        if (pkt.Protocol == TlsSniParser.ProtoTcp) SendTcpReset(h, span, addr);
-                        continue;
-                    }
-                    // 4) HTTPS TCP:443: Direct DoH IP killer + TLS ClientHello SNI bloklash (0.1ms TCP RST+ACK)
-                    else if (pkt.Protocol == TlsSniParser.ProtoTcp && pkt.DstPort == 443)
-                    {
-                        if (shield.BlockDohBypass && DnsShieldEngine.IsDirectDohIp(pkt.DstIp))
-                        {
-                            shield.Evaluate(pkt.DstIp, app, "DoH", "DoH-IP");
-                            SendTcpReset(h, span, addr);
-                            continue;
-                        }
-                        if (TlsSniParser.TryExtractSni(payload, out string sni))
-                        {
-                            _dns.Add(pkt.DstIp, sni);
-                            if (shield.BlockTlsSni && shield.CheckOnly(sni).Blocked)
-                            {
-                                shield.Evaluate(sni, app, "HTTPS", "SNI");
-                                SendTcpReset(h, span, addr);
-                                continue;
-                            }
-                        }
-                    }
-                    // 5) Oddiy HTTP TCP:80 Host + URL-filtr qoidalari orqali banner/redirect bloklash
-                    else if (pkt.Protocol == TlsSniParser.ProtoTcp && pkt.DstPort == 80 &&
-                             shield.BlockHttpAds && DnsPacketCodec.TryExtractHttpRequest(payload, out string httpHost, out string httpPath))
-                    {
-                        if (shield.EvaluateUrl(httpHost, httpPath, app).Blocked)
-                        {
-                            SendTcpReset(h, span, addr);
-                            continue;
-                        }
                     }
                 }
 
                 WinDivertNative.Send(h, p, len, out _, ref addr);
             }
-        }
-    }
-
-    private static unsafe void SendTcpReset(IntPtr h, ReadOnlySpan<byte> reqSpan, WinDivertAddress addr)
-    {
-        if (!DnsPacketCodec.TryBuildTcpReset(reqSpan, out byte[] rst)) return;
-        var rstAddr = addr;
-        rstAddr.Outbound = false;
-        fixed (byte* rp = rst)
-        {
-            WinDivertNative.Send(h, rp, (uint)rst.Length, out _, ref rstAddr);
         }
     }
 

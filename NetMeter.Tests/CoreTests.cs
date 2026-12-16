@@ -799,5 +799,39 @@ public sealed class CoreTests : IDisposable
             new List<UrlFilterRule> { new() { Pattern = "*/custom-banner/*", Enabled = true } });
         Assert.Contains("*/custom-banner/*", File.ReadAllText(Path.Combine(extDir, "rules.json")));
         Assert.Contains("NM_SAFE_SEARCH = true", File.ReadAllText(Path.Combine(extDir, "hunter.js")));
+        Assert.True(File.Exists(Path.Combine(extDir, "main_hunter.js")));
+        Assert.Contains("<VAST version=\"3.0\"></VAST>", File.ReadAllText(Path.Combine(extDir, "main_hunter.js")));
+
+        // 7. 4 ta Himoya Darajasi (ProtectionLevel) + Modulli PacketPipeline testi
+        var lvlCfg = new ShieldConfig();
+        lvlCfg.ApplyLevel(ProtectionLevel.Light);
+        Assert.False(lvlCfg.BlockQuic);
+        Assert.False(lvlCfg.SmartAntiPorn);
+        lvlCfg.ApplyLevel(ProtectionLevel.Family);
+        Assert.True(lvlCfg.SmartAntiPorn);
+        Assert.True(lvlCfg.BlockDohBypass);
+        Assert.Equal(ShieldMode.Terminator, lvlCfg.Mode);
+
+        // Pre-roll VAST URL-Filter testi
+        Assert.True(shield.EvaluateUrl("stream.example.tv", "/player/preroll/vast.xml", "browser").Blocked);
+
+        // PacketPipeline plagin konveyeri testi (DNS + HTTP:80)
+        var pipe = new PacketPipeline();
+        pipe.Register(new DnsShieldPacketInspector(shield));
+        pipe.Register(new WebAdTerminatorInspector(shield, new DnsMap()));
+
+        Assert.True(TlsSniParser.TryParsePacket(reqPkt, out var parsedG));
+        var pCtx = new PacketContext
+        {
+            RawPacket = reqPkt,
+            Parsed = parsedG,
+            Payload = reqPkt.AsSpan(parsedG.PayloadOffset, parsedG.PayloadLength),
+            Outbound = true,
+            App = "browser"
+        };
+        var pAct = pipe.Execute(in pCtx);
+        Assert.Equal(PacketActionKind.InjectReply, pAct.Kind);
+        Assert.True(pipe.InspectedCount >= 1);
+        Assert.True(pipe.RepliedCount >= 1);
     }
 }
