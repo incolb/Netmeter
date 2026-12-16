@@ -3,7 +3,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:v="clr-namespace:TrafficMonitor.Views"
         xmlns:svc="clr-namespace:TrafficMonitor.Services"
-        Title="NetMeter" Width="1020" Height="700" MinWidth="820" MinHeight="560"
+        Title="NetMeter" Width="1080" Height="730" MinWidth="860" MinHeight="580"
         WindowStartupLocation="CenterScreen"
         Background="{DynamicResource Bg}" Foreground="{DynamicResource TextPrimary}"
         FontFamily="{DynamicResource UiFontFamily}" UseLayoutRounding="True">
@@ -13,54 +13,105 @@
                 <ScaleTransform x:Name="RootScale" ScaleX="1" ScaleY="1" />
             </Grid.RenderTransform>
             <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="230" />
+                <ColumnDefinition x:Name="SidebarCol" Width="236" />
                 <ColumnDefinition Width="*" />
             </Grid.ColumnDefinitions>
 
             <Border Grid.Column="0" Background="{DynamicResource Sidebar}"
                     BorderBrush="{DynamicResource CardBorder}" BorderThickness="0,0,1,0">
-                <DockPanel Margin="16,20,16,16" LastChildFill="True">
-                    <StackPanel DockPanel.Dock="Top" Margin="8,4,8,16" Orientation="Horizontal">
-                        <Image Source="pack://application:,,,/Assets/logo.png" Width="38" Height="38"
-                               RenderOptions.BitmapScalingMode="HighQuality" />
-                        <TextBlock Text="NetMeter" FontSize="18" FontWeight="Bold" Margin="12,0,0,0"
-                                   VerticalAlignment="Center" Foreground="{DynamicResource TextPrimary}" />
-                    </StackPanel>
+                <DockPanel x:Name="SidebarDock" Margin="14,18,14,14" LastChildFill="True">
+                    <DockPanel DockPanel.Dock="Top" Margin="4,2,2,14">
+                        <Button x:Name="CollapseBtn" DockPanel.Dock="Right" Style="{StaticResource IconButton}"
+                                Width="32" Height="32" Content="&#xE700;" Click="OnToggleSidebar"
+                                ToolTip="{Binding [nav_toggle_sidebar], Source={x:Static svc:Loc.Instance}}" />
+                        <StackPanel x:Name="BrandPanel" Orientation="Horizontal">
+                            <Image Source="pack://application:,,,/Assets/logo.png" Width="34" Height="34"
+                                   RenderOptions.BitmapScalingMode="HighQuality" />
+                            <TextBlock x:Name="BrandTitle" Text="NetMeter" FontSize="17.5" FontWeight="Bold" Margin="10,0,0,0"
+                                       VerticalAlignment="Center" Foreground="{DynamicResource TextPrimary}" />
+                        </StackPanel>
+                    </DockPanel>
 
-                    <Button DockPanel.Dock="Top" Style="{StaticResource PillButton}" HorizontalAlignment="Stretch"
-                            Padding="12,7" Margin="0,0,0,14" FontSize="12" Click="OnCommandPaletteClick"
+                    <Button x:Name="CmdBtn" DockPanel.Dock="Top" Style="{StaticResource PillButton}" HorizontalAlignment="Stretch"
+                            Padding="12,7" Margin="0,0,0,12" FontSize="12" Click="OnCommandPaletteClick"
                             Content="{Binding [cmd_shortcut], Source={x:Static svc:Loc.Instance}}" />
 
-                    <Button x:Name="ThemeBtn" DockPanel.Dock="Bottom" Style="{StaticResource IconButton}"
-                            HorizontalAlignment="Left" Margin="4,0,0,0" Click="OnThemeClick" />
+                    <!-- Pastki qism: Jonli Mini Status + Mavzu tugmasi -->
+                    <StackPanel DockPanel.Dock="Bottom">
+                        <Border x:Name="LiveStatusCard" Margin="0,8,0,10" Padding="11,9" CornerRadius="{DynamicResource CtlRadius}"
+                                Background="{DynamicResource SegBg}" BorderBrush="{DynamicResource CardBorder}" BorderThickness="1"
+                                Cursor="Hand" MouseLeftButtonUp="OnStatusCardClick">
+                            <StackPanel>
+                                <DockPanel Margin="0,0,0,5">
+                                    <Border x:Name="ShieldMiniBadge" DockPanel.Dock="Right" Padding="6,2" CornerRadius="6"
+                                            Background="#2210B981">
+                                        <TextBlock x:Name="ShieldMiniText" Text="0" FontSize="10.5" FontWeight="Bold"
+                                                   Foreground="#10B981" Typography.NumeralAlignment="Tabular" />
+                                    </Border>
+                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                        <Ellipse x:Name="LiveOnlineDot" Width="7" Height="7" Fill="#10B981" Margin="0,0,6,0" />
+                                        <TextBlock x:Name="LiveProfileText" Text="Normal" FontSize="11" FontWeight="SemiBold"
+                                                   Foreground="{DynamicResource TextSecondary}" />
+                                    </StackPanel>
+                                </DockPanel>
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock x:Name="SideDownText" Text="↓ 0" FontSize="11.5" FontWeight="Bold"
+                                               Foreground="{DynamicResource DownBrush}" Typography.NumeralAlignment="Tabular" />
+                                    <TextBlock x:Name="SideUpText" Grid.Column="1" Text="↑ 0" FontSize="11.5" FontWeight="Bold"
+                                               Foreground="{DynamicResource UpBrush}" HorizontalAlignment="Right"
+                                               Typography.NumeralAlignment="Tabular" />
+                                </Grid>
+                            </StackPanel>
+                        </Border>
 
-                    <StackPanel>
-                        <RadioButton x:Name="NavStats" Style="{StaticResource NavButton}" GroupName="nav"
-                                     Tag="&#xE81C;" Checked="OnNavChecked"
-                                     Content="{Binding [nav_stats], Source={x:Static svc:Loc.Instance}}" />
-                        <RadioButton x:Name="NavApps" Style="{StaticResource NavButton}" GroupName="nav"
-                                     Tag="&#xE71D;" Checked="OnNavChecked"
-                                     Content="{Binding [nav_apps], Source={x:Static svc:Loc.Instance}}" />
-                        <RadioButton x:Name="NavLive" Style="{StaticResource NavButton}" GroupName="nav"
-                                     Tag="&#xE895;" Checked="OnNavChecked"
-                                     Content="{Binding [nav_live], Source={x:Static svc:Loc.Instance}}" />
-                        <RadioButton x:Name="NavConnections" Style="{StaticResource NavButton}" GroupName="nav"
-                                     Tag="&#xE701;" Checked="OnNavChecked"
-                                     Content="{Binding [nav_connections], Source={x:Static svc:Loc.Instance}}" />
-                        <RadioButton x:Name="NavSpeed" Style="{StaticResource NavButton}" GroupName="nav"
-                                     Tag="&#xE774;" Checked="OnNavChecked"
-                                     Content="{Binding [nav_speed], Source={x:Static svc:Loc.Instance}}" />
-                        <RadioButton x:Name="NavLimiter" Style="{StaticResource NavButton}" GroupName="nav"
-                                     Tag="&#xE72E;" Checked="OnNavChecked"
-                                     Content="{Binding [nav_limiter], Source={x:Static svc:Loc.Instance}}" />
-                        <RadioButton x:Name="NavSettings" Style="{StaticResource NavButton}" GroupName="nav"
-                                     Tag="&#xE713;" Checked="OnNavChecked"
-                                     Content="{Binding [nav_settings], Source={x:Static svc:Loc.Instance}}" />
+                        <Button x:Name="ThemeBtn" Style="{StaticResource IconButton}"
+                                HorizontalAlignment="Left" Margin="2,0,0,0" Click="OnThemeClick" />
                     </StackPanel>
+
+                    <ScrollViewer VerticalScrollBarVisibility="Auto">
+                        <StackPanel>
+                            <RadioButton x:Name="NavStats" Style="{StaticResource NavButton}" GroupName="nav"
+                                         Tag="&#xE81C;" Checked="OnNavChecked"
+                                         ToolTip="{Binding [nav_stats], Source={x:Static svc:Loc.Instance}}"
+                                         Content="{Binding [nav_stats], Source={x:Static svc:Loc.Instance}}" />
+                            <RadioButton x:Name="NavApps" Style="{StaticResource NavButton}" GroupName="nav"
+                                         Tag="&#xE71D;" Checked="OnNavChecked"
+                                         ToolTip="{Binding [nav_apps], Source={x:Static svc:Loc.Instance}}"
+                                         Content="{Binding [nav_apps], Source={x:Static svc:Loc.Instance}}" />
+                            <RadioButton x:Name="NavLive" Style="{StaticResource NavButton}" GroupName="nav"
+                                         Tag="&#xE895;" Checked="OnNavChecked"
+                                         ToolTip="{Binding [nav_live], Source={x:Static svc:Loc.Instance}}"
+                                         Content="{Binding [nav_live], Source={x:Static svc:Loc.Instance}}" />
+                            <RadioButton x:Name="NavConnections" Style="{StaticResource NavButton}" GroupName="nav"
+                                         Tag="&#xE701;" Checked="OnNavChecked"
+                                         ToolTip="{Binding [nav_connections], Source={x:Static svc:Loc.Instance}}"
+                                         Content="{Binding [nav_connections], Source={x:Static svc:Loc.Instance}}" />
+                            <RadioButton x:Name="NavShield" Style="{StaticResource NavButton}" GroupName="nav"
+                                         Tag="&#xEA18;" Checked="OnNavChecked"
+                                         ToolTip="{Binding [nav_shield], Source={x:Static svc:Loc.Instance}}"
+                                         Content="{Binding [nav_shield], Source={x:Static svc:Loc.Instance}}" />
+                            <RadioButton x:Name="NavSpeed" Style="{StaticResource NavButton}" GroupName="nav"
+                                         Tag="&#xE774;" Checked="OnNavChecked"
+                                         ToolTip="{Binding [nav_speed], Source={x:Static svc:Loc.Instance}}"
+                                         Content="{Binding [nav_speed], Source={x:Static svc:Loc.Instance}}" />
+                            <RadioButton x:Name="NavLimiter" Style="{StaticResource NavButton}" GroupName="nav"
+                                         Tag="&#xE72E;" Checked="OnNavChecked"
+                                         ToolTip="{Binding [nav_limiter], Source={x:Static svc:Loc.Instance}}"
+                                         Content="{Binding [nav_limiter], Source={x:Static svc:Loc.Instance}}" />
+                            <RadioButton x:Name="NavSettings" Style="{StaticResource NavButton}" GroupName="nav"
+                                         Tag="&#xE713;" Checked="OnNavChecked"
+                                         ToolTip="{Binding [nav_settings], Source={x:Static svc:Loc.Instance}}"
+                                         Content="{Binding [nav_settings], Source={x:Static svc:Loc.Instance}}" />
+                        </StackPanel>
+                    </ScrollViewer>
                 </DockPanel>
             </Border>
 
-            <ContentControl x:Name="PageHost" Grid.Column="1" Margin="32,26,32,24" IsTabStop="False" />
+            <ContentControl x:Name="PageHost" Grid.Column="1" Margin="30,24,30,22" IsTabStop="False" />
         </Grid>
 
         <!-- Yuklanish qoplamasi: aylanuvchi belgi (animatsiyalar yoqilgan bo'lsa) -->

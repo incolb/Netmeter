@@ -46,10 +46,25 @@ public partial class CommandPaletteOverlay : UserControl
             new(Loc.T("nav_stats"), "Page", "\uE81C", "stats statistika", () => _owner?.Navigate(DashboardPage.Stats)),
             new(Loc.T("nav_apps"), "Page", "\uE71D", "apps ilovalar saytlar", () => _owner?.Navigate(DashboardPage.Apps)),
             new(Loc.T("nav_live"), "Page", "\uE895", "live jonli grafik", () => _owner?.Navigate(DashboardPage.Live)),
-            new(Loc.T("nav_connections"), "Page", "\uE701", "connections ulanishlar tcp udp", () => _owner?.Navigate(DashboardPage.Connections)),
+            new(Loc.T("nav_connections"), "Page", "\uE701", "connections ulanishlar tcp udp flow", () => _owner?.Navigate(DashboardPage.Connections)),
+            new(Loc.T("nav_shield"), "Page", "\uEA18", "shield adblock reklama dns blok treker", () => _owner?.Navigate(DashboardPage.Shield)),
             new(Loc.T("nav_speed"), "Page", "\uE774", "speed tezlik ping", () => _owner?.Navigate(DashboardPage.Speed)),
             new(Loc.T("nav_limiter"), "Page", "\uE72E", "limiter netlimiter cheklov", () => _owner?.Navigate(DashboardPage.Limiter)),
             new(Loc.T("nav_settings"), "Page", "\uE713", "settings sozlamalar", () => _owner?.Navigate(DashboardPage.Settings)),
+
+            new($"{Loc.T("shield_title")} ({(app.LatestSnapshot?.Shield?.Enabled == true ? "OFF" : "ON")})", "Shield", "\uEA18", "shield adblock toggle reklama", () =>
+            {
+                _ = Task.Run(() =>
+                {
+                    var snap = app.Backend.GetShieldSnapshot();
+                    var cfg = snap.Config.Clone();
+                    cfg.Enabled = !cfg.Enabled;
+                    app.Backend.UpdateShieldConfig(cfg);
+                });
+            }),
+            new(Loc.T("shield_update_lists"), "Shield", "\uE895", "update adblock lists filter", () => _ = Task.Run(() => app.Backend.UpdateShieldLists())),
+            new("DNS → AdGuard DNS (AdBlock)", "Shield", "\uE774", "dns adguard block ads", () => _ = Task.Run(() => app.Backend.ApplyDnsPreset("adguard"))),
+            new(Loc.T("nav_toggle_sidebar"), "View", "\uE700", "sidebar collapse compact menyu", () => _owner?.ToggleSidebar()),
 
             new($"{Loc.T("tray_kill_switch")} ({(app.Settings.KillSwitch ? "OFF" : "ON")})", "Action", "\uE711", "kill switch block internet", () =>
             {

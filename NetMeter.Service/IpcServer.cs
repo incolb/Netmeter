@@ -182,6 +182,28 @@ public sealed class IpcServer : IDisposable
                     return Ok(_backend.CheckUpdateNow());
                 case "apply_update":
                     return Ok(_backend.ApplyUpdateNow());
+                case "shield_snapshot":
+                    return Ok(_backend.GetShieldSnapshot());
+                case "shield_config":
+                    var scfg = Deserialize<ShieldConfig>(req.Payload);
+                    if (scfg != null) _backend.UpdateShieldConfig(scfg);
+                    return new IpcResponse(true);
+                case "shield_add_rule":
+                    var srule = Deserialize<ShieldCustomRuleCmd>(req.Payload);
+                    if (srule != null) _backend.AddShieldCustomRule(srule.Domain, srule.IsAllow);
+                    return new IpcResponse(true);
+                case "shield_remove_rule":
+                    var sdom = Deserialize<string>(req.Payload);
+                    if (sdom != null) _backend.RemoveShieldCustomRule(sdom);
+                    return new IpcResponse(true);
+                case "shield_update_lists":
+                    return Ok(_backend.UpdateShieldLists());
+                case "shield_clear_stats":
+                    _backend.ClearShieldStats();
+                    return new IpcResponse(true);
+                case "dns_apply_preset":
+                    var dpid = Deserialize<string>(req.Payload);
+                    return Ok(dpid != null ? _backend.ApplyDnsPreset(dpid) : new DnsApplyResult(false, "Invalid preset"));
                 default:
                     return new IpcResponse(false, Error: $"Unknown method: {req.Method}");
             }

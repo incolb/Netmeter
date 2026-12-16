@@ -26,4 +26,11 @@ public interface ITrafficBackend : IDisposable
     void ClearAppStats();
     UpdateStatusDto CheckUpdateNow();
     bool ApplyUpdateNow();
+    ShieldSnapshot GetShieldSnapshot();
+    void UpdateShieldConfig(ShieldConfig config);
+    void AddShieldCustomRule(string domain, bool isAllow);
+    void RemoveShieldCustomRule(string domain);
+    ShieldListUpdateResult UpdateShieldLists();
+    void ClearShieldStats();
+    DnsApplyResult ApplyDnsPreset(string presetId);
 }

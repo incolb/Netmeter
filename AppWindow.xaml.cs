@@ -1,26 +1,32 @@
 using System.ComponentModel;
-using System.Windows.Controls;
 using System.Windows;
+using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Media;
 using System.Windows.Threading;
 using TrafficMonitor.Services;
 using TrafficMonitor.Views;
 
 namespace TrafficMonitor;
 
-/// <summary>Asosiy oyna: chap menyu + Statistika / Jonli / Sozlamalar sahifalari.</summary>
+/// <summary>Asosiy oyna: yig'iladigan jonli chap menyu + 8 ta boshqaruv sahifasi.</summary>
 public partial class AppWindow : Window
 {
+    private readonly App _app = (App)Application.Current;
     private readonly AppSettings _settings = ((App)Application.Current).Settings;
+    private readonly DispatcherTimer _statusTimer = new() { Interval = TimeSpan.FromSeconds(1) };
+
     private StatsPage? _stats;
     private LivePage? _live;
     private ConnectionsPage? _connections;
+    private ShieldPage? _shield;
     private AppsPage? _apps;
     private SpeedPage? _speed;
     private LimiterPage? _limiter;
     private SettingsPage? _settingsPage;
     private bool _forceClose;
     private bool _closing;
+    private bool _sidebarCollapsed;
 
     public AppWindow()
     {
@@ -36,14 +42,61 @@ public partial class AppWindow : Window
         PreviewKeyDown += OnPreviewKeyDown;
         _settings.Changed += OnSettingsChanged;
         Loc.Instance.PropertyChanged += OnLocChanged;
+        _statusTimer.Tick += (_, _) => UpdateLiveSidebarStatus();
         Closed += (_, _) =>
         {
+            _statusTimer.Stop();
             _settings.Changed -= OnSettingsChanged;
             Loc.Instance.PropertyChanged -= OnLocChanged;
         };
 
         UpdateThemeButton();
+        UpdateLiveSidebarStatus();
+        _statusTimer.Start();
     }
+
+    private void UpdateLiveSidebarStatus()
+    {
+        var (dArr, uArr) = _app.History.Last(1);
+        double d = dArr.Length > 0 ? dArr[0] : 0;
+        double u = uArr.Length > 0 ? uArr[0] : 0;
+        SideDownText.Text = "↓ " + Format.Speed(d, _settings.SpeedUnit);
+        SideUpText.Text = "↑ " + Format.Speed(u, _settings.SpeedUnit);
+
+        var snap = _app.LatestSnapshot;
+        bool online = snap?.IsOnline ?? true;
+        LiveOnlineDot.Fill = new SolidColorBrush(online ? Color.FromRgb(0x10, 0xB9, 0x81) : Color.FromRgb(0xEF, 0x44, 0x44));
+
+        LiveProfileText.Text = _settings.KillSwitch
+            ? "Kill Switch"
+            : _settings.ActiveProfile.ToString();
+
+        var sh = snap?.Shield;
+        if (sh != null)
+        {
+            ShieldMiniText.Text = sh.Enabled ? $"🛡 {sh.BlockedToday:N0}" : "🛡 OFF";
+            ShieldMiniBadge.Background = new SolidColorBrush(sh.Enabled
+                ? Color.FromArgb(0x24, 0x10, 0xB9, 0x81)
+                : Color.FromArgb(0x24, 0x94, 0xA3, 0xB8));
+            ShieldMiniText.Foreground = new SolidColorBrush(sh.Enabled
+                ? Color.FromRgb(0x10, 0xB9, 0x81)
+                : Color.FromRgb(0x94, 0xA3, 0xB8));
+        }
+    }
+
+    public void ToggleSidebar()
+    {
+        _sidebarCollapsed = !_sidebarCollapsed;
+        SidebarCol.Width = new GridLength(_sidebarCollapsed ? 72 : 236);
+        BrandPanel.Visibility = _sidebarCollapsed ? Visibility.Collapsed : Visibility.Visible;
+        CmdBtn.Visibility = _sidebarCollapsed ? Visibility.Collapsed : Visibility.Visible;
+        LiveStatusCard.Visibility = _sidebarCollapsed ? Visibility.Collapsed : Visibility.Visible;
+        SidebarDock.Margin = _sidebarCollapsed ? new Thickness(10, 18, 10, 14) : new Thickness(14, 18, 14, 14);
+        ThemeBtn.HorizontalAlignment = _sidebarCollapsed ? HorizontalAlignment.Center : HorizontalAlignment.Left;
+    }
+
+    private void OnToggleSidebar(object sender, RoutedEventArgs e) => ToggleSidebar();
+    private void OnStatusCardClick(object sender, MouseButtonEventArgs e) => Navigate(DashboardPage.Shield);
 
     // ---------- Animatsiyalar ----------
 
@@ -67,7 +120,7 @@ public partial class AppWindow : Window
     {
         if (_forceClose || !Motion.Enabled) return;
 
-        e.Cancel = true; // avval yopilish animatsiyasi, keyin haqiqiy yopish
+        e.Cancel = true;
         if (_closing) return;
         _closing = true;
         Motion.PopOut(LayoutRoot, RootScale, () =>
@@ -77,7 +130,6 @@ public partial class AppWindow : Window
         });
     }
 
-    /// <summary>Dasturdan chiqishda animatsiyasiz yopadi.</summary>
     public void CloseImmediately()
     {
         _forceClose = true;
@@ -93,6 +145,7 @@ public partial class AppWindow : Window
             DashboardPage.Apps => _apps ??= new AppsPage(),
             DashboardPage.Live => _live ??= new LivePage(),
             DashboardPage.Connections => _connections ??= new ConnectionsPage(),
+            DashboardPage.Shield => _shield ??= new ShieldPage(),
             DashboardPage.Speed => _speed ??= new SpeedPage(),
             DashboardPage.Limiter => _limiter ??= new LimiterPage(),
             DashboardPage.Settings => _settingsPage ??= new SettingsPage(),
@@ -107,6 +160,7 @@ public partial class AppWindow : Window
             case DashboardPage.Apps: NavApps.IsChecked = true; break;
             case DashboardPage.Live: NavLive.IsChecked = true; break;
             case DashboardPage.Connections: NavConnections.IsChecked = true; break;
+            case DashboardPage.Shield: NavShield.IsChecked = true; break;
             case DashboardPage.Speed: NavSpeed.IsChecked = true; break;
             case DashboardPage.Limiter: NavLimiter.IsChecked = true; break;
             case DashboardPage.Settings: NavSettings.IsChecked = true; break;
@@ -117,11 +171,10 @@ public partial class AppWindow : Window
         {
             Motion.Fade(view, 0, 1, 180);
             view.UpdateLayout();
-            Motion.Stagger(Cards(view)); // kartochkalar birin-ketin paydo bo'ladi
+            Motion.Stagger(Cards(view));
         }
     }
 
-    /// <summary>Sahifaning yuqori darajadagi kartochkalari (CardPanel uslubidagi Border).</summary>
     private IEnumerable<UIElement> Cards(DependencyObject root)
     {
         var cardStyle = TryFindResource("CardPanel") as Style;
@@ -138,6 +191,7 @@ public partial class AppWindow : Window
         if (ReferenceEquals(sender, NavApps)) Navigate(DashboardPage.Apps);
         else if (ReferenceEquals(sender, NavLive)) Navigate(DashboardPage.Live);
         else if (ReferenceEquals(sender, NavConnections)) Navigate(DashboardPage.Connections);
+        else if (ReferenceEquals(sender, NavShield)) Navigate(DashboardPage.Shield);
         else if (ReferenceEquals(sender, NavSpeed)) Navigate(DashboardPage.Speed);
         else if (ReferenceEquals(sender, NavLimiter)) Navigate(DashboardPage.Limiter);
         else if (ReferenceEquals(sender, NavSettings)) Navigate(DashboardPage.Settings);
@@ -175,11 +229,11 @@ public partial class AppWindow : Window
         ThemeManager.ApplyTitleBar(this, _settings.Theme);
         ThemeManager.ApplyBackdrop(this, _settings.Backdrop);
         UpdateThemeButton();
+        UpdateLiveSidebarStatus();
     }
 
     private void OnLocChanged(object? sender, PropertyChangedEventArgs e) => UpdateThemeButton();
 
-    /// <summary>Tugma bosilganda o'tiladigan rejim ikonkasini ko'rsatadi: tungi -> quyosh, kunduzgi -> oy.</summary>
     private void UpdateThemeButton()
     {
         bool dark = _settings.Theme == AppTheme.Dark;

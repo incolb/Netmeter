@@ -505,4 +505,110 @@ public sealed class CoreTests : IDisposable
         Assert.Equal("youtube.com", chromeSites[0].Name);
         Assert.Equal(3200, chromeSites[0].Total);
     }
+
+    [Fact]
+    public void DnsPacketCodec_ParsesQuery_And_BuildsValidBlockedResponse()
+    {
+        byte[] dnsQuery = DnsPacketCodec.BuildSimpleQuery("ads.doubleclick.net", txId: 0xBEEF);
+        Assert.True(DnsPacketCodec.TryExtractQuery(dnsQuery, out var q));
+        Assert.Equal((ushort)0xBEEF, q.TransactionId);
+        Assert.Equal("ads.doubleclick.net", q.Domain);
+        Assert.Equal(DnsPacketCodec.TypeA, q.QueryType);
+
+        // IPv4 + UDP:53 so'rov paketini yig'ish
+        int udpLen = 8 + dnsQuery.Length;
+        int totalLen = 20 + udpLen;
+        byte[] reqPkt = new byte[totalLen];
+        reqPkt[0] = 0x45;
+        reqPkt[2] = (byte)(totalLen >> 8);
+        reqPkt[3] = (byte)(totalLen & 0xFF);
+        reqPkt[8] = 64;
+        reqPkt[9] = TlsSniParser.ProtoUdp;
+        reqPkt[12] = 192; reqPkt[13] = 168; reqPkt[14] = 1; reqPkt[15] = 10; // Src
+        reqPkt[16] = 1; reqPkt[17] = 1; reqPkt[18] = 1; reqPkt[19] = 1;      // Dst
+        reqPkt[20] = 0xD4; reqPkt[21] = 0x31; // SrcPort = 54321
+        reqPkt[22] = 0x00; reqPkt[23] = 53;   // DstPort = 53
+        reqPkt[24] = (byte)(udpLen >> 8);
+        reqPkt[25] = (byte)(udpLen & 0xFF);
+        dnsQuery.CopyTo(reqPkt, 28);
+
+        Assert.True(DnsPacketCodec.TryBuildBlockedResponse(reqPkt, out byte[] respPkt));
+        Assert.True(TlsSniParser.TryParsePacket(respPkt, out var parsed));
+        Assert.Equal("1.1.1.1", parsed.SrcIp);
+        Assert.Equal("192.168.1.10", parsed.DstIp);
+        Assert.Equal(53, parsed.SrcPort);
+        Assert.Equal(54321, parsed.DstPort);
+        // IPv4 header checksum 0 bo'lishi kerak (valid)
+        Assert.Equal((ushort)0, DnsPacketCodec.ComputeChecksum(respPkt.AsSpan(0, 20)));
+        // DNS response flags QR=1, ANCOUNT=1, RDATA=0.0.0.0
+        var dnsResp = respPkt.AsSpan(parsed.PayloadOffset, parsed.PayloadLength);
+        Assert.Equal((ushort)0xBEEF, System.Buffers.Binary.BinaryPrimitives.ReadUInt16BigEndian(dnsResp.Slice(0, 2)));
+        Assert.True((System.Buffers.Binary.BinaryPrimitives.ReadUInt16BigEndian(dnsResp.Slice(2, 2)) & 0x8000) != 0);
+        Assert.Equal((ushort)1, System.Buffers.Binary.BinaryPrimitives.ReadUInt16BigEndian(dnsResp.Slice(6, 2)));
+        Assert.Equal(0, dnsResp[^1] | dnsResp[^2] | dnsResp[^3] | dnsResp[^4]);
+    }
+
+    [Fact]
+    public void DnsShieldEngine_BlocksAdsSubdomains_SupportsWhitelist_Parser_And_Ipc()
+    {
+        using var db = NewDb("shield.db");
+        var shield = new DnsShieldEngine(db, Path.Combine(_tempDir, "shield-lists"));
+        shield.Load();
+
+        // 1. Ichki baza va subdomain suffix match
+        var d1 = shield.Evaluate("pagead.sub.doubleclick.net", "chrome", "A", "DNS");
+        Assert.True(d1.Blocked);
+        Assert.Equal(ShieldCategory.Ads, d1.Category);
+
+        var d2 = shield.Evaluate("vortex.data.microsoft.com", "svchost", "A", "DNS");
+        Assert.True(d2.Blocked);
+        Assert.Equal(ShieldCategory.Telemetry, d2.Category);
+
+        var d3 = shield.Evaluate("github.com", "chrome", "A", "DNS");
+        Assert.False(d3.Blocked);
+
+        // 2. Whitelist ustuvorligi
+        shield.AddCustomRule("doubleclick.net", isAllow: true);
+        Assert.False(shield.CheckOnly("sub.doubleclick.net").Blocked);
+
+        // 3. Shaxsiy Blocklist
+        shield.AddCustomRule("banner.example.uz", isAllow: false);
+        var d4 = shield.Evaluate("cdn.banner.example.uz", "chrome", "A", "DNS");
+        Assert.True(d4.Blocked);
+        Assert.Equal(ShieldCategory.Custom, d4.Category);
+
+        // 4. AdGuard + Hosts ro'yxat parseri
+        var parsed = DnsShieldEngine.ParseBlocklistText("""
+            ! Comment line
+            ||tracker.testsite.org^
+            0.0.0.0 ads.sample.net # inline comment
+            127.0.0.1 localhost
+            plain-ad.domain.io
+            """);
+        Assert.Contains("tracker.testsite.org", parsed);
+        Assert.Contains("ads.sample.net", parsed);
+        Assert.Contains("plain-ad.domain.io", parsed);
+        Assert.DoesNotContain("localhost", parsed);
+
+        // 5. SQLite saqlash va qayta yuklash
+        shield.SaveStats();
+        var shield2 = new DnsShieldEngine(db, Path.Combine(_tempDir, "shield-lists"));
+        shield2.Load();
+        var snap = shield2.GetSnapshot();
+        Assert.True(snap.BlockedToday >= 3);
+        Assert.Contains("banner.example.uz", snap.CustomBlock);
+        Assert.Contains("doubleclick.net", snap.CustomAllow);
+
+        // 6. Named Pipe IPC roundtrip (Shield)
+        using var local = new LocalBackend(startLoops: false, db: db, settings: new AppSettings());
+        string pipeName = "NetMeter.Shield.Pipe." + Guid.NewGuid().ToString("N");
+        using var server = new IpcServer(local, pipeName);
+        server.Start();
+        using var client = new RemotePipeBackend(pipeName, connectTimeoutMs: 2000);
+        client.AddShieldCustomRule("popups.badsite.com", isAllow: false);
+        var remoteSnap = client.GetShieldSnapshot();
+        Assert.Contains("popups.badsite.com", remoteSnap.CustomBlock);
+        client.RemoveShieldCustomRule("popups.badsite.com");
+        Assert.DoesNotContain("popups.badsite.com", client.GetShieldSnapshot().CustomBlock);
+    }
 }

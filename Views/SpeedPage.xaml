@@ -24,8 +24,13 @@
                             <v:GaugeControl x:Name="Gauge" Height="320" />
                             <TextBlock x:Name="PhaseText" HorizontalAlignment="Center" Margin="0,0,0,14"
                                        Foreground="{DynamicResource TextSecondary}" />
-                            <Button x:Name="StartBtn" Style="{StaticResource PillButton}" HorizontalAlignment="Center"
-                                    MinWidth="180" Padding="24,10" Click="OnStartClick" />
+                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
+                                <Button x:Name="StartBtn" Style="{StaticResource PillButton}"
+                                        MinWidth="170" Padding="24,10" Click="OnStartClick" />
+                                <Button x:Name="ShareCardBtn" Style="{StaticResource PillButton}" Margin="10,0,0,0"
+                                        Padding="16,10" Click="OnCopyShareCardClick"
+                                        Content="{Binding [speed_copy_card], Source={x:Static svc:Loc.Instance}}" />
+                            </StackPanel>
                             <TextBlock Style="{StaticResource Hint}" TextWrapping="Wrap" TextAlignment="Center" Margin="0,14,0,0"
                                        Text="{Binding [speed_note], Source={x:Static svc:Loc.Instance}}" />
                         </StackPanel>

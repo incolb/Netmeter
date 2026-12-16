@@ -35,6 +35,16 @@
 
         <Border Grid.Row="1" Style="{StaticResource CardPanel}" Padding="14,10" Margin="0,0,0,14">
             <DockPanel>
+                <Border Style="{StaticResource SegContainer}" DockPanel.Dock="Right" VerticalAlignment="Center" Margin="10,0,0,0">
+                    <StackPanel Orientation="Horizontal">
+                        <RadioButton x:Name="ViewTable" Content="{Binding [conn_view_table], Source={x:Static svc:Loc.Instance}}"
+                                     Style="{StaticResource SegButton}" GroupName="cview" IsChecked="True"
+                                     Checked="OnViewModeChanged" />
+                        <RadioButton x:Name="ViewFlow" Content="{Binding [conn_view_flow], Source={x:Static svc:Loc.Instance}}"
+                                     Style="{StaticResource SegButton}" GroupName="cview"
+                                     Checked="OnViewModeChanged" />
+                    </StackPanel>
+                </Border>
                 <Border Style="{StaticResource SegContainer}" DockPanel.Dock="Right" VerticalAlignment="Center">
                     <StackPanel Orientation="Horizontal">
                         <RadioButton x:Name="FilterAll" Content="{Binding [conn_all], Source={x:Static svc:Loc.Instance}}"
@@ -184,6 +194,8 @@
                         </GridView>
                     </ListView.View>
                 </ListView>
+
+                <v:TrafficFlowControl x:Name="FlowCanvas" Visibility="Collapsed" />
 
                 <TextBlock x:Name="EmptyText" HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="Collapsed"
                            Foreground="{DynamicResource TextSecondary}" FontSize="14"

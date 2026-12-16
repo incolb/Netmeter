@@ -14,6 +14,11 @@ public sealed record IpcResponse(bool Ok, string? Payload = null, string? Error 
 
 public sealed record AppRowDto(string Name, string? Path, double DownBps, double UpBps, long TodayDown, long TodayUp, string LimitText, bool Blocked);
 
+public sealed record ShieldSummaryDto(bool Enabled, long BlockedToday, long QueriesToday, long SavedBytesToday, int TotalRules);
+public sealed record ShieldCustomRuleCmd(string Domain, bool IsAllow);
+public sealed record ShieldListUpdateResult(bool Ok, int AddedDomains, string Message);
+public sealed record DnsApplyResult(bool Ok, string Message);
+
 public sealed record BackendSnapshot(
     double DownBps,
     double UpBps,
@@ -35,7 +40,8 @@ public sealed record BackendSnapshot(
     List<AlertItem> Alerts,
     UpdateStatusDto? Update = null,
     List<ScheduleRule>? Schedules = null,
-    List<OutageRecord>? RecentOutages = null);
+    List<OutageRecord>? RecentOutages = null,
+    ShieldSummaryDto? Shield = null);
 
 public sealed record ResolveAskCmd(string App, bool Allow, bool Remember);
 public sealed record SetKillSwitchCmd(bool Enabled);

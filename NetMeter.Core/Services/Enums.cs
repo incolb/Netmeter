@@ -46,4 +46,4 @@ public enum LimiterProfile { Normal, Gaming, Work, Strict }
 [JsonConverter(typeof(JsonStringEnumConverter))]
 public enum WindowBackdrop { Default, Mica, Acrylic }
 
-public enum DashboardPage { Stats, Apps, Live, Connections, Speed, Limiter, Settings }
+public enum DashboardPage { Stats, Apps, Live, Connections, Shield, Speed, Limiter, Settings }

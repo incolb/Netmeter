@@ -151,6 +151,21 @@ public sealed class NetMeterDb : IDisposable
                     id TEXT PRIMARY KEY,
                     json TEXT NOT NULL
                 );
+                CREATE TABLE IF NOT EXISTS shield_meta (
+                    key TEXT PRIMARY KEY,
+                    value TEXT NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS shield_custom_rules (
+                    domain TEXT PRIMARY KEY,
+                    is_allow INTEGER NOT NULL DEFAULT 0
+                );
+                CREATE TABLE IF NOT EXISTS shield_daily_stats (
+                    day TEXT PRIMARY KEY,
+                    total_queries INTEGER NOT NULL DEFAULT 0,
+                    blocked_queries INTEGER NOT NULL DEFAULT 0,
+                    categories_json TEXT NOT NULL DEFAULT '{}',
+                    top_json TEXT NOT NULL DEFAULT '[]'
+                );
                 """;
             cmd.ExecuteNonQuery();
             EnsureColumnNames(conn);

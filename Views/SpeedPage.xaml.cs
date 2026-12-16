@@ -500,6 +500,68 @@ public partial class SpeedPage : UserControl
     private void OnOverlayDown(object sender, System.Windows.Input.MouseButtonEventArgs e) => CloseDetail();
     private void OnCloseDetail(object sender, RoutedEventArgs e) => CloseDetail();
 
+    private async void OnCopyShareCardClick(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            const int w = 680, h = 340;
+            var dv = new DrawingVisual();
+            using (var dc = dv.RenderOpen())
+            {
+                var bg = new LinearGradientBrush(Color.FromRgb(0x0B, 0x10, 0x1D), Color.FromRgb(0x16, 0x1F, 0x35), 40);
+                dc.DrawRoundedRectangle(bg, new Pen(new SolidColorBrush(Color.FromArgb(90, 56, 189, 248)), 1.6), new Rect(0, 0, w, h), 20, 20);
+
+                // Yumshoq burchak nurlari
+                var glow1 = new RadialGradientBrush(Color.FromArgb(65, 56, 189, 248), Colors.Transparent);
+                dc.DrawEllipse(glow1, null, new Point(120, 40), 220, 140);
+                var glow2 = new RadialGradientBrush(Color.FromArgb(55, 251, 146, 60), Colors.Transparent);
+                dc.DrawEllipse(glow2, null, new Point(560, 290), 220, 140);
+
+                var tfBold = new Typeface(new FontFamily("Segoe UI"), FontStyles.Normal, FontWeights.Bold, FontStretches.Normal);
+                var tfSemi = new Typeface(new FontFamily("Segoe UI"), FontStyles.Normal, FontWeights.SemiBold, FontStretches.Normal);
+                var white = Brushes.White;
+                var muted = new SolidColorBrush(Color.FromRgb(0x94, 0xA3, 0xB8));
+                var cyan = new SolidColorBrush(Color.FromRgb(0x38, 0xBD, 0xF8));
+                var orange = new SolidColorBrush(Color.FromRgb(0xFB, 0x92, 0x3C));
+                var emerald = new SolidColorBrush(Color.FromRgb(0x34, 0xD3, 0x99));
+
+                dc.DrawText(new FormattedText("NetMeter 3.0  •  Speed Test", CultureInfo.CurrentUICulture, FlowDirection.LeftToRight, tfBold, 20, white, 1.0), new Point(32, 26));
+                dc.DrawText(new FormattedText(DateTime.Now.ToString("yyyy-MM-dd HH:mm"), CultureInfo.CurrentUICulture, FlowDirection.LeftToRight, tfSemi, 13, muted, 1.0), new Point(w - 165, 31));
+
+                // 4 ta metrika kartasi
+                DrawShareMetric(dc, new Rect(32, 82, 298, 108), "DOWNLOAD", DownText.Text, cyan, tfBold, tfSemi, muted);
+                DrawShareMetric(dc, new Rect(350, 82, 298, 108), "UPLOAD", UpText.Text, orange, tfBold, tfSemi, muted);
+                DrawShareMetric(dc, new Rect(32, 206, 194, 86), "PING", PingText.Text, emerald, tfBold, tfSemi, muted);
+                DrawShareMetric(dc, new Rect(242, 206, 194, 86), "JITTER", JitterText.Text, white, tfBold, tfSemi, muted);
+
+                string isp = string.IsNullOrWhiteSpace(IspText.Text) ? "NetMeter" : IspText.Text;
+                DrawShareMetric(dc, new Rect(452, 206, 196, 86), "ISP / GEO", isp.Length > 18 ? isp[..17] + "…" : isp, muted, tfSemi, tfSemi, muted, 16);
+
+                dc.DrawText(new FormattedText("github.com/incolb/Netmeter", CultureInfo.CurrentUICulture, FlowDirection.LeftToRight, tfSemi, 11.5, muted, 1.0), new Point(32, h - 30));
+            }
+
+            var bmp = new System.Windows.Media.Imaging.RenderTargetBitmap(w, h, 96, 96, PixelFormats.Pbgra32);
+            bmp.Render(dv);
+            bmp.Freeze();
+            Clipboard.SetImage(bmp);
+
+            string prev = Loc.T("speed_copy_card");
+            ShareCardBtn.Content = "✓ " + Loc.T("speed_copied");
+            await Task.Delay(1800);
+            ShareCardBtn.Content = prev;
+        }
+        catch { }
+    }
+
+    private static void DrawShareMetric(DrawingContext dc, Rect r, string label, string val, Brush valBrush,
+        Typeface tfBold, Typeface tfSemi, Brush muted, double valSize = 28)
+    {
+        dc.DrawRoundedRectangle(new SolidColorBrush(Color.FromArgb(40, 255, 255, 255)),
+            new Pen(new SolidColorBrush(Color.FromArgb(45, 255, 255, 255)), 1), r, 14, 14);
+        dc.DrawText(new FormattedText(label, CultureInfo.CurrentUICulture, FlowDirection.LeftToRight, tfSemi, 11, muted, 1.0), new Point(r.Left + 16, r.Top + 14));
+        dc.DrawText(new FormattedText(string.IsNullOrWhiteSpace(val) ? "—" : val, CultureInfo.CurrentUICulture, FlowDirection.LeftToRight, tfBold, valSize, valBrush, 1.0), new Point(r.Left + 16, r.Top + 38));
+    }
+
     private void CloseDetail()
     {
         _detailCts?.Cancel();

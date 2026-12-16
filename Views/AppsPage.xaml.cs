@@ -43,6 +43,8 @@ public sealed class UsageRowVm : INotifyPropertyChanged
     public object? Icon { get => _icon; set => Set(ref _icon, value, nameof(Icon), nameof(NoIcon), nameof(IconSize)); }
     public bool IsExpanded { get => _isExpanded; set => Set(ref _isExpanded, value, nameof(IsExpanded)); }
     public string ExpandedSitesText { get => _expandedSitesText; set => Set(ref _expandedSitesText, value, nameof(ExpandedSitesText)); }
+    public bool IsAppRow { get; set; } = true;
+    public bool IsSiteRow { get; set; }
     public double IconSize => _icon is System.Windows.Media.Imaging.BitmapSource b && b.PixelWidth < 48 ? 20 : 28;
     public bool NoIcon => _icon == null;
 
@@ -140,10 +142,48 @@ public partial class AppsPage : UserControl
 
     private void OnAppRowClick(object sender, MouseButtonEventArgs e)
     {
-        if (_view != "apps") return;
+        if (e.OriginalSource is DependencyObject dep && FindParentButton(dep) != null) return;
+        if (_view == "platforms") return;
         if (sender is not FrameworkElement { DataContext: UsageRowVm vm }) return;
         _expandedKey = _expandedKey == vm.Key ? null : vm.Key;
         Refresh();
+    }
+
+    private static Button? FindParentButton(DependencyObject obj)
+    {
+        DependencyObject? cur = obj;
+        while (cur != null)
+        {
+            if (cur is Button b) return b;
+            cur = VisualTreeHelper.GetParent(cur);
+        }
+        return null;
+    }
+
+    private void OnQuickOpenLimiter(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button { Tag: UsageRowVm vm }) return;
+        if (Window.GetWindow(this) is AppWindow win) win.NavigateToLimiterApp(vm.Key);
+    }
+
+    private void OnQuickBlockApp(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button { Tag: UsageRowVm vm }) return;
+        string? path = _app.Hub.Usage.GetPath(vm.Key);
+        _ = Task.Run(() => _app.Backend.UpsertRule(new LimitRule
+        {
+            App = vm.Key,
+            ExePath = path ?? "",
+            ManualBlock = true,
+            Enabled = true
+        }));
+    }
+
+    private void OnQuickBlockSite(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button { Tag: UsageRowVm vm }) return;
+        _ = Task.Run(() => _app.Backend.AddShieldCustomRule(vm.Key, isAllow: false));
+        vm.ExpandedSitesText = $"🛡 {vm.Key} — {Loc.T("shield_site_blocked_msg")}";
     }
 
     private void OnRestartAdmin(object sender, RoutedEventArgs e) => _app.RestartAsAdmin();
@@ -264,14 +304,20 @@ public partial class AppsPage : UserControl
                 if (i < _rows.Count) _rows[i] = vm; else _rows.Add(vm);
             }
 
-            bool exp = _view == "apps" && string.Equals(_expandedKey, it.Name, StringComparison.OrdinalIgnoreCase);
+            bool exp = (_view is "apps" or "sites") && string.Equals(_expandedKey, it.Name, StringComparison.OrdinalIgnoreCase);
+            vm.IsAppRow = _view == "apps";
+            vm.IsSiteRow = _view == "sites";
             vm.IsExpanded = exp;
-            if (exp)
+            if (exp && _view == "apps")
             {
                 var appSites = _app.Hub.Usage.SitesForApp(it.Name, from, to, 12);
                 vm.ExpandedSitesText = appSites.Count == 0
                     ? Loc.T("apps_no_sites")
                     : string.Join("   ·   ", appSites.Select(s => $"{s.Name} ({Format.Volume(s.Total, unit)})"));
+            }
+            else if (exp && _view == "sites")
+            {
+                vm.ExpandedSitesText = $"{it.Name}  •  ↓ {down}  ↑ {up}";
             }
         }
         while (_rows.Count > items.Count) _rows.RemoveAt(_rows.Count - 1);

@@ -16,6 +16,7 @@ public sealed class WinDivertEngine : IDisposable
 {
     private readonly PacketShaper _shaper;
     private readonly DnsMap _dns;
+    private readonly DnsShieldEngine? _shield;
     private readonly ConcurrentDictionary<string, string> _flowApp = new();
     private readonly ConcurrentDictionary<string, string> _localPortApp = new();
     private readonly ConcurrentDictionary<int, (string Name, long SeenTick)> _pidName = new();
@@ -28,14 +29,16 @@ public sealed class WinDivertEngine : IDisposable
     private IntPtr _flowHandle = IntPtr.Zero;
     private IntPtr _sniHandle = IntPtr.Zero;
     private IntPtr _netHandle = IntPtr.Zero;
+    private IntPtr _dnsHandle = IntPtr.Zero;
 
     public bool IsRunning { get; private set; }
     public string? Error { get; private set; }
 
-    public WinDivertEngine(PacketShaper shaper, DnsMap dns)
+    public WinDivertEngine(PacketShaper shaper, DnsMap dns, DnsShieldEngine? shield = null)
     {
         _shaper = shaper;
         _dns = dns;
+        _shield = shield;
     }
 
     public bool Start()
@@ -139,6 +142,30 @@ public sealed class WinDivertEngine : IDisposable
                 CloseHandle(ref _netHandle);
             }
 
+            bool needDns = _shield?.IsEnabled == true;
+            if (needDns && _dnsHandle == IntPtr.Zero)
+            {
+                // Faqat DNS (UDP:53) va TLS ClientHello (TCP:443, 0x16 0x03) paketlarini tutamiz — yuklab olish tezligiga ta'sir 0%
+                var dh = WinDivertNative.Open(
+                    "outbound and ((udp.DstPort == 53 and udp.PayloadLength >= 17) or (tcp.DstPort == 443 and tcp.PayloadLength >= 43 and tcp.Payload[0] == 0x16 and tcp.Payload[1] == 0x03))",
+                    WinDivertLayer.Network, 200, WinDivertFlags.None);
+                if (dh == IntPtr.Zero || dh == new IntPtr(-1))
+                {
+                    dh = WinDivertNative.Open(
+                        "outbound and udp.DstPort == 53 and udp.PayloadLength >= 17",
+                        WinDivertLayer.Network, 200, WinDivertFlags.None);
+                }
+                if (dh != IntPtr.Zero && dh != new IntPtr(-1))
+                {
+                    _dnsHandle = dh;
+                    Task.Run(() => DnsShieldLoop(dh, ct), ct);
+                }
+            }
+            else if (!needDns && _dnsHandle != IntPtr.Zero)
+            {
+                CloseHandle(ref _dnsHandle);
+            }
+
             loops++;
             // Har ~60 soniyada xotira va qayta ishlatilgan PID keshini tozalaymiz
             if (loops % 120 == 0)
@@ -222,6 +249,66 @@ public sealed class WinDivertEngine : IDisposable
         }
     }
 
+    private unsafe void DnsShieldLoop(IntPtr h, CancellationToken ct)
+    {
+        var shield = _shield;
+        if (shield == null) return;
+        byte[] buf = new byte[65535];
+        fixed (byte* p = buf)
+        {
+            while (!ct.IsCancellationRequested)
+            {
+                if (!WinDivertNative.Recv(h, p, (uint)buf.Length, out uint len, out var addr)) break;
+                var span = new ReadOnlySpan<byte>(buf, 0, (int)len);
+
+                if (TlsSniParser.TryParsePacket(span, out var pkt) && pkt.PayloadLength > 0)
+                {
+                    var payload = span.Slice(pkt.PayloadOffset, pkt.PayloadLength);
+                    string app = "";
+                    string fullKey = $"{pkt.Protocol}:{pkt.SrcPort}:{pkt.DstIp}:{pkt.DstPort}";
+                    if (_flowApp.TryGetValue(fullKey, out var found) ||
+                        _localPortApp.TryGetValue($"{pkt.Protocol}:{pkt.SrcPort}", out found))
+                    {
+                        app = found;
+                    }
+
+                    // 1) DNS UDP:53 so'rovlarini tekshirish va 0ms da bloklash
+                    if (pkt.Protocol == TlsSniParser.ProtoUdp && pkt.DstPort == 53 &&
+                        DnsPacketCodec.TryExtractQuery(payload, out var q))
+                    {
+                        var dec = shield.Evaluate(q.Domain, app, DnsPacketCodec.QueryTypeName(q.QueryType), "DNS");
+                        if (dec.Blocked)
+                        {
+                            if (DnsPacketCodec.TryBuildBlockedResponse(span, out byte[] resp))
+                            {
+                                var replyAddr = addr;
+                                replyAddr.Outbound = false;
+                                fixed (byte* rp = resp)
+                                {
+                                    WinDivertNative.Send(h, rp, (uint)resp.Length, out _, ref replyAddr);
+                                }
+                            }
+                            continue; // Asl DNS so'rovni tashqariga yubormaymiz
+                        }
+                    }
+                    // 2) HTTPS TCP:443 TLS ClientHello SNI bloklash (keshlangan IP yoki DoH ni ham tutadi)
+                    else if (pkt.Protocol == TlsSniParser.ProtoTcp && pkt.DstPort == 443 &&
+                             TlsSniParser.TryExtractSni(payload, out string sni))
+                    {
+                        _dns.Add(pkt.DstIp, sni);
+                        if (shield.BlockTlsSni && shield.CheckOnly(sni).Blocked)
+                        {
+                            shield.Evaluate(sni, app, "HTTPS", "SNI");
+                            continue; // TLS ulanishni darhol uzamiz
+                        }
+                    }
+                }
+
+                WinDivertNative.Send(h, p, len, out _, ref addr);
+            }
+        }
+    }
+
     /// <summary>WinDivert 2.2 FLOW manzilidan (big-endian portlar!) host-order 5-tuple kalitini quradi.</summary>
     public static ushort HostPort(ushort networkOrderPort) => BinaryPrimitives.ReverseEndianness(networkOrderPort);
 
@@ -277,6 +364,7 @@ public sealed class WinDivertEngine : IDisposable
     {
         IsRunning = false;
         try { _cts?.Cancel(); } catch { }
+        CloseHandle(ref _dnsHandle);
         CloseHandle(ref _netHandle);
         CloseHandle(ref _sniHandle);
         CloseHandle(ref _flowHandle);

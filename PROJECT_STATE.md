@@ -1,6 +1,6 @@
-# NetMeter 2.4.0 — Loyiha Holati
+# NetMeter 3.0.0 — Loyiha Holati
 
-- **Arxitektura:** `NetMeter.sln` (4 ta loyiha: `NetMeter.Core`, `NetMeter.Service`, `NetMeter`, `NetMeter.Tests`), `Version=2.4.0`.
+- **Arxitektura:** `NetMeter.sln` (4 ta loyiha: `NetMeter.Core`, `NetMeter.Service`, `NetMeter`, `NetMeter.Tests`), `Version=3.0.0`.
 - **Ma'lumotlar bazasi:** SQLite WAL (`NetMeterDb`) + `AppPaths.MigrateLegacyData()` (`%ProgramData%\NetMeter`, `AuthenticatedUserSid` Modify ACL) + `ImportLegacyJsonIfEmpty()` + `EnsureColumnNames()`.
 - **NetLimiter 2.1 (Ravon va Aniq):**
   - `WinDivertEngine`: 5-tuple bog'lanish, big-endian port konvertatsiyasi (`HostPort`), oldindan ochiq ulanishlarni ham `ActiveConnectionsService` orqali darhol tutish.
@@ -40,4 +40,12 @@
   10. **Ilovalar qidiruvi va Top-5 Donut (`DonutChartControl`):** interaktiv halqa diagramma + real vaqt qidiruv.
   11. **Trafik sakrashi bildirishnomasi (`AppSpike` + `AlertPopupWindow`):** 1 daqiqada katta sakrashda "1 MB/s cheklash" / "Bloklash" tugmali jonli karta.
   12. **Vaqtbay avtomatik profillar (`ScheduleEngine` + `LimiterPage`):** masalan `09:00–18:00 Work`, `23:00–07:00 Normal` (SQLite + IPC).
-- **Testlar:** `dotnet test -c Release` — 14/14 o'tdi (0 xato, 0 ogohlantirish).
+- **NetMeter 3.0.0 kordinal yangilanishlari:**
+  - **Kernel DNS Shield & Reklama Blokeri (`DnsPacketCodec` + `DnsShieldEngine` + `WinDivertEngine` + `ShieldPage` + `ShieldRadarControl`):**
+    - Butun Windows bo'ylab (brauzer plaginisiz!) UDP:53 DNS so'rovlarini 0 ms kechikishda `0.0.0.0`/`::`/`NXDOMAIN` javob paketi bilan bloklash + HTTPS TCP:443 TLS ClientHello SNI bloklash.
+    - 6 ta kategoriya (`Reklama`, `Trekerlar`, `Zararli saytlar`, `Windows Telemetriya`, `Ijtimoiy tarmoqlar`, `18+`), ichki oflayn baza + 1-klik onlayn filtr yuklash (AdGuard DNS Filter, Peter Lowe, Phishing Army), shaxsiy Blocklist/Whitelist, jonli DNS/SNI oqimi va SQLite WAL kunlik statistikasi.
+    - **1-Klik DNS Switcher & Benchmark (`DnsSwitcherService`):** AdGuard DNS, AdGuard Family, Cloudflare 1.1.1.1, Cloudflare Security, Quad9, Google DNS va DHCP uchun real UDP:53 kechikish sinovi va tizim adapterlariga qo'llash.
+  - **Interaktiv Jonli Grafik (`GraphControl` + `LivePage`):** vertikal gradient fill, sichqoncha hover crosshair + aniq vaqt/tezlik tooltip kartasi, nurli nuqtalar, Peak nishonchasi, Pause/Resume, sichqoncha g'ildiragi bilan Zoom va Download/Upload kartochkasini bosib seriya filtrlash.
+  - **Jonli Tarmoq Oqimi (`TrafficFlowControl` + `ConnectionsPage`):** `Jadval | Oqim (Flow)` ko'rinishi, `This PC → Ilovalar → Port/Protokol` harakatlanuvchi zarrachali Bezier oqimlari, hover highlight va tugunni bosib filtrlash.
+  - **Yig'iladigan Jonli Sidebar (`AppWindow`), `AppsPage` 1-klik amallar va `SpeedPage` Share Card:** 72px/236px yig'iladigan menyu, pastda jonli `↓/↑` + onlayn nuqta + Shield blok hisoblagichi, `AppsPage` da saytni 1 klikda DNS Qalqonda bloklash va `SpeedPage` da natijani brendli PNG kartochka qilib clipboardga nusxalash.
+- **Testlar:** `dotnet test -c Release` — 16/16 o'tdi (0 xato, 0 ogohlantirish).

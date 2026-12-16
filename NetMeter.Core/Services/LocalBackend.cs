@@ -23,6 +23,7 @@ public sealed class LocalBackend : ITrafficBackend
     private readonly UptimeMonitor _uptime;
     private readonly AlertEngine _alerts;
     private readonly ScheduleEngine _schedules;
+    private readonly DnsShieldEngine _shield;
     private readonly ConcurrentDictionary<string, (double DownBps, double UpBps)> _liveRates = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, (long MinuteId, long Bytes)> _minuteAppBytes = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, DateTime> _spikeCooldown = new(StringComparer.OrdinalIgnoreCase);
@@ -48,6 +49,7 @@ public sealed class LocalBackend : ITrafficBackend
     public WinDivertEngine WinDivert => _winDivert;
     public UptimeMonitor Uptime => _uptime;
     public AlertEngine Alerts => _alerts;
+    public DnsShieldEngine Shield => _shield;
 
     public LocalBackend(bool startLoops = true, NetMeterDb? db = null, AppSettings? settings = null, bool fromService = false)
     {
@@ -78,7 +80,10 @@ public sealed class LocalBackend : ITrafficBackend
         };
         _shaper.Load();
 
-        _winDivert = new WinDivertEngine(_shaper, _etw.Dns);
+        _shield = new DnsShieldEngine(_db);
+        _shield.Load();
+
+        _winDivert = new WinDivertEngine(_shaper, _etw.Dns, _shield);
         _limits = new LimitEngine(new WindowsFirewall(), (app, from, to) => _appUsage.AppTotal(app, from, to), db: _db);
         _limits.Load();
         _limits.ResetApplied();
@@ -243,6 +248,7 @@ public sealed class LocalBackend : ITrafficBackend
             _usage.Save();
             _appUsage.Save();
             _minutes.Save();
+            _shield.SaveStats();
 
             var (td, tu) = _usage.Range(now.Date, now.Date);
             var (bf, bt) = _settings.BillingPeriodRange(now);
@@ -284,13 +290,18 @@ public sealed class LocalBackend : ITrafficBackend
         UpdateStatusDto upd;
         lock (_updateLock) upd = _updateStatus;
 
+        var shieldSnap = _shield.GetSnapshot();
+        var shieldSum = new ShieldSummaryDto(
+            shieldSnap.Config.Enabled, shieldSnap.BlockedToday, shieldSnap.QueriesToday,
+            shieldSnap.SavedBytesToday, shieldSnap.TotalRulesCount);
+
         return new BackendSnapshot(
             _lastDownBps, _lastUpBps, td, tu,
             _etw.IsRunning, _winDivert.IsRunning, EtwNetworkMonitor.IsElevated, _etw.Error ?? _winDivert.Error,
             _shaper.KillSwitch, _shaper.AskToConnect, _settings.ActiveProfile,
             _uptime.IsOnline, _uptime.TodayUptimePercent(now),
             appRows, rules, _shaper.Filters, _shaper.PendingApps, _alerts.Recent(30), upd,
-            _schedules.Rules, _uptime.RecentOutages(10));
+            _schedules.Rules, _uptime.RecentOutages(10), shieldSum);
     }
 
     public List<ActiveConnection> GetConnections() => ActiveConnectionsService.GetActiveConnections();
@@ -477,6 +488,31 @@ public sealed class LocalBackend : ITrafficBackend
         return false;
     }
 
+    public ShieldSnapshot GetShieldSnapshot() => _shield.GetSnapshot();
+    public void UpdateShieldConfig(ShieldConfig config) => _shield.UpdateConfig(config);
+    public void AddShieldCustomRule(string domain, bool isAllow) => _shield.AddCustomRule(domain, isAllow);
+    public void RemoveShieldCustomRule(string domain) => _shield.RemoveCustomRule(domain);
+
+    public ShieldListUpdateResult UpdateShieldLists()
+    {
+        var r = _shield.UpdateOnlineListsAsync().GetAwaiter().GetResult();
+        return new ShieldListUpdateResult(r.Ok, r.AddedDomains, r.Message);
+    }
+
+    public void ClearShieldStats() => _shield.ClearTodayStats();
+
+    public DnsApplyResult ApplyDnsPreset(string presetId)
+    {
+        var r = DnsSwitcherService.ApplyPreset(presetId);
+        if (r.Ok)
+        {
+            var cfg = _shield.GetSnapshot().Config;
+            cfg.ActiveDnsPreset = presetId;
+            _shield.UpdateConfig(cfg);
+        }
+        return new DnsApplyResult(r.Ok, r.Message);
+    }
+
     public void Dispose()
     {
         _cts?.Cancel();
@@ -484,6 +520,7 @@ public sealed class LocalBackend : ITrafficBackend
         _usage.Save();
         _appUsage.Save();
         _minutes.Save();
+        _shield.SaveStats();
         _winDivert.Dispose();
         _etw.Dispose();
         _uptime.Dispose();

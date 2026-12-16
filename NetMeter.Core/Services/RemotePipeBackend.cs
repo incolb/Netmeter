@@ -96,5 +96,17 @@ public sealed class RemotePipeBackend : ITrafficBackend
     public void ClearAppStats() => CallVoid("clear_app_stats");
     public UpdateStatusDto CheckUpdateNow() => Call("check_update", fallback: new UpdateStatusDto("Error", UpdateChecker.CurrentVersion, Error: "Service unavailable"));
     public bool ApplyUpdateNow() => Call("apply_update", fallback: false);
+    public ShieldSnapshot GetShieldSnapshot() =>
+        Call("shield_snapshot", fallback: new ShieldSnapshot(
+            new ShieldConfig(), 0, 0, 0, 0, null, false, "",
+            new(), new(), new(), new(), new()));
+    public void UpdateShieldConfig(ShieldConfig config) => CallVoid("shield_config", config);
+    public void AddShieldCustomRule(string domain, bool isAllow) => CallVoid("shield_add_rule", new ShieldCustomRuleCmd(domain, isAllow));
+    public void RemoveShieldCustomRule(string domain) => CallVoid("shield_remove_rule", domain);
+    public ShieldListUpdateResult UpdateShieldLists() =>
+        Call("shield_update_lists", fallback: new ShieldListUpdateResult(false, 0, "Service unavailable"));
+    public void ClearShieldStats() => CallVoid("shield_clear_stats");
+    public DnsApplyResult ApplyDnsPreset(string presetId) =>
+        Call("dns_apply_preset", presetId, fallback: new DnsApplyResult(false, "Service unavailable"));
     public void Dispose() { }
 }

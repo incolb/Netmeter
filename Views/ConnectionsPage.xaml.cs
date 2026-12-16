@@ -59,6 +59,11 @@ public partial class ConnectionsPage : UserControl
     {
         InitializeComponent();
         ConnsList.ItemsSource = _rows;
+        FlowCanvas.NodeClicked += name =>
+        {
+            SearchBox.Text = name;
+            ViewTable.IsChecked = true;
+        };
         _timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
         _timer.Tick += (_, _) => _ = RefreshConnectionsAsync();
         Loaded += (_, _) => { _ = RefreshConnectionsAsync(); _timer.Start(); };
@@ -159,8 +164,17 @@ public partial class ConnectionsPage : UserControl
             _rows.RemoveAt(_rows.Count - 1);
 
         if (CountText != null) CountText.Text = filtered.Count.ToString();
-        if (EmptyText != null) EmptyText.Visibility = filtered.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        bool flowMode = ViewFlow?.IsChecked == true;
+        if (FlowCanvas != null)
+        {
+            FlowCanvas.Visibility = flowMode ? Visibility.Visible : Visibility.Collapsed;
+            if (flowMode) FlowCanvas.UpdateConnections(filtered.Select(r => r.Raw).ToList());
+        }
+        if (ConnsList != null) ConnsList.Visibility = flowMode ? Visibility.Collapsed : Visibility.Visible;
+        if (EmptyText != null) EmptyText.Visibility = (!flowMode && filtered.Count == 0) ? Visibility.Visible : Visibility.Collapsed;
     }
+
+    private void OnViewModeChanged(object sender, RoutedEventArgs e) => ApplyFilter();
 
     private void OnColumnHeaderClick(object sender, RoutedEventArgs e)
     {
