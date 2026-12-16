@@ -16,7 +16,7 @@ public enum AppTheme { Dark, Light }
 public enum AppLanguage { Uz = 0, Ru = 1, En = 2 }
 
 [JsonConverter(typeof(JsonStringEnumConverter))]
-public enum UiStyle { Notion, Figma, Spotify, Windows11, Glass, Soft, Retro, Aurora, Material }
+public enum UiStyle { Notion, Figma, Spotify, Windows11, Glass, Soft, Neumorphism, Monochrome, Retro, Aurora, Material }
 
 [JsonConverter(typeof(JsonStringEnumConverter))]
 public enum PinMode { Embedded, Overlay }
@@ -29,9 +29,9 @@ public enum IndicatorLayout { Stacked, SideBySide, DownMain, UpMain, GraphOnly, 
 [JsonConverter(typeof(JsonStringEnumConverter))]
 public enum WidgetThemeMode { FollowInterface, Day, Night }
 
-/// <summary>Indikator uchun 10 ta vizual uslub (interfeys uslubidan alohida).</summary>
+/// <summary>Indikator uchun vizual uslublar (interfeys uslubidan alohida).</summary>
 [JsonConverter(typeof(JsonStringEnumConverter))]
-public enum WidgetStyle { Glass, Solid, Transparent, Pill, Neon, Underline, Terminal, Soft, Gradient, Outline }
+public enum WidgetStyle { Glass, Solid, Transparent, Pill, Neon, Underline, Terminal, Soft, Neumorphism, Monochrome, Gradient, Outline }
 
 /// <summary>NetLimiter tezlik chegarasi birliklari: kichik "b" = bit, katta "B" = bayt.</summary>
 [JsonConverter(typeof(JsonStringEnumConverter))]

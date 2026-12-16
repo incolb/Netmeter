@@ -393,4 +393,54 @@ public sealed class CoreTests : IDisposable
         Assert.Empty(engine.BlockedApps(now));
         Assert.Empty(engine.ShaperCaps(now));
     }
+
+    [Fact]
+    public void StyleCatalog_And_WidgetStyleCatalog_SupportNeumorphismAndMonochrome()
+    {
+        foreach (UiStyle st in Enum.GetValues<UiStyle>())
+        {
+            Assert.False(string.IsNullOrWhiteSpace(StyleCatalog.DisplayName(st)));
+            foreach (AppTheme th in Enum.GetValues<AppTheme>())
+            {
+                var t = StyleCatalog.Get(st, th);
+                Assert.Matches(StyleCatalog.HexRx, t.Bg1);
+                Assert.Matches(StyleCatalog.HexRx, t.Card);
+                Assert.Matches(StyleCatalog.HexRx, t.CardBorder);
+                Assert.Matches(StyleCatalog.HexRx, t.TextPrimary);
+                Assert.Matches(StyleCatalog.HexRx, t.Accent);
+                Assert.Matches(StyleCatalog.HexRx, t.SegSelected);
+                Assert.Matches(StyleCatalog.HexRx, t.SegSelectedText);
+                if (t.HighlightColor != null) Assert.Matches(StyleCatalog.HexRx, t.HighlightColor);
+                if (t.AccentText != null) Assert.Matches(StyleCatalog.HexRx, t.AccentText);
+            }
+        }
+
+        var neuLight = StyleCatalog.Get(UiStyle.Neumorphism, AppTheme.Light);
+        Assert.True(neuLight.IsNeumorphic);
+        Assert.True(neuLight.HasShadow);
+        Assert.Equal(neuLight.Bg1, neuLight.Card);
+        Assert.NotNull(neuLight.HighlightColor);
+        Assert.Equal(315, neuLight.ShadowDirection);
+
+        var monoDark = StyleCatalog.Get(UiStyle.Monochrome, AppTheme.Dark);
+        Assert.True(monoDark.IsMonochrome);
+        Assert.Equal("#FAFAFA", monoDark.Accent);
+        Assert.Equal("#09090B", monoDark.AccentText);
+        Assert.Equal("#FAFAFA", monoDark.SegSelected);
+        Assert.Equal("#09090B", monoDark.SegSelectedText);
+
+        var monoLight = StyleCatalog.Get(UiStyle.Monochrome, AppTheme.Light);
+        Assert.True(monoLight.IsMonochrome);
+        Assert.Equal("#18181B", monoLight.SegSelected);
+        Assert.Equal("#FFFFFF", monoLight.SegSelectedText);
+
+        foreach (WidgetStyle ws in Enum.GetValues<WidgetStyle>())
+        {
+            Assert.False(string.IsNullOrWhiteSpace(WidgetStyleCatalog.DisplayName(ws)));
+            var dn = WidgetStyleCatalog.Get(ws, night: true);
+            var dy = WidgetStyleCatalog.Get(ws, night: false);
+            Assert.Matches(StyleCatalog.HexRx, dn.Bg1);
+            Assert.Matches(StyleCatalog.HexRx, dy.Bg1);
+        }
+    }
 }

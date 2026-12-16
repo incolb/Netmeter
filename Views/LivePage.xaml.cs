@@ -52,9 +52,10 @@ public partial class LivePage : UserControl
     private void ApplyColors()
     {
         var s = _app.Settings;
+        var (downHex, upHex) = ThemeManager.EffectiveSpeedColors(s);
         Big.SetColors(
-            ColorUtil.Parse(s.DownloadColor, Color.FromRgb(0x38, 0xBD, 0xF8)),
-            ColorUtil.Parse(s.UploadColor, Color.FromRgb(0xFB, 0x92, 0x3C)));
+            ColorUtil.Parse(downHex, Color.FromRgb(0x38, 0xBD, 0xF8)),
+            ColorUtil.Parse(upHex, Color.FromRgb(0xFB, 0x92, 0x3C)));
         Big.Formatter = v => Format.Speed(v, _app.Settings.SpeedUnit);
     }
 

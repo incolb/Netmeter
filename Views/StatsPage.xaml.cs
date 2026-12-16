@@ -159,8 +159,9 @@ public partial class StatsPage : UserControl
             return (label, title, sub, r);
         }).ToList();
 
-        // Qayta chizishni faqat ma'lumot yoki rejim o'zgarganda (hover holati saqlansin)
-        int sig = HashCode.Combine(_period, _app.Settings.SmoothGraphs, string.Join("|", _chartRows.Select(c => c.Label + ":" + c.Row.Total)));
+        // Qayta chizishni faqat ma'lumot, uslub, mavzu yoki rejim o'zgarganda (hover holati saqlansin)
+        int sig = HashCode.Combine(_period, _app.Settings.SmoothGraphs, _app.Settings.Style, _app.Settings.Theme,
+            string.Join("|", _chartRows.Select(c => c.Label + ":" + c.Row.Total)));
         if (sig == _chartSignature) return;
         _chartSignature = sig;
 

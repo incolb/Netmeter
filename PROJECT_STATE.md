@@ -1,6 +1,6 @@
-# NetMeter 2.1.1 — Loyiha Holati
+# NetMeter 2.2.0 — Loyiha Holati
 
-- **Arxitektura:** `NetMeter.sln` (4 ta loyiha: `NetMeter.Core`, `NetMeter.Service`, `NetMeter`, `NetMeter.Tests`), `Version=2.1.1`.
+- **Arxitektura:** `NetMeter.sln` (4 ta loyiha: `NetMeter.Core`, `NetMeter.Service`, `NetMeter`, `NetMeter.Tests`), `Version=2.2.0`.
 - **Ma'lumotlar bazasi:** SQLite WAL (`NetMeterDb`) + `AppPaths.MigrateLegacyData()` (`%ProgramData%\NetMeter`, `AuthenticatedUserSid` Modify ACL) + `ImportLegacyJsonIfEmpty()` + `EnsureColumnNames()`.
 - **NetLimiter 2.1 (Ravon va Aniq):**
   - `WinDivertEngine`: 5-tuple bog'lanish, big-endian port konvertatsiyasi (`HostPort`), oldindan ochiq ulanishlarni ham `ActiveConnectionsService` orqali darhol tutish.
@@ -20,4 +20,7 @@
   - `UsageStore.Range()` va `AppUsageStore.Range()` ISO sana kalitlari orqali tezkor taqqoslashga o‘tkazildi.
   - `WinDivertEngine`: 60 soniyalik PID kesh TTL va cheklangan flow/port kesh tozalash qo‘shildi.
   - `UpdateChecker`: aniq `Error` vs `UpToDate` ajratish (`CheckDetailedAsync`), `SHA256.txt` tekshiruvi, `update.log` jurnali, xizmatdan UI ni interaktiv sessiyada qayta ishga tushirish zaxira mexanizmi.
-- **Testlar:** `dotnet test -c Release` — 12/12 o'tdi (0 xato, 0 ogohlantirish).
+- **Yangi UI/UX uslublari (Neumorphism & Monochrome UI):**
+  - `UiStyle.Neumorphism` & `WidgetStyle.Neumorphism`: yagona sirt (`#E8EEF5` / `#242933`), 315° ikki yo‘nalishli bevel (`CardBorder`/`InsetBorder`), bo‘rtma (`RaisedEffect`) va bosilganda ichkariga kiruvchi (`IsPressed`) taktil tugmalar.
+  - `UiStyle.Monochrome` & `WidgetStyle.Monochrome`: sof oq-qora-kulrang kontrast (`#09090B`/`#121215`/`#FAFAFA` Tungi; `#F4F4F5`/`#FFFFFF`/`#18181B` Kunduzgi), inversiyali tanlangan menyu/tugmalar, kontrastli `ToggleThumbOn`/`ToggleThumbOff`, grafik va indikator uchun avtomatik monoxrom ranglar.
+- **Testlar:** `dotnet test -c Release` — 13/13 o'tdi (0 xato, 0 ogohlantirish).

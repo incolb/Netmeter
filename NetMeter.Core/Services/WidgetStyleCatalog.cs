@@ -23,6 +23,8 @@ public static class WidgetStyleCatalog
         WidgetStyle.Underline => "Underline",
         WidgetStyle.Terminal => "Terminal",
         WidgetStyle.Soft => "Soft",
+        WidgetStyle.Neumorphism => "Neumorphism",
+        WidgetStyle.Monochrome => "Monochrome",
         WidgetStyle.Gradient => "Gradient",
         _ => "Outline"
     };
@@ -59,6 +61,12 @@ public static class WidgetStyleCatalog
         WidgetStyle.Soft => night
             ? L("#FF262B36", "#1AFFFFFF", 1, 14, 10, 4, blur: 14, shadowOp: 0.45)
             : L("#FFE6EBF2", "#FFFFFFFF", 1, 14, 10, 4, blur: 14, shadowOp: 0.22, shadowColor: "#A3B1C6"),
+        WidgetStyle.Neumorphism => night
+            ? L("#FF242933", "#FF384050", 1.5, 16, 12, 4, blur: 16, shadowOp: 0.55, shadowColor: "#12151B")
+            : L("#FFE8EEF5", "#FFFFFFFF", 1.5, 16, 12, 4, blur: 16, shadowOp: 0.32, shadowColor: "#B5C2D4"),
+        WidgetStyle.Monochrome => night
+            ? L("#FF0C0C0E", "#FF27272A", 1, 8, 10, 3)
+            : L("#FFFFFFFF", "#FFD4D4D8", 1, 8, 10, 3, blur: 8, shadowOp: 0.08, shadowColor: "#000000"),
         WidgetStyle.Gradient => night
             ? L("#F01E3A8A", "#1AFFFFFF", 1, 10, 9, 3, bg2: "#F06D28D9")
             : L("#F093C5FD", "#33FFFFFF", 1, 10, 9, 3, bg2: "#F0F9A8D4"),

@@ -118,8 +118,9 @@ public partial class WidgetWindow : Window
         if (_flyCard != null) TextElement.SetFontFamily(_flyCard, FontResolver.Get(CurrentFont()));
         if (!_holdOpacity) Opacity = _settings.WidgetOpacity;
 
-        Color down = ColorUtil.Parse(_settings.DownloadColor, Color.FromRgb(0x38, 0xBD, 0xF8));
-        Color up = ColorUtil.Parse(_settings.UploadColor, Color.FromRgb(0xFB, 0x92, 0x3C));
+        var (downHex, upHex) = ThemeManager.EffectiveSpeedColors(_settings);
+        Color down = ColorUtil.Parse(downHex, Color.FromRgb(0x38, 0xBD, 0xF8));
+        Color up = ColorUtil.Parse(upHex, Color.FromRgb(0xFB, 0x92, 0x3C));
         _flyGraph?.SetColors(down, up);
         if (_flyGraph != null) _flyGraph.Smooth = _settings.SmoothGraphs;
     }

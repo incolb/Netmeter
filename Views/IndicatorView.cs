@@ -54,12 +54,16 @@ public sealed class IndicatorView : Border
         var look = WidgetStyleCatalog.Get(s.IndicatorStyle, night);
         string backdrop = WidgetStyleCatalog.Backdrop(night);
 
+        // Monochrome indikator uslubida sof oq-qora-kulrang kontrast, boshqalarda foydalanuvchi rangi
+        string rawDown = s.IndicatorStyle == WidgetStyle.Monochrome ? (night ? "#FAFAFA" : "#09090B") : s.DownloadColor;
+        string rawUp = s.IndicatorStyle == WidgetStyle.Monochrome ? (night ? "#A1A1AA" : "#71717A") : s.UploadColor;
+
         // Matn rangi fon ustida o'qilishi uchun kerak bo'lsa moslanadi (rang turi saqlanadi)
-        Color down = ParseColor(ColorMath.EnsureContrast(s.DownloadColor, look.Bg1, backdrop), Colors.DeepSkyBlue);
-        Color up = ParseColor(ColorMath.EnsureContrast(s.UploadColor, look.Bg1, backdrop), Colors.Orange);
+        Color down = ParseColor(ColorMath.EnsureContrast(rawDown, look.Bg1, backdrop), Colors.DeepSkyBlue);
+        Color up = ParseColor(ColorMath.EnsureContrast(rawUp, look.Bg1, backdrop), Colors.Orange);
         Brush downBrush = Frozen(down), upBrush = Frozen(up);
 
-        ApplyChrome(look);
+        ApplyChrome(look, s.IndicatorStyle);
 
         var font = ChosenFont(s);
         var ff = FontResolver.Get(font);
@@ -200,7 +204,7 @@ public sealed class IndicatorView : Border
         Child = host;
     }
 
-    private void ApplyChrome(WidgetLook look)
+    private void ApplyChrome(WidgetLook look, WidgetStyle style)
     {
         Color bg1 = Clickable(ParseColor(look.Bg1, Colors.Transparent));
         if (look.HasGradient)
@@ -222,7 +226,21 @@ public sealed class IndicatorView : Border
             Background = Frozen(bg1);
         }
 
-        BorderBrush = Frozen(ParseColor(look.Border, Colors.Transparent));
+        if (style == WidgetStyle.Neumorphism)
+        {
+            Color tl = ParseColor(look.Border, Colors.White);
+            Color br = ParseColor(look.ShadowColor, Colors.Gray);
+            var bevel = new LinearGradientBrush { StartPoint = new Point(0, 0), EndPoint = new Point(1, 1) };
+            bevel.GradientStops.Add(new GradientStop(Color.FromArgb(230, tl.R, tl.G, tl.B), 0.0));
+            bevel.GradientStops.Add(new GradientStop(Color.FromArgb(140, br.R, br.G, br.B), 1.0));
+            bevel.Freeze();
+            BorderBrush = bevel;
+        }
+        else
+        {
+            BorderBrush = Frozen(ParseColor(look.Border, Colors.Transparent));
+        }
+
         BorderThickness = look.BottomBorderOnly ? new Thickness(0, 0, 0, look.BorderThickness) : new Thickness(look.BorderThickness);
         CornerRadius = new CornerRadius(look.Radius);
         Padding = new Thickness(look.PadX, look.PadY, look.PadX, look.PadY);

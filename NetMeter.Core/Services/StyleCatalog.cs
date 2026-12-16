@@ -10,7 +10,12 @@ public sealed record StyleTokens(
     string Hover, string RowLine, string SegBg, string SegSelected, string SegSelectedText,
     string ToggleOff, string ScrollThumb, string WidgetBg,
     double CardRadius, double CtlRadius, double CtlInnerRadius, double BorderThickness,
-    double ShadowBlur, double ShadowDepth, double ShadowOpacity, string ShadowColor)
+    double ShadowBlur, double ShadowDepth, double ShadowOpacity, string ShadowColor,
+    string? HighlightColor = null,
+    string? AccentText = null,
+    double ShadowDirection = 270,
+    bool IsNeumorphic = false,
+    bool IsMonochrome = false)
 {
     public bool HasGradient => Bg1 != Bg2 || BgMid != null;
     public bool HasShadow => ShadowOpacity > 0 && ShadowBlur > 0;
@@ -48,6 +53,8 @@ public static class StyleCatalog
         UiStyle.Windows11 => "Windows 11",
         UiStyle.Glass => "Glassmorphism",
         UiStyle.Soft => "Organic / Soft UI",
+        UiStyle.Neumorphism => "Neumorphism",
+        UiStyle.Monochrome => "Monochrome UI",
         UiStyle.Retro => "Retro / Vintage",
         UiStyle.Aurora => "Aurora UI",
         UiStyle.Material => "Material Design",
@@ -56,10 +63,12 @@ public static class StyleCatalog
 
     // c: Bg1, BgMid, Bg2, Sidebar, Card, CardBorder, Text, Text2, Accent, Hover, RowLine, SegBg, SegSel, SegSelText, ToggleOff, Scroll, WidgetBg
     private static StyleTokens Mk(string[] c, double cardR, double ctlR, double inR, double border,
-        double blur = 0, double depth = 0, double shadowOp = 0, string shadowColor = "#000000", int angle = 135) =>
+        double blur = 0, double depth = 0, double shadowOp = 0, string shadowColor = "#000000", int angle = 135,
+        string? highlight = null, string? accentText = null, double shadowDir = 270, bool neu = false, bool mono = false) =>
         new(c[0], c[1].Length == 0 ? null : c[1], c[2], angle,
             c[3], c[4], c[5], c[6], c[7], c[8], c[9], c[10], c[11], c[12], c[13], c[14], c[15], c[16],
-            cardR, ctlR, inR, border, blur, depth, shadowOp, shadowColor);
+            cardR, ctlR, inR, border, blur, depth, shadowOp, shadowColor,
+            highlight, accentText, shadowDir, neu, mono);
 
     public static StyleTokens Get(UiStyle style, AppTheme theme)
     {
@@ -90,6 +99,24 @@ public static class StyleCatalog
                 return d
                     ? Mk(new[] { "#2A2E37", "", "#2A2E37", "#2A2E37", "#2A2E37", "#1AFFFFFF", "#E6E9EF", "#8F98A8", "#8AA4FF", "#323743", "#353A46", "#252931", "#343A47", "#FFFFFF", "#3E4553", "#444B5A", "#F22A2E37" }, 22, 14, 12, 1, 22, 8, 0.5)
                     : Mk(new[] { "#E6EBF2", "", "#E6EBF2", "#E6EBF2", "#E6EBF2", "#F0FFFFFF", "#3D4A5C", "#7B8798", "#6C8EF5", "#DCE2EC", "#D7DDE8", "#DDE3EC", "#EEF2F8", "#3D4A5C", "#C5CCD8", "#BFC7D4", "#F2E6EBF2" }, 22, 14, 12, 1, 22, 8, 0.25, "#A3B1C6");
+
+            case UiStyle.Neumorphism:
+                return d
+                    ? Mk(new[] { "#242933", "", "#242933", "#242933", "#242933", "#353C4B", "#EEF2F7", "#96A1B5", "#7C98FF", "#2B313E", "#303746", "#1D212A", "#2C3240", "#FFFFFF", "#1C2029", "#3E4657", "#F2242933" },
+                        20, 14, 11, 1.5, blur: 22, depth: 7, shadowOp: 0.65, shadowColor: "#12151B",
+                        highlight: "#384050", accentText: "#FFFFFF", shadowDir: 315, neu: true)
+                    : Mk(new[] { "#E8EEF5", "", "#E8EEF5", "#E8EEF5", "#E8EEF5", "#FFFFFF", "#243044", "#5F6E85", "#4C6EF5", "#DFE7F1", "#D1DBE8", "#DCE4EF", "#EFF4FA", "#243044", "#D5DFEC", "#B8C5D6", "#F2E8EEF5" },
+                        20, 14, 11, 1.5, blur: 22, depth: 7, shadowOp: 0.42, shadowColor: "#B5C2D4",
+                        highlight: "#FFFFFF", accentText: "#FFFFFF", shadowDir: 315, neu: true);
+
+            case UiStyle.Monochrome:
+                return d
+                    ? Mk(new[] { "#09090B", "", "#09090B", "#0C0C0E", "#121215", "#27272A", "#FAFAFA", "#A1A1AA", "#FAFAFA", "#1C1C20", "#222226", "#18181B", "#FAFAFA", "#09090B", "#27272A", "#3F3F46", "#F20C0C0E" },
+                        12, 8, 6, 1, blur: 0, depth: 0, shadowOp: 0, shadowColor: "#000000",
+                        accentText: "#09090B", mono: true)
+                    : Mk(new[] { "#F4F4F5", "", "#F4F4F5", "#FAFAFA", "#FFFFFF", "#E4E4E7", "#09090B", "#71717A", "#18181B", "#EDEDEF", "#E4E4E7", "#ECECEE", "#18181B", "#FFFFFF", "#D4D4D8", "#A1A1AA", "#F5FFFFFF" },
+                        12, 8, 6, 1, blur: 12, depth: 2, shadowOp: 0.06, shadowColor: "#000000",
+                        accentText: "#FFFFFF", mono: true);
 
             case UiStyle.Retro:
                 return d
