@@ -3,6 +3,7 @@ using System.IO;
 using System.IO.Compression;
 using System.Net.Http;
 using System.Reflection;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 
@@ -13,7 +14,13 @@ public sealed record UpdateInfo(
     string Url,
     string Notes,
     string? DownloadUrl = null,
-    string? UpdateZipUrl = null);
+    string? UpdateZipUrl = null,
+    string? Sha256Url = null);
+
+public sealed record UpdateCheckResult(
+    bool Ok,
+    UpdateInfo? Info = null,
+    string? Error = null);
 
 public sealed record UpdateStatusDto(
     string State,
@@ -23,8 +30,8 @@ public sealed record UpdateStatusDto(
     string? Error = null);
 
 /// <summary>
-/// GitHub Releases orqali yangi versiyani tekshiradi va ilovani o'chirib qayta o'rnatmasdan
-/// (in-place hot-swap: NetMeter-Update.zip -> stage -> robocopy -> restart) yangilaydi.
+/// GitHub Releases orqali yangi versiyani tekshiradi, SHA256 tekshiruvi bilan yuklaydi va ilovani
+/// o'chirib qayta o'rnatmasdan (in-place hot-swap: NetMeter-Update.zip -> stage -> robocopy -> restart) yangilaydi.
 /// </summary>
 public static class UpdateChecker
 {
@@ -37,6 +44,8 @@ public static class UpdateChecker
             return v == null ? "2.1.0" : $"{v.Major}.{v.Minor}.{Math.Max(0, v.Build)}";
         }
     }
+
+    private static string UserAgent => $"NetMeter/{CurrentVersion}";
 
     public static bool TryParseVersion(string? raw, out Version version)
     {
@@ -68,6 +77,7 @@ public static class UpdateChecker
 
             string? installerUrl = null;
             string? updateZipUrl = null;
+            string? sha256Url = null;
 
             if (root.TryGetProperty("assets", out var assets) && assets.ValueKind == JsonValueKind.Array)
             {
@@ -84,14 +94,17 @@ public static class UpdateChecker
                     }
                     else if (name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
                     {
-                        installerUrl = dl;
-                        if (name.Contains("Installer", StringComparison.OrdinalIgnoreCase))
+                        if (installerUrl == null || name.Contains("Installer", StringComparison.OrdinalIgnoreCase))
                             installerUrl = dl;
+                    }
+                    else if (name.Equals("SHA256.txt", StringComparison.OrdinalIgnoreCase))
+                    {
+                        sha256Url = dl;
                     }
                 }
             }
 
-            return new UpdateInfo(tag.TrimStart('v', 'V'), url, body, installerUrl, updateZipUrl);
+            return new UpdateInfo(tag.TrimStart('v', 'V'), url, body, installerUrl, updateZipUrl, sha256Url);
         }
         catch (JsonException)
         {
@@ -99,19 +112,80 @@ public static class UpdateChecker
         }
     }
 
-    public static async Task<UpdateInfo?> CheckAsync(string repo, string currentVersion, HttpClient? http = null, CancellationToken ct = default)
+    /// <summary>GitHub Releases API orqali yangi versiyani tekshiradi va tarmoq/HTTP xatolarini aniq ajratadi.</summary>
+    public static async Task<UpdateCheckResult> CheckDetailedAsync(string repo, string currentVersion, HttpClient? http = null, CancellationToken ct = default)
     {
-        if (string.IsNullOrWhiteSpace(repo) || !repo.Contains('/')) return null;
+        if (string.IsNullOrWhiteSpace(repo) || !repo.Contains('/'))
+            return new UpdateCheckResult(false, Error: "Invalid repository");
+
         bool own = http == null;
-        http ??= new HttpClient { Timeout = TimeSpan.FromSeconds(10) };
+        http ??= new HttpClient { Timeout = TimeSpan.FromSeconds(12) };
         try
         {
             using var req = new HttpRequestMessage(HttpMethod.Get, $"https://api.github.com/repos/{repo.Trim()}/releases/latest");
-            req.Headers.UserAgent.ParseAdd("NetMeter/2.1");
+            req.Headers.UserAgent.ParseAdd(UserAgent);
+            using var resp = await http.SendAsync(req, ct).ConfigureAwait(false);
+            if (!resp.IsSuccessStatusCode)
+                return new UpdateCheckResult(false, Error: $"HTTP {(int)resp.StatusCode} ({resp.ReasonPhrase})");
+
+            string json = await resp.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
+            return new UpdateCheckResult(true, ParseReleaseJson(json, currentVersion));
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or OperationCanceledException)
+        {
+            return new UpdateCheckResult(false, Error: ex.Message);
+        }
+        finally
+        {
+            if (own) http.Dispose();
+        }
+    }
+
+    public static async Task<UpdateInfo?> CheckAsync(string repo, string currentVersion, HttpClient? http = null, CancellationToken ct = default)
+    {
+        var res = await CheckDetailedAsync(repo, currentVersion, http, ct).ConfigureAwait(false);
+        return res.Ok ? res.Info : null;
+    }
+
+    /// <summary>SHA256.txt matnidan tegishli fayl hashini o'qib, yuklangan faylni tekshiradi.</summary>
+    public static bool VerifySha256(string filePath, string sha256Manifest, string expectedAssetName)
+    {
+        if (!File.Exists(filePath) || string.IsNullOrWhiteSpace(sha256Manifest)) return false;
+
+        string? expectedHash = null;
+        foreach (string rawLine in sha256Manifest.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries))
+        {
+            string line = rawLine.Trim().TrimStart('\uFEFF');
+            if (string.IsNullOrWhiteSpace(line)) continue;
+            string[] parts = line.Split([' ', '\t'], StringSplitOptions.RemoveEmptyEntries);
+            if (parts.Length < 2) continue;
+            string name = parts[^1].TrimStart('*');
+            if (name.Equals(expectedAssetName, StringComparison.OrdinalIgnoreCase))
+            {
+                expectedHash = parts[0].Trim();
+                break;
+            }
+        }
+
+        if (string.IsNullOrWhiteSpace(expectedHash) || expectedHash.Length != 64) return false;
+
+        using var fs = File.OpenRead(filePath);
+        string actualHash = Convert.ToHexString(SHA256.HashData(fs));
+        return string.Equals(actualHash, expectedHash, StringComparison.OrdinalIgnoreCase);
+    }
+
+    public static async Task<string?> DownloadTextAsync(string url, HttpClient? http = null, CancellationToken ct = default)
+    {
+        if (string.IsNullOrWhiteSpace(url)) return null;
+        bool own = http == null;
+        http ??= new HttpClient { Timeout = TimeSpan.FromSeconds(15) };
+        try
+        {
+            using var req = new HttpRequestMessage(HttpMethod.Get, url);
+            req.Headers.UserAgent.ParseAdd(UserAgent);
             using var resp = await http.SendAsync(req, ct).ConfigureAwait(false);
             if (!resp.IsSuccessStatusCode) return null;
-            string json = await resp.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
-            return ParseReleaseJson(json, currentVersion);
+            return await resp.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or OperationCanceledException)
         {
@@ -136,7 +210,7 @@ public static class UpdateChecker
             if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
 
             using var req = new HttpRequestMessage(HttpMethod.Get, downloadUrl);
-            req.Headers.UserAgent.ParseAdd("NetMeter/2.1");
+            req.Headers.UserAgent.ParseAdd(UserAgent);
             using var resp = await http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
             if (!resp.IsSuccessStatusCode) return false;
 
@@ -189,27 +263,84 @@ public static class UpdateChecker
             }
 
             string scriptPath = Path.Combine(updatesDir, "apply-live-update.ps1");
-            string uiRestart = fromService
-                ? "schtasks.exe /Run /TN \"NetMeter\" 2>$null | Out-Null"
-                : $"Start-Process -FilePath '{Path.Combine(installDir, "NetMeter.exe").Replace("'", "''")}' -ArgumentList '--autostart'";
+            string logPath = Path.Combine(updatesDir, "update.log");
+            string exePathEsc = Path.Combine(installDir, "NetMeter.exe").Replace("'", "''");
+            string stageEsc = stageDir.Replace("'", "''");
+            string installEsc = installDir.Replace("'", "''");
+            string zipEsc = zipPath.Replace("'", "''");
+            string logEsc = logPath.Replace("'", "''");
+
+            string uiRestartBlock = fromService
+                ? $$"""
+                    $taskExists = $false
+                    schtasks.exe /Query /TN "NetMeter" 2>$null | Out-Null
+                    if ($LASTEXITCODE -eq 0) { $taskExists = $true }
+                    if ($taskExists) {
+                        Log "Restarting UI via scheduled task NetMeter"
+                        schtasks.exe /Run /TN "NetMeter" 2>$null | Out-Null
+                    } else {
+                        $activeUser = (Get-CimInstance Win32_ComputerSystem -ErrorAction SilentlyContinue).UserName
+                        if ($activeUser) {
+                            Log "Restarting UI in interactive session for $activeUser"
+                            $tmpTask = "NetMeter_LiveRestart"
+                            $xmlPath = Join-Path '{{updatesDir.Replace("'", "''")}}' 'restart-ui.xml'
+                            $uEsc = [System.Security.SecurityElement]::Escape($activeUser)
+                            $eEsc = [System.Security.SecurityElement]::Escape('{{exePathEsc}}')
+                            $xml = '<?xml version="1.0" encoding="UTF-16"?><Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task"><Principals><Principal id="Author"><UserId>' + $uEsc + '</UserId><LogonType>InteractiveToken</LogonType><RunLevel>LeastPrivilege</RunLevel></Principal></Principals><Settings><AllowStartOnDemand>true</AllowStartOnDemand><DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries><ExecutionTimeLimit>PT1M</ExecutionTimeLimit></Settings><Actions Context="Author"><Exec><Command>' + $eEsc + '</Command><Arguments>--autostart</Arguments></Exec></Actions></Task>'
+                            [System.IO.File]::WriteAllText($xmlPath, $xml, [System.Text.Encoding]::Unicode)
+                            schtasks.exe /Create /TN $tmpTask /XML $xmlPath /F 2>$null | Out-Null
+                            schtasks.exe /Run /TN $tmpTask 2>$null | Out-Null
+                            Start-Sleep -Milliseconds 600
+                            schtasks.exe /Delete /TN $tmpTask /F 2>$null | Out-Null
+                            Remove-Item $xmlPath -Force -ErrorAction SilentlyContinue
+                        }
+                    }
+                    """
+                : $"Log 'Restarting UI directly'; Start-Process -FilePath '{exePathEsc}' -ArgumentList '--autostart'";
 
             string script = $$"""
                 $ErrorActionPreference = 'SilentlyContinue'
+                function Log([string]$msg) {
+                    $line = "[{0}] {1}" -f (Get-Date -Format 'o'), $msg
+                    Add-Content -Path '{{logEsc}}' -Value $line -Encoding UTF8
+                }
+                Log "Live update started (stage='{{stageEsc}}', install='{{installEsc}}')"
+                # IPC javobi UI ga yetib borishi uchun qisqa kutish
+                Start-Sleep -Milliseconds 1200
+
                 $uiWasRunning = [bool](Get-Process -Name NetMeter -ErrorAction SilentlyContinue)
                 sc.exe stop NetMeter | Out-Null
                 sc.exe stop WinDivert | Out-Null
-                Start-Sleep -Milliseconds 600
+
+                for ($i = 0; $i -lt 20; $i++) {
+                    $svc = Get-Service -Name NetMeter -ErrorAction SilentlyContinue
+                    if (-not $svc -or $svc.Status -eq 'Stopped') { break }
+                    Start-Sleep -Milliseconds 500
+                }
+
                 taskkill.exe /F /IM NetMeter.exe 2>$null | Out-Null
                 taskkill.exe /F /IM NetMeter.Service.exe 2>$null | Out-Null
                 Start-Sleep -Milliseconds 400
-                robocopy '{{stageDir.Replace("'", "''")}}' '{{installDir.Replace("'", "''")}}' /E /R:6 /W:1 /NFL /NDL /NJH /NJS /NP | Out-Null
+
+                robocopy '{{stageEsc}}' '{{installEsc}}' /E /R:8 /W:1 /NFL /NDL /NJH /NJS /NP | Out-Null
+                $rc = $LASTEXITCODE
+                Log "Robocopy exit code: $rc"
+
                 sc.exe start NetMeter | Out-Null
-                Start-Sleep -Milliseconds 500
-                if ($uiWasRunning) { {{uiRestart}} }
-                Remove-Item '{{stageDir.Replace("'", "''")}}' -Recurse -Force -ErrorAction SilentlyContinue
-                Remove-Item '{{zipPath.Replace("'", "''")}}' -Force -ErrorAction SilentlyContinue
+                Start-Sleep -Milliseconds 600
+                if ($uiWasRunning) {
+                {{uiRestartBlock}}
+                }
+
+                if ($rc -lt 8) {
+                    Remove-Item '{{stageEsc}}' -Recurse -Force -ErrorAction SilentlyContinue
+                    Remove-Item '{{zipEsc}}' -Force -ErrorAction SilentlyContinue
+                    Log "Live update completed cleanly"
+                } else {
+                    Log "Live update copy reported failure ($rc); staging preserved for diagnostics"
+                }
                 """;
-            File.WriteAllText(scriptPath, script, Encoding.UTF8);
+            File.WriteAllText(scriptPath, script, new UTF8Encoding(false));
 
             Process.Start(new ProcessStartInfo
             {

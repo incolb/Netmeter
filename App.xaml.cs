@@ -19,7 +19,6 @@ public partial class App : Application
     private SplashWindow? _splash;
     private DispatcherTimer? _hubTimer;
     private int _hubTicks;
-    private int _evalBusy;
     private (UiStyle Style, AppTheme Theme, string Font)? _appliedLook;
 
     public AppSettings Settings { get; private set; } = null!;
@@ -196,7 +195,7 @@ public partial class App : Application
         _hubTimer.Tick += (_, _) =>
         {
             _ = RefreshSnapshotAsync();
-            if (++_hubTicks % 300 == 0) Task.Run(Minutes.Save);
+            if (!IsRemoteBackend && ++_hubTicks % 300 == 0) Task.Run(Minutes.Save);
         };
         _hubTimer.Start();
     }
@@ -219,22 +218,6 @@ public partial class App : Application
 
     /// <summary>Qoidalardagi yuklab olish chegaralarini cheklovchiga uzatadi (zaxira moslik uchun).</summary>
     public void SyncThrottler() { }
-
-    /// <summary>netsh/PowerShell sekin bo'lishi mumkin: interfeysni to'xtatmaslik uchun fon oqimida (bir vaqtda bittadan).</summary>
-    private void EvaluateLimitsInBackground()
-    {
-        if (Interlocked.Exchange(ref _evalBusy, 1) != 0) return;
-        Task.Run(() =>
-        {
-            try
-            {
-                Hub.Limits.Evaluate(DateTime.Now);
-                SyncThrottler(); // muddati tugagan qoidalar olib tashlanishi mumkin
-            }
-            catch (Exception ex) { LogError(ex); }
-            finally { Volatile.Write(ref _evalBusy, 0); }
-        });
-    }
 
     /// <summary>UAC orqali administrator sifatida qayta ishga tushiradi (UAC rad etilsa, joriy nusxa ishlashda qoladi).</summary>
     public void RestartAsAdmin()
@@ -292,9 +275,12 @@ public partial class App : Application
         Throttler?.ResumeAll();
         _widget?.Cleanup();
         _dashboard?.CloseImmediately();
-        Store?.Save();
-        Hub?.Usage.Save();
-        Minutes.Save();
+        if (!IsRemoteBackend)
+        {
+            Store?.Save();
+            Hub?.Usage.Save();
+            Minutes.Save();
+        }
         Backend?.Dispose();
         Settings?.Save();
         Shutdown();

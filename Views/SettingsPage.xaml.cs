@@ -26,6 +26,8 @@ public partial class SettingsPage : UserControl
     private AppTheme? _styleChipsTheme;
     private bool? _widgetChipsNight;
     private AppLanguage? _layoutChipsLang;
+    private bool? _cachedAutostart;
+    private bool _updateActionActive;
 
     private AppSettings S => _app.Settings;
 
@@ -48,6 +50,7 @@ public partial class SettingsPage : UserControl
             S.Changed -= OnSettingsChanged;
             S.Changed += OnSettingsChanged;
             LoadState();
+            _ = RefreshAutostartAsync();
         };
         Unloaded += (_, _) => S.Changed -= OnSettingsChanged;
     }
@@ -273,14 +276,27 @@ public partial class SettingsPage : UserControl
             IconsToggle.IsChecked = S.LoadSiteIcons;
             ServiceToggle.IsChecked = S.UseIconService;
             ServiceToggle.IsEnabled = S.LoadSiteIcons;
-            StartupToggle.IsChecked = Autostart.IsEnabled();
+            if (_cachedAutostart.HasValue) StartupToggle.IsChecked = _cachedAutostart.Value;
             AutoUpdateToggle.IsChecked = S.AutoCheckUpdates;
-            RenderUpdateStatus(_app.LatestSnapshot?.Update);
+            if (!_updateActionActive) RenderUpdateStatus(_app.LatestSnapshot?.Update);
         }
         finally
         {
             _loading = false;
         }
+    }
+
+    private async Task RefreshAutostartAsync()
+    {
+        bool enabled = await Task.Run(Autostart.IsEnabled).ConfigureAwait(false);
+        await Dispatcher.InvokeAsync(() =>
+        {
+            _cachedAutostart = enabled;
+            bool prev = _loading;
+            _loading = true;
+            try { StartupToggle.IsChecked = enabled; }
+            finally { _loading = prev; }
+        });
     }
 
     // ---------- Hodisalar ----------
@@ -321,7 +337,20 @@ public partial class SettingsPage : UserControl
 
         if (ReferenceEquals(box, StartupToggle))
         {
-            if (!Autostart.Set(on)) box.IsChecked = Autostart.IsEnabled(); // yozib bo'lmadi: haqiqiy holatni qaytaramiz
+            StartupToggle.IsEnabled = false;
+            _ = Task.Run(() =>
+            {
+                bool ok = Autostart.Set(on);
+                bool actual = ok ? on : Autostart.IsEnabled();
+                Dispatcher.Invoke(() =>
+                {
+                    _cachedAutostart = actual;
+                    bool prev = _loading;
+                    _loading = true;
+                    try { StartupToggle.IsChecked = actual; }
+                    finally { _loading = prev; StartupToggle.IsEnabled = true; }
+                });
+            });
             return;
         }
 
@@ -435,18 +464,21 @@ public partial class SettingsPage : UserControl
         MessageBox.Show(Loc.T("set_reset_stats_confirm"), "NetMeter", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No)
         == MessageBoxResult.Yes;
 
-    private void OnClearStats(object sender, RoutedEventArgs e)
+    private async void OnClearStats(object sender, RoutedEventArgs e)
     {
         if (!Confirm()) return;
+        await Task.Run(() => _app.Backend.ClearUsageStats());
         _app.Store.Clear();
         S.Commit(); // ochiq sahifalar (statistika) yangilansin
     }
 
-    private void OnClearAppStats(object sender, RoutedEventArgs e)
+    private async void OnClearAppStats(object sender, RoutedEventArgs e)
     {
         if (!Confirm()) return;
+        await Task.Run(() => _app.Backend.ClearAppStats());
         _app.Hub.Usage.Clear();
         _app.Hub.ResetToday();
+        await _app.RefreshSnapshotAsync();
         S.Commit();
     }
 
@@ -478,6 +510,7 @@ public partial class SettingsPage : UserControl
 
     private async void OnCheckUpdate(object sender, RoutedEventArgs e)
     {
+        _updateActionActive = true;
         CheckUpdateBtn.IsEnabled = false;
         UpdateStatusText.Text = Loc.T("upd_checking");
         try
@@ -487,22 +520,29 @@ public partial class SettingsPage : UserControl
         }
         finally
         {
+            _updateActionActive = false;
             CheckUpdateBtn.IsEnabled = true;
         }
     }
 
     private async void OnApplyUpdate(object sender, RoutedEventArgs e)
     {
+        _updateActionActive = true;
         ApplyUpdateBtn.IsEnabled = false;
         CheckUpdateBtn.IsEnabled = false;
         UpdateStatusText.Text = Loc.T("upd_applying");
         try
         {
             bool ok = await Task.Run(() => _app.Backend.ApplyUpdateNow());
-            if (!ok) RenderUpdateStatus(_app.LatestSnapshot?.Update ?? new UpdateStatusDto("Error", UpdateChecker.CurrentVersion, Error: "Update failed"));
+            if (!ok)
+            {
+                await _app.RefreshSnapshotAsync();
+                RenderUpdateStatus(_app.LatestSnapshot?.Update ?? new UpdateStatusDto("Error", UpdateChecker.CurrentVersion, Error: "Update failed"));
+            }
         }
         finally
         {
+            _updateActionActive = false;
             ApplyUpdateBtn.IsEnabled = true;
             CheckUpdateBtn.IsEnabled = true;
         }

@@ -14,13 +14,20 @@ public partial class LivePage : UserControl
     private readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromSeconds(1) };
     private bool _minuteMode;          // false: soniyalik tarix (1/5/15 daqiqa), true: daqiqalik (30 daqiqa ... 24 soat)
     private int _window = 60;          // soniyalik rejimda soniyalar, daqiqalik rejimda daqiqalar soni
+    private int _ticks;
+    private int _minuteReloadBusy;
 
     public LivePage()
     {
         InitializeComponent();
         Range1.IsChecked = true;
 
-        _timer.Tick += (_, _) => Refresh();
+        _timer.Tick += (_, _) =>
+        {
+            if (_app.IsRemoteBackend && _minuteMode && (++_ticks % 15 == 1))
+                _ = ReloadMinutesAsync();
+            Refresh();
+        };
         Loaded += (_, _) =>
         {
             _app.Settings.Changed -= OnSettingsChanged;
@@ -59,8 +66,21 @@ public partial class LivePage : UserControl
         {
             _minuteMode = tag[0] == 'm';
             _window = amount;
+            if (_app.IsRemoteBackend && _minuteMode) _ = ReloadMinutesAsync();
             Refresh();
         }
+    }
+
+    private async Task ReloadMinutesAsync()
+    {
+        if (Interlocked.Exchange(ref _minuteReloadBusy, 1) != 0) return;
+        try
+        {
+            await Task.Run(() => _app.Minutes.Load(DateTime.UtcNow)).ConfigureAwait(false);
+            await Dispatcher.InvokeAsync(Refresh);
+        }
+        catch { }
+        finally { Volatile.Write(ref _minuteReloadBusy, 0); }
     }
 
     private string[] TimeLabels(int spanSeconds)

@@ -20,6 +20,8 @@ public interface ITrafficBackend : IDisposable
     void AcknowledgeAlerts();
     void ApplySettings(AppSettings settings);
     void ClearAllLimitsFromSystem();
+    void ClearUsageStats();
+    void ClearAppStats();
     UpdateStatusDto CheckUpdateNow();
     bool ApplyUpdateNow();
 }

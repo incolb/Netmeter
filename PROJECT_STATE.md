@@ -1,6 +1,6 @@
-# NetMeter 2.1.0 — Loyiha Holati
+# NetMeter 2.1.1 — Loyiha Holati
 
-- **Arxitektura:** `NetMeter.sln` (4 ta loyiha: `NetMeter.Core`, `NetMeter.Service`, `NetMeter`, `NetMeter.Tests`), `Version=2.1.0`.
+- **Arxitektura:** `NetMeter.sln` (4 ta loyiha: `NetMeter.Core`, `NetMeter.Service`, `NetMeter`, `NetMeter.Tests`), `Version=2.1.1`.
 - **Ma'lumotlar bazasi:** SQLite WAL (`NetMeterDb`) + `AppPaths.MigrateLegacyData()` (`%ProgramData%\NetMeter`, `AuthenticatedUserSid` Modify ACL) + `ImportLegacyJsonIfEmpty()` + `EnsureColumnNames()`.
 - **NetLimiter 2.1 (Ravon va Aniq):**
   - `WinDivertEngine`: 5-tuple bog'lanish, big-endian port konvertatsiyasi (`HostPort`), oldindan ochiq ulanishlarni ham `ActiveConnectionsService` orqali darhol tutish.
@@ -10,4 +10,14 @@
   - `UpdateChecker.LaunchInPlaceZipUpdate`: `NetMeter-Update.zip` fonda yuklanib staging papkasiga ochiladi va 1–2 soniyalik hot-swap (`robocopy`) bilan to'g'ridan-to'g'ri o'rnatilgan fayllarni yangilab qayta ishga tushiradi.
   - `SettingsPage` da "Avtomatik yangilanish", "Yangilanishni tekshirish" va "Hozir yangilash" boshqaruvi.
   - `.github/workflows/release.yml` har bir relizda `NetMeter-Installer.exe`, `NetMeter-Update.zip` va `SHA256.txt` chiqaradi.
-- **Testlar:** `dotnet test -c Release` — 9/9 o'tdi (0 xato, 0 ogohlantirish).
+- **UI va o‘qilishi (2.1.1 tayyorgarlik):**
+  - `Themes\Styles.xaml`: barcha mavzular (Tungi/Kunduzgi) uchun `GridViewColumnHeader`, `TableListViewItem` va `DangerPillButton` uslublari qo‘shildi.
+  - `ConnectionsPage`: aniq sarlavhalar, ustun bo‘yicha saralash, qidiruv placeholder, faol ulanishlar soni, faqat yopiladigan TCP qatorlarida "Yopish" tugmasi, fon oqimida yangilash.
+  - `SettingsPage`: `Autostart.IsEnabled()` fon oqimiga olindi (UI qotmaydi), tozalash amallari IPC orqali xizmat bilan sinxronlanadi.
+- **Ma'lumot aniqligi va unumdorlik:**
+  - `AppUsageStore.AddSiteOnly()`: ilova trafiki saytlar bilan ikki marta sanalishi tuzatildi.
+  - Servis (`NetMeter.Service`) ishlaganda `WidgetWindow`/`App` SQLite ga ikki karra yozmaydi; `StatsPage`, `AppsPage` va `LivePage` ma'lumotni fon oqimida SQLite WAL dan yangilab turadi.
+  - `UsageStore.Range()` va `AppUsageStore.Range()` ISO sana kalitlari orqali tezkor taqqoslashga o‘tkazildi.
+  - `WinDivertEngine`: 60 soniyalik PID kesh TTL va cheklangan flow/port kesh tozalash qo‘shildi.
+  - `UpdateChecker`: aniq `Error` vs `UpToDate` ajratish (`CheckDetailedAsync`), `SHA256.txt` tekshiruvi, `update.log` jurnali, xizmatdan UI ni interaktiv sessiyada qayta ishga tushirish zaxira mexanizmi.
+- **Testlar:** `dotnet test -c Release` — 12/12 o'tdi (0 xato, 0 ogohlantirish).

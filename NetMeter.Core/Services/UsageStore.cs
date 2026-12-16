@@ -187,12 +187,15 @@ public sealed class UsageStore
 
     public (long Down, long Up) Range(DateTime from, DateTime to)
     {
+        string fromKey = Key(from.Date);
+        string toKey = Key(to.Date);
         lock (_lock)
         {
             long d = 0, u = 0;
-            foreach (var (date, usage) in Entries())
+            foreach (var (key, usage) in _days)
             {
-                if (date >= from.Date && date <= to.Date)
+                if (key.Length != 10) continue;
+                if (string.CompareOrdinal(key, fromKey) >= 0 && string.CompareOrdinal(key, toKey) <= 0)
                 {
                     d += usage.Down;
                     u += usage.Up;

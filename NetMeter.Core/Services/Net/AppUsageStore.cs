@@ -120,15 +120,32 @@ public sealed class AppUsageStore
             pa.Down += dn; pa.Up += u;
 
             if (!string.IsNullOrEmpty(site))
-            {
-                string name = site!;
-                if (!d.Sites.ContainsKey(name) && d.Sites.Count >= MaxSitesPerDay) name = OtherSites;
-                Bump(d.Sites, name, dn, u);
-                if (!_pendingSites.TryGetValue((k, name), out var ps)) _pendingSites[(k, name)] = ps = new Pair();
-                ps.Down += dn; ps.Up += u;
-            }
+                AddSiteLocked(d, k, site!, dn, u);
             _dirty = true;
         }
+    }
+
+    /// <summary>Faqat sayt sarfini qo'shadi (ilova sarfi alohida qo'shilganda ikki marta sanalmasligi uchun).</summary>
+    public void AddSiteOnly(DateTime day, string site, long down, long up)
+    {
+        if (string.IsNullOrEmpty(site) || (down <= 0 && up <= 0)) return;
+        long dn = Math.Max(0, down), u = Math.Max(0, up);
+        lock (_lock)
+        {
+            string k = Key(day);
+            if (!_days.TryGetValue(k, out var d)) _days[k] = d = new DayApps();
+            AddSiteLocked(d, k, site, dn, u);
+            _dirty = true;
+        }
+    }
+
+    private void AddSiteLocked(DayApps d, string dayKey, string site, long dn, long u)
+    {
+        string name = site;
+        if (!d.Sites.ContainsKey(name) && d.Sites.Count >= MaxSitesPerDay) name = OtherSites;
+        Bump(d.Sites, name, dn, u);
+        if (!_pendingSites.TryGetValue((dayKey, name), out var ps)) _pendingSites[(dayKey, name)] = ps = new Pair();
+        ps.Down += dn; ps.Up += u;
     }
 
     private static void Bump(Dictionary<string, Pair> dict, string name, long down, long up)
@@ -267,12 +284,14 @@ public sealed class AppUsageStore
     {
         var apps = new Dictionary<string, Pair>();
         var sites = new Dictionary<string, Pair>();
+        string fromKey = Key(from.Date);
+        string toKey = Key(to.Date);
         lock (_lock)
         {
             foreach (var (key, day) in _days)
             {
-                if (!DateTime.TryParseExact(key, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var date)) continue;
-                if (date < from.Date || date > to.Date) continue;
+                if (key.Length != 10) continue;
+                if (string.CompareOrdinal(key, fromKey) < 0 || string.CompareOrdinal(key, toKey) > 0) continue;
                 foreach (var (n, p) in day.Apps) Bump(apps, n, p.Down, p.Up);
                 foreach (var (n, p) in day.Sites) Bump(sites, n, p.Down, p.Up);
             }
@@ -283,12 +302,14 @@ public sealed class AppUsageStore
     public long AppTotal(string app, DateTime from, DateTime to)
     {
         long total = 0;
+        string fromKey = Key(from.Date);
+        string toKey = Key(to.Date);
         lock (_lock)
         {
             foreach (var (key, day) in _days)
             {
-                if (!DateTime.TryParseExact(key, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var date)) continue;
-                if (date < from.Date || date > to.Date) continue;
+                if (key.Length != 10) continue;
+                if (string.CompareOrdinal(key, fromKey) < 0 || string.CompareOrdinal(key, toKey) > 0) continue;
                 if (day.Apps.TryGetValue(app, out var p)) total += p.Down + p.Up;
             }
         }

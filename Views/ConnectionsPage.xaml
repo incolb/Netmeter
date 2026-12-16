@@ -1,7 +1,11 @@
 <UserControl x:Class="TrafficMonitor.Views.ConnectionsPage"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:v="clr-namespace:TrafficMonitor.Views"
              xmlns:svc="clr-namespace:TrafficMonitor.Services">
+    <UserControl.Resources>
+        <v:BoolToVisibilityConverter x:Key="BoolVis" />
+    </UserControl.Resources>
     <Grid>
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
@@ -10,9 +14,17 @@
         </Grid.RowDefinitions>
 
         <DockPanel Grid.Row="0" Margin="0,0,0,16">
-            <TextBlock Text="{Binding [conn_title], Source={x:Static svc:Loc.Instance}}"
-                       Style="{StaticResource PageTitle}" VerticalAlignment="Center" />
-            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" DockPanel.Dock="Right">
+            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                <TextBlock Text="{Binding [conn_title], Source={x:Static svc:Loc.Instance}}"
+                           Style="{StaticResource PageTitle}" VerticalAlignment="Center" />
+                <Border Margin="12,2,0,0" Padding="10,3" CornerRadius="10"
+                        Background="{DynamicResource SegBg}" BorderBrush="{DynamicResource CardBorder}" BorderThickness="1"
+                        VerticalAlignment="Center">
+                    <TextBlock x:Name="CountText" Text="0" FontSize="12" FontWeight="SemiBold"
+                               Foreground="{DynamicResource TextSecondary}" Typography.NumeralAlignment="Tabular" />
+                </Border>
+            </StackPanel>
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" DockPanel.Dock="Right" VerticalAlignment="Center">
                 <Button Content="{Binding [conn_refresh], Source={x:Static svc:Loc.Instance}}"
                         Style="{StaticResource PillButton}" Click="OnRefreshClick" Margin="0,0,8,0" />
                 <Button Content="{Binding [conn_export], Source={x:Static svc:Loc.Instance}}"
@@ -35,38 +47,130 @@
                                      Checked="OnFilterChanged" />
                     </StackPanel>
                 </Border>
-                <TextBox x:Name="SearchBox" TextChanged="OnSearchChanged" Margin="0,0,16,0"
-                         VerticalContentAlignment="Center" Padding="10,6"
-                         Background="{DynamicResource SegBg}" Foreground="{DynamicResource TextPrimary}"
-                         BorderBrush="{DynamicResource CardBorder}" BorderThickness="1"
-                         ToolTip="{Binding [conn_search], Source={x:Static svc:Loc.Instance}}" />
+                <Grid Margin="0,0,16,0" VerticalAlignment="Center">
+                    <TextBox x:Name="SearchBox" TextChanged="OnSearchChanged"
+                             VerticalContentAlignment="Center" Padding="10,7"
+                             ToolTip="{Binding [conn_search], Source={x:Static svc:Loc.Instance}}" />
+                    <TextBlock x:Name="SearchPlaceholder"
+                               Text="{Binding [conn_search], Source={x:Static svc:Loc.Instance}}"
+                               Foreground="{DynamicResource TextSecondary}" Opacity="0.7"
+                               FontSize="13" Margin="12,0,0,0" VerticalAlignment="Center"
+                               IsHitTestVisible="False" />
+                </Grid>
             </DockPanel>
         </Border>
 
-        <Border Grid.Row="2" Style="{StaticResource CardPanel}" Padding="0">
-            <ListView x:Name="ConnsList" Background="Transparent" BorderThickness="0"
-                      Foreground="{DynamicResource TextPrimary}"
-                      ScrollViewer.HorizontalScrollBarVisibility="Auto">
-                <ListView.View>
-                    <GridView>
-                        <GridViewColumn Header="Proto" Width="70" DisplayMemberBinding="{Binding Protocol}" />
-                        <GridViewColumn Header="App" Width="150" DisplayMemberBinding="{Binding ProcessName}" />
-                        <GridViewColumn Header="PID" Width="65" DisplayMemberBinding="{Binding Pid}" />
-                        <GridViewColumn Header="Local" Width="170" DisplayMemberBinding="{Binding LocalEndpoint}" />
-                        <GridViewColumn Header="Remote" Width="180" DisplayMemberBinding="{Binding RemoteEndpoint}" />
-                        <GridViewColumn Header="State" Width="115" DisplayMemberBinding="{Binding State}" />
-                        <GridViewColumn Header="" Width="95">
-                            <GridViewColumn.CellTemplate>
-                                <DataTemplate>
-                                    <Button Content="{Binding [conn_close], Source={x:Static svc:Loc.Instance}}"
-                                            Padding="8,3" FontSize="11" Click="OnCloseConnectionClick"
-                                            Tag="{Binding}" />
-                                </DataTemplate>
-                            </GridViewColumn.CellTemplate>
-                        </GridViewColumn>
-                    </GridView>
-                </ListView.View>
-            </ListView>
+        <Border Grid.Row="2" Style="{StaticResource CardPanel}" Padding="0" ClipToBounds="True">
+            <Grid>
+                <ListView x:Name="ConnsList" Background="Transparent" BorderThickness="0"
+                          Foreground="{DynamicResource TextPrimary}"
+                          ItemContainerStyle="{StaticResource TableListViewItem}"
+                          VirtualizingPanel.IsVirtualizing="True"
+                          VirtualizingPanel.VirtualizationMode="Recycling"
+                          ScrollViewer.HorizontalScrollBarVisibility="Auto"
+                          ScrollViewer.VerticalScrollBarVisibility="Auto"
+                          GridViewColumnHeader.Click="OnColumnHeaderClick">
+                    <ListView.View>
+                        <GridView AllowsColumnReorder="False">
+                            <GridViewColumn Width="78">
+                                <GridViewColumn.Header>
+                                    <GridViewColumnHeader Tag="Proto" Content="{Binding [conn_col_proto], Source={x:Static svc:Loc.Instance}}" />
+                                </GridViewColumn.Header>
+                                <GridViewColumn.CellTemplate>
+                                    <DataTemplate>
+                                        <Border Padding="6,2" CornerRadius="4" Background="{DynamicResource SegBg}"
+                                                HorizontalAlignment="Left" Margin="4,0">
+                                            <TextBlock Text="{Binding Protocol}" FontSize="11.5" FontWeight="SemiBold"
+                                                       Foreground="{DynamicResource TextPrimary}" />
+                                        </Border>
+                                    </DataTemplate>
+                                </GridViewColumn.CellTemplate>
+                            </GridViewColumn>
+
+                            <GridViewColumn Width="165">
+                                <GridViewColumn.Header>
+                                    <GridViewColumnHeader Tag="App" Content="{Binding [conn_col_app], Source={x:Static svc:Loc.Instance}}" />
+                                </GridViewColumn.Header>
+                                <GridViewColumn.CellTemplate>
+                                    <DataTemplate>
+                                        <TextBlock Text="{Binding ProcessName}" FontWeight="SemiBold"
+                                                   Foreground="{DynamicResource TextPrimary}"
+                                                   TextTrimming="CharacterEllipsis" Margin="4,0" />
+                                    </DataTemplate>
+                                </GridViewColumn.CellTemplate>
+                            </GridViewColumn>
+
+                            <GridViewColumn Width="68">
+                                <GridViewColumn.Header>
+                                    <GridViewColumnHeader Tag="Pid" Content="{Binding [conn_col_pid], Source={x:Static svc:Loc.Instance}}" />
+                                </GridViewColumn.Header>
+                                <GridViewColumn.CellTemplate>
+                                    <DataTemplate>
+                                        <TextBlock Text="{Binding Pid}" Foreground="{DynamicResource TextSecondary}"
+                                                   Typography.NumeralAlignment="Tabular" Margin="4,0" />
+                                    </DataTemplate>
+                                </GridViewColumn.CellTemplate>
+                            </GridViewColumn>
+
+                            <GridViewColumn Width="175">
+                                <GridViewColumn.Header>
+                                    <GridViewColumnHeader Tag="Local" Content="{Binding [conn_col_local], Source={x:Static svc:Loc.Instance}}" />
+                                </GridViewColumn.Header>
+                                <GridViewColumn.CellTemplate>
+                                    <DataTemplate>
+                                        <TextBlock Text="{Binding LocalEndpoint}" Foreground="{DynamicResource TextPrimary}"
+                                                   Typography.NumeralAlignment="Tabular" TextTrimming="CharacterEllipsis" Margin="4,0" />
+                                    </DataTemplate>
+                                </GridViewColumn.CellTemplate>
+                            </GridViewColumn>
+
+                            <GridViewColumn Width="185">
+                                <GridViewColumn.Header>
+                                    <GridViewColumnHeader Tag="Remote" Content="{Binding [conn_col_remote], Source={x:Static svc:Loc.Instance}}" />
+                                </GridViewColumn.Header>
+                                <GridViewColumn.CellTemplate>
+                                    <DataTemplate>
+                                        <TextBlock Text="{Binding RemoteEndpoint}" Foreground="{DynamicResource TextPrimary}"
+                                                   Typography.NumeralAlignment="Tabular" TextTrimming="CharacterEllipsis" Margin="4,0" />
+                                    </DataTemplate>
+                                </GridViewColumn.CellTemplate>
+                            </GridViewColumn>
+
+                            <GridViewColumn Width="120">
+                                <GridViewColumn.Header>
+                                    <GridViewColumnHeader Tag="State" Content="{Binding [conn_col_state], Source={x:Static svc:Loc.Instance}}" />
+                                </GridViewColumn.Header>
+                                <GridViewColumn.CellTemplate>
+                                    <DataTemplate>
+                                        <TextBlock Text="{Binding State}" FontSize="12" FontWeight="SemiBold"
+                                                   Foreground="{Binding StateBrush}" Margin="4,0" />
+                                    </DataTemplate>
+                                </GridViewColumn.CellTemplate>
+                            </GridViewColumn>
+
+                            <GridViewColumn Width="96">
+                                <GridViewColumn.Header>
+                                    <GridViewColumnHeader Tag="Action" Content="{Binding [conn_col_action], Source={x:Static svc:Loc.Instance}}" />
+                                </GridViewColumn.Header>
+                                <GridViewColumn.CellTemplate>
+                                    <DataTemplate>
+                                        <Button Content="{Binding [conn_close_short], Source={x:Static svc:Loc.Instance}}"
+                                                ToolTip="{Binding [conn_close], Source={x:Static svc:Loc.Instance}}"
+                                                Style="{StaticResource DangerPillButton}"
+                                                Visibility="{Binding CanClose, Converter={StaticResource BoolVis}}"
+                                                Click="OnCloseConnectionClick"
+                                                Tag="{Binding}" />
+                                    </DataTemplate>
+                                </GridViewColumn.CellTemplate>
+                            </GridViewColumn>
+                        </GridView>
+                    </ListView.View>
+                </ListView>
+
+                <TextBlock x:Name="EmptyText" HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="Collapsed"
+                           Foreground="{DynamicResource TextSecondary}" FontSize="14"
+                           Text="{Binding [conn_empty], Source={x:Static svc:Loc.Instance}}" />
+            </Grid>
         </Border>
     </Grid>
 </UserControl>

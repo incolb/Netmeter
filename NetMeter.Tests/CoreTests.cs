@@ -310,5 +310,80 @@ public sealed class CoreTests : IDisposable
         Assert.True(snap.KillSwitch);
         Assert.Equal(LimiterProfile.Strict, snap.ActiveProfile);
         Assert.Contains(snap.Rules, r => r.App.Equals("steam", StringComparison.OrdinalIgnoreCase));
+
+        local.Usage.AddAt(DateTime.Now, 1024, 512);
+        local.AppUsage.Add(DateTime.Now, "chrome", "youtube.com", 2048, 256);
+        client.ClearUsageStats();
+        client.ClearAppStats();
+        Assert.Equal((0L, 0L), local.Usage.Range(DateTime.Today, DateTime.Today));
+        Assert.Empty(local.AppUsage.Range(DateTime.Today, DateTime.Today).Apps);
+    }
+
+    [Fact]
+    public void AppUsageStore_AddSiteOnly_DoesNotDoubleCountApp_And_RangeWorks()
+    {
+        using var db = NewDb("appusage_nodup.db");
+        var store = new AppUsageStore(db);
+        var d1 = new DateTime(2026, 12, 10);
+        var d2 = new DateTime(2026, 12, 11);
+
+        store.Add(d1, "chrome", null, 1000, 200);
+        store.AddSiteOnly(d1, "youtube.com", 800, 100);
+        store.Add(d2, "chrome", null, 500, 50);
+        store.Save();
+
+        var (apps1, sites1) = store.Range(d1, d1);
+        Assert.Single(apps1);
+        Assert.Equal(1000, apps1[0].Down);
+        Assert.Equal(200, apps1[0].Up);
+        Assert.Single(sites1);
+        Assert.Equal("youtube.com", sites1[0].Name);
+        Assert.Equal(800, sites1[0].Down);
+
+        Assert.Equal(1750, store.AppTotal("chrome", d1, d2));
+        Assert.Equal(1200, store.AppTotal("chrome", d1, d1));
+    }
+
+    [Fact]
+    public async Task UpdateChecker_Sha256Verification_And_DetailedCheckErrors()
+    {
+        var info = UpdateChecker.ParseReleaseJson(
+            """{"tag_name":"v2.2.0","html_url":"https://github.com/incolb/Netmeter/releases/tag/v2.2.0","body":"Notes","assets":[{"name":"NetMeter-Update.zip","browser_download_url":"https://example.com/NetMeter-Update.zip"},{"name":"SHA256.txt","browser_download_url":"https://example.com/SHA256.txt"}]}""",
+            "2.1.0");
+        Assert.NotNull(info);
+        Assert.Equal("https://example.com/SHA256.txt", info!.Sha256Url);
+
+        string sample = Path.Combine(_tempDir, "sample.zip");
+        File.WriteAllText(sample, "netmeter-live-update-payload");
+        string expectedHash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(sample)));
+        string manifest = $"{expectedHash}  NetMeter-Update.zip\n";
+
+        Assert.True(UpdateChecker.VerifySha256(sample, manifest, "NetMeter-Update.zip"));
+        Assert.False(UpdateChecker.VerifySha256(sample, "0000000000000000000000000000000000000000000000000000000000000000  NetMeter-Update.zip", "NetMeter-Update.zip"));
+        Assert.False(UpdateChecker.VerifySha256(sample, manifest, "Missing.zip"));
+
+        var badRepo = await UpdateChecker.CheckDetailedAsync("invalid_repo_without_slash", "2.1.0");
+        Assert.False(badRepo.Ok);
+        Assert.NotNull(badRepo.Error);
+    }
+
+    [Fact]
+    public void LimitEngine_WinDivertMode_BlocksWithoutPath_And_ClearAllRemovesRules()
+    {
+        using var db = NewDb("limits_wd.db");
+        var fw = new FakeFirewall();
+        var engine = new LimitEngine(fw, (_, _, _) => 5000, db: db) { SkipQosCaps = true };
+        var now = new DateTime(2026, 12, 16, 12, 0, 0);
+
+        engine.Upsert(new LimitRule { App = "uwpapp", ExePath = "", QuotaBytes = 1000, Enabled = true }, now);
+        engine.Evaluate(now);
+
+        Assert.Contains("uwpapp", engine.BlockedApps(now));
+        Assert.Empty(fw.Blocked); // ExePath yo'q bo'lganda WinDivert darajasida bloklanadi
+
+        engine.ClearAllFromSystem();
+        Assert.Empty(engine.Rules);
+        Assert.Empty(engine.BlockedApps(now));
+        Assert.Empty(engine.ShaperCaps(now));
     }
 }

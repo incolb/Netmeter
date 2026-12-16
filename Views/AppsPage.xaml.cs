@@ -68,6 +68,8 @@ public partial class AppsPage : UserControl
     private readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromSeconds(3) };
     private string _period = "today";
     private string _view = "apps";
+    private int _reloadBusy;
+    private int _ticks;
 
     public AppsPage()
     {
@@ -76,12 +78,17 @@ public partial class AppsPage : UserControl
         PToday.IsChecked = true;
         VApps.IsChecked = true;
 
-        _timer.Tick += (_, _) => Refresh();
+        _timer.Tick += (_, _) =>
+        {
+            if (_app.IsRemoteBackend && (++_ticks % 2 == 1)) _ = ReloadRemoteUsageAsync();
+            else Refresh();
+        };
         Loaded += (_, _) =>
         {
             _app.Settings.Changed -= OnSettingsChanged;
             _app.Settings.Changed += OnSettingsChanged;
-            Refresh();
+            if (_app.IsRemoteBackend) _ = ReloadRemoteUsageAsync();
+            else Refresh();
             _timer.Start();
         };
         Unloaded += (_, _) =>
@@ -92,6 +99,18 @@ public partial class AppsPage : UserControl
     }
 
     private void OnSettingsChanged() => Refresh();
+
+    private async Task ReloadRemoteUsageAsync()
+    {
+        if (Interlocked.Exchange(ref _reloadBusy, 1) != 0) return;
+        try
+        {
+            await Task.Run(() => _app.Hub.Usage.Load()).ConfigureAwait(false);
+            await Dispatcher.InvokeAsync(Refresh);
+        }
+        catch { }
+        finally { Volatile.Write(ref _reloadBusy, 0); }
+    }
 
     private void OnPeriodChecked(object sender, RoutedEventArgs e)
     {

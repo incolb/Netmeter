@@ -210,10 +210,11 @@ public partial class LimiterPage : UserControl
     {
         var row = Selected;
         if (row == null) return;
-        if (string.IsNullOrEmpty(row.Path)) { Status(Loc.T("limiter_no_path")); return; }
+        bool wd = _app.LatestSnapshot?.WinDivertActive == true;
+        if (!wd && string.IsNullOrEmpty(row.Path)) { Status(Loc.T("limiter_no_path")); return; }
 
         var rule = FindRule(row.Name) ?? new LimitRule { App = row.Name };
-        rule.ExePath = row.Path;
+        rule.ExePath = row.Path ?? rule.ExePath ?? "";
         rule.ManualBlock = true;
         rule.Enabled = true;
 
@@ -304,7 +305,8 @@ public partial class LimiterPage : UserControl
         var row = Selected;
         if (row == null) return;
 
-        if (string.IsNullOrEmpty(row.Path)) { Status(Loc.T("limiter_no_path")); return; }
+        bool wd = _app.LatestSnapshot?.WinDivertActive == true;
+        if (!wd && string.IsNullOrEmpty(row.Path)) { Status(Loc.T("limiter_no_path")); return; }
         if (!TryReadInputs(out long quota, out double downBps, out double upBps, out int timerMin)) { Status(Loc.T("limiter_invalid")); return; }
 
         if (quota == 0 && downBps == 0 && upBps == 0 && FindRule(row.Name)?.ManualBlock != true)
@@ -318,7 +320,7 @@ public partial class LimiterPage : UserControl
         var existing = FindRule(row.Name);
         var rule = new LimitRule
         {
-            App = row.Name, ExePath = row.Path, Period = period, QuotaBytes = quota,
+            App = row.Name, ExePath = row.Path ?? existing?.ExePath ?? "", Period = period, QuotaBytes = quota,
             DownloadCapBps = downBps, UploadCapBps = upBps, Enabled = true,
             ManualBlock = existing?.ManualBlock ?? false,
             ExpiresAt = timerMin > 0 ? now.AddMinutes(timerMin) : null
@@ -329,7 +331,7 @@ public partial class LimiterPage : UserControl
         {
             await Task.Run(() => _app.Backend.UpsertRule(rule));
             await _app.RefreshSnapshotAsync();
-            bool wd = _app.LatestSnapshot?.WinDivertActive == true;
+            wd = _app.LatestSnapshot?.WinDivertActive == true;
             Status(Loc.T("limiter_saved") + (!wd && downBps > 0 ? "\n" + Loc.T("limiter_down_note") : ""));
         }
         finally

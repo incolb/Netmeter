@@ -18,8 +18,11 @@ public sealed class WinDivertEngine : IDisposable
     private readonly DnsMap _dns;
     private readonly ConcurrentDictionary<string, string> _flowApp = new();
     private readonly ConcurrentDictionary<string, string> _localPortApp = new();
-    private readonly ConcurrentDictionary<int, string> _pidName = new();
+    private readonly ConcurrentDictionary<int, (string Name, long SeenTick)> _pidName = new();
     private readonly Stopwatch _clock = Stopwatch.StartNew();
+    private const int MaxFlowEntries = 20_000;
+    private const int MaxPortEntries = 10_000;
+    private const long PidCacheTtlMs = 60_000;
 
     private CancellationTokenSource? _cts;
     private IntPtr _flowHandle = IntPtr.Zero;
@@ -137,8 +140,24 @@ public sealed class WinDivertEngine : IDisposable
             }
 
             loops++;
-            Thread.Sleep(500);
+            // Har ~60 soniyada xotira va qayta ishlatilgan PID keshini tozalaymiz
+            if (loops % 120 == 0)
+                PruneCaches();
+
+            ct.WaitHandle.WaitOne(500);
         }
+    }
+
+    private void PruneCaches()
+    {
+        long now = Environment.TickCount64;
+        foreach (var kv in _pidName)
+        {
+            if (now - kv.Value.SeenTick > PidCacheTtlMs)
+                _pidName.TryRemove(kv.Key, out _);
+        }
+        if (_flowApp.Count > MaxFlowEntries) _flowApp.Clear();
+        if (_localPortApp.Count > MaxPortEntries) _localPortApp.Clear();
     }
 
     private void RefreshExistingConnections()
@@ -227,15 +246,21 @@ public sealed class WinDivertEngine : IDisposable
     private string ResolvePidName(int pid)
     {
         if (pid <= 0) return "System";
-        if (_pidName.TryGetValue(pid, out var cached)) return cached;
+        long now = Environment.TickCount64;
+        if (_pidName.TryGetValue(pid, out var cached) && now - cached.SeenTick <= PidCacheTtlMs)
+            return cached.Name;
         try
         {
             using var p = Process.GetProcessById(pid);
             string n = p.ProcessName;
-            _pidName[pid] = n;
+            _pidName[pid] = (n, now);
             return n;
         }
-        catch { return "Unknown"; }
+        catch
+        {
+            _pidName.TryRemove(pid, out _);
+            return "Unknown";
+        }
     }
 
     private static void CloseHandle(ref IntPtr h)

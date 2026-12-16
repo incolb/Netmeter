@@ -190,7 +190,7 @@ public sealed class LocalBackend : ITrafficBackend
         }
 
         foreach (var s in drain.Sites)
-            _appUsage.Add(now, s.App, s.Site, s.Down, s.Up);
+            _appUsage.AddSiteOnly(now, s.Site, s.Down, s.Up);
 
         _ticks++;
         if (_ticks % 5 == 0)
@@ -325,6 +325,10 @@ public sealed class LocalBackend : ITrafficBackend
         SyncShaperNow(DateTime.Now);
     }
 
+    public void ClearUsageStats() => _usage.Clear();
+
+    public void ClearAppStats() => _appUsage.Clear();
+
     public UpdateStatusDto CheckUpdateNow()
     {
         lock (_updateLock)
@@ -333,13 +337,18 @@ public sealed class LocalBackend : ITrafficBackend
         try
         {
             string repo = string.IsNullOrWhiteSpace(_settings.UpdateRepo) ? "incolb/Netmeter" : _settings.UpdateRepo;
-            var info = UpdateChecker.CheckAsync(repo, UpdateChecker.CurrentVersion).GetAwaiter().GetResult();
+            var res = UpdateChecker.CheckDetailedAsync(repo, UpdateChecker.CurrentVersion).GetAwaiter().GetResult();
             lock (_updateLock)
             {
-                _latestUpdateInfo = info;
-                _updateStatus = info == null
+                if (!res.Ok)
+                {
+                    _updateStatus = new UpdateStatusDto("Error", UpdateChecker.CurrentVersion, Error: res.Error ?? "Network error");
+                    return _updateStatus;
+                }
+                _latestUpdateInfo = res.Info;
+                _updateStatus = res.Info == null
                     ? new UpdateStatusDto("UpToDate", UpdateChecker.CurrentVersion)
-                    : new UpdateStatusDto("Available", UpdateChecker.CurrentVersion, info.Version, info.Notes);
+                    : new UpdateStatusDto("Available", UpdateChecker.CurrentVersion, res.Info.Version, res.Info.Notes);
                 return _updateStatus;
             }
         }
@@ -369,6 +378,9 @@ public sealed class LocalBackend : ITrafficBackend
 
         string updatesDir = Path.Combine(AppPaths.DataDir, "updates");
         string installDir = AppContext.BaseDirectory.TrimEnd('\\', '/');
+        string? shaManifest = !string.IsNullOrWhiteSpace(info.Sha256Url)
+            ? UpdateChecker.DownloadTextAsync(info.Sha256Url).GetAwaiter().GetResult()
+            : null;
 
         // 1. In-place live update (appni o'chirib qayta o'rnatmasdan)
         if (!string.IsNullOrWhiteSpace(info.UpdateZipUrl))
@@ -376,6 +388,15 @@ public sealed class LocalBackend : ITrafficBackend
             string zipPath = Path.Combine(updatesDir, $"NetMeter-{info.Version}-Update.zip");
             if (UpdateChecker.DownloadInstallerAsync(info.UpdateZipUrl, zipPath).GetAwaiter().GetResult())
             {
+                if (!string.IsNullOrWhiteSpace(shaManifest) &&
+                    !UpdateChecker.VerifySha256(zipPath, shaManifest, "NetMeter-Update.zip"))
+                {
+                    try { File.Delete(zipPath); } catch { }
+                    lock (_updateLock)
+                        _updateStatus = new UpdateStatusDto("Error", UpdateChecker.CurrentVersion, info.Version, Error: "SHA256 mismatch");
+                    return false;
+                }
+
                 lock (_updateLock)
                     _updateStatus = new UpdateStatusDto("Applying", UpdateChecker.CurrentVersion, info.Version, info.Notes);
                 if (UpdateChecker.LaunchInPlaceZipUpdate(zipPath, installDir, _fromService))
@@ -389,6 +410,15 @@ public sealed class LocalBackend : ITrafficBackend
             string exePath = Path.Combine(updatesDir, $"NetMeter-{info.Version}-Installer.exe");
             if (UpdateChecker.DownloadInstallerAsync(info.DownloadUrl, exePath).GetAwaiter().GetResult())
             {
+                if (!string.IsNullOrWhiteSpace(shaManifest) &&
+                    !UpdateChecker.VerifySha256(exePath, shaManifest, "NetMeter-Installer.exe"))
+                {
+                    try { File.Delete(exePath); } catch { }
+                    lock (_updateLock)
+                        _updateStatus = new UpdateStatusDto("Error", UpdateChecker.CurrentVersion, info.Version, Error: "SHA256 mismatch");
+                    return false;
+                }
+
                 lock (_updateLock)
                     _updateStatus = new UpdateStatusDto("Applying", UpdateChecker.CurrentVersion, info.Version, info.Notes);
                 return UpdateChecker.LaunchInstallerSilent(exePath);

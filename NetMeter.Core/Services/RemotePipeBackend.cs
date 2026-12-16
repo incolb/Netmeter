@@ -90,6 +90,8 @@ public sealed class RemotePipeBackend : ITrafficBackend
     public void AcknowledgeAlerts() => CallVoid("ack_alerts");
     public void ApplySettings(AppSettings settings) => CallVoid("apply_settings", new ReloadSettingsCmd(settings));
     public void ClearAllLimitsFromSystem() => CallVoid("clear_limits");
+    public void ClearUsageStats() => CallVoid("clear_usage_stats");
+    public void ClearAppStats() => CallVoid("clear_app_stats");
     public UpdateStatusDto CheckUpdateNow() => Call("check_update", fallback: new UpdateStatusDto("Error", UpdateChecker.CurrentVersion, Error: "Service unavailable"));
     public bool ApplyUpdateNow() => Call("apply_update", fallback: false);
     public void Dispose() { }

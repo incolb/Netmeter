@@ -192,11 +192,16 @@ public sealed class LimitEngine
                 else
                 {
                     if (r.BlockedPeriodKey != null && r.BlockedPeriodKey != key && !r.ManualBlock) Unblock(r); // yangi davr
-                    if (r.ManualBlock && r.BlockedPeriodKey == null && !string.IsNullOrEmpty(r.ExePath) && _fw.Block(r.App, r.ExePath!))
-                        r.BlockedPeriodKey = "manual";
-                    if (r.BlockedPeriodKey == null && r.QuotaBytes > 0 && !string.IsNullOrEmpty(r.ExePath) &&
-                        Used(r, now) >= r.QuotaBytes && _fw.Block(r.App, r.ExePath!))
-                        r.BlockedPeriodKey = key;
+                    if (r.ManualBlock && r.BlockedPeriodKey == null)
+                    {
+                        bool blocked = !string.IsNullOrEmpty(r.ExePath) ? _fw.Block(r.App, r.ExePath!) : SkipQosCaps;
+                        if (blocked) r.BlockedPeriodKey = "manual";
+                    }
+                    if (r.BlockedPeriodKey == null && r.QuotaBytes > 0 && Used(r, now) >= r.QuotaBytes)
+                    {
+                        bool blocked = !string.IsNullOrEmpty(r.ExePath) ? _fw.Block(r.App, r.ExePath!) : SkipQosCaps;
+                        if (blocked) r.BlockedPeriodKey = key;
+                    }
                 }
                 Apply(r, now);
                 if (before != (r.BlockedPeriodKey != null) || capBefore != r.AppliedCapKBps) changed = true;
@@ -418,9 +423,8 @@ public sealed class LimitEngine
             {
                 if (r.BlockedPeriodKey != null) _fw.Unblock(r.App);
                 if (r.AppliedCapKBps > 0) _fw.ClearUploadCap(r.App);
-                r.BlockedPeriodKey = null;
-                r.AppliedCapKBps = 0;
             }
+            _rules.Clear();
             SaveNoLock();
         }
     }

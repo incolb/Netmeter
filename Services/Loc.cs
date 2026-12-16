@@ -341,6 +341,15 @@ public sealed class Loc : INotifyPropertyChanged
         ["conn_refresh"] = new[] { "Yangilash", "Обновить", "Refresh" },
         ["conn_export"] = new[] { "CSV eksport", "Экспорт CSV", "Export CSV" },
         ["conn_close"] = new[] { "Ulanishni yopish", "Закрыть соединение", "Close Connection" },
+        ["conn_close_short"] = new[] { "Yopish", "Закрыть", "Close" },
+        ["conn_col_proto"] = new[] { "Proto", "Прото", "Proto" },
+        ["conn_col_app"] = new[] { "Ilova", "Приложение", "App" },
+        ["conn_col_pid"] = new[] { "PID", "PID", "PID" },
+        ["conn_col_local"] = new[] { "Mahalliy manzil", "Локальный адрес", "Local Endpoint" },
+        ["conn_col_remote"] = new[] { "Tashqi manzil", "Удалённый адрес", "Remote Endpoint" },
+        ["conn_col_state"] = new[] { "Holat", "Состояние", "State" },
+        ["conn_col_action"] = new[] { "Amal", "Действие", "Action" },
+        ["conn_empty"] = new[] { "Mos ulanish topilmadi", "Соединения не найдены", "No matching connections" },
 
         // ---- 2.1: NetLimiter 2.1 + Live Update ----
         ["limiter_profile"] = new[] { "Profil", "Профиль", "Profile" },

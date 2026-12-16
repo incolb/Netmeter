@@ -164,6 +164,12 @@ public sealed class IpcServer : IDisposable
                 case "clear_limits":
                     _backend.ClearAllLimitsFromSystem();
                     return new IpcResponse(true);
+                case "clear_usage_stats":
+                    _backend.ClearUsageStats();
+                    return new IpcResponse(true);
+                case "clear_app_stats":
+                    _backend.ClearAppStats();
+                    return new IpcResponse(true);
                 case "check_update":
                     return Ok(_backend.CheckUpdateNow());
                 case "apply_update":

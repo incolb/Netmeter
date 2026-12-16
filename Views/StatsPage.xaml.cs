@@ -18,6 +18,8 @@ public partial class StatsPage : UserControl
     private readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromSeconds(2) };
     private Period _period = Period.Days;
     private bool _loading;
+    private int _reloadBusy;
+    private int _ticks;
 
     public StatsPage()
     {
@@ -29,9 +31,29 @@ public partial class StatsPage : UserControl
         _loading = false;
 
         Chart.ActiveChanged += OnChartActive;
-        _timer.Tick += (_, _) => Refresh();
+        _timer.Tick += (_, _) => OnTick();
         Loaded += OnLoaded;
         Unloaded += OnUnloaded;
+    }
+
+    private void OnTick()
+    {
+        if (_app.IsRemoteBackend && (++_ticks % 2 == 1))
+            _ = ReloadRemoteStoreAsync();
+        else
+            Refresh();
+    }
+
+    private async Task ReloadRemoteStoreAsync()
+    {
+        if (Interlocked.Exchange(ref _reloadBusy, 1) != 0) return;
+        try
+        {
+            await Task.Run(() => _app.Store.Load()).ConfigureAwait(false);
+            await Dispatcher.InvokeAsync(Refresh);
+        }
+        catch { }
+        finally { Volatile.Write(ref _reloadBusy, 0); }
     }
 
     private void OnLoaded(object sender, RoutedEventArgs e)
@@ -39,7 +61,8 @@ public partial class StatsPage : UserControl
         _app.Settings.Changed += Refresh;
         Loc.Instance.PropertyChanged += OnLocChanged;
         _timer.Start();
-        Refresh();
+        if (_app.IsRemoteBackend) _ = ReloadRemoteStoreAsync();
+        else Refresh();
     }
 
     private void OnUnloaded(object sender, RoutedEventArgs e)

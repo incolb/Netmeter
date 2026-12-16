@@ -213,21 +213,28 @@ public partial class WidgetWindow : Window
         }
         _tick++;
         var s = _sampler.Take();
-        _store.Add(s.DownBytes, s.UpBytes);
+        var app = (App)Application.Current;
+
+        // Xizmat (NetMeter.Service) ishlayotganda SQLite yozuvlarini faqat xizmat bajaradi (ikki marta sanalmasligi uchun)
+        if (!app.IsRemoteBackend)
+        {
+            _store.Add(s.DownBytes, s.UpBytes);
+            app.Minutes.Add(DateTime.UtcNow, s.DownBps, s.UpBps);
+        }
 
         var unit = _settings.SpeedUnit;
         View.Update(s.DownBps, s.UpBps, unit);
-        var app = (App)Application.Current;
         app.History.Add(s.DownBps, s.UpBps);
-        app.Minutes.Add(DateTime.UtcNow, s.DownBps, s.UpBps);
 
-        var (d, u) = _store.Range(DateTime.Today, DateTime.Today);
+        (long d, long u) = app.IsRemoteBackend && app.LatestSnapshot is { } snap && snap.Error != "Service disconnected"
+            ? (snap.TodayDown, snap.TodayUp)
+            : _store.Range(DateTime.Today, DateTime.Today);
         var su = _settings.StatsUnit;
         Root.ToolTip = $"{Loc.T("today")}: ▼ {Format.Volume(d, su)}   ▲ {Format.Volume(u, su)}";
 
         UpdateFlyout(s.DownBps, s.UpBps, d, u);
 
-        if (_tick % 30 == 0) _store.Save();
+        if (!app.IsRemoteBackend && _tick % 30 == 0) _store.Save();
 
         UpdateVisibility();
         if (IsVisible && !_dragging) PositionWindow();
