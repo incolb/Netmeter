@@ -18,6 +18,8 @@ public sealed record ShieldSummaryDto(bool Enabled, long BlockedToday, long Quer
 public sealed record ShieldCustomRuleCmd(string Domain, bool IsAllow);
 public sealed record ShieldListUpdateResult(bool Ok, int AddedDomains, string Message);
 public sealed record DnsApplyResult(bool Ok, string Message);
+public sealed record AddCustomFilterUrlCmd(string Name, string Url, string Category);
+public sealed record ToggleCustomFilterUrlCmd(string Id, bool Enabled);
 
 public sealed record BackendSnapshot(
     double DownBps,

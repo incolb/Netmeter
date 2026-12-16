@@ -204,6 +204,28 @@ public sealed class IpcServer : IDisposable
                 case "dns_apply_preset":
                     var dpid = Deserialize<string>(req.Payload);
                     return Ok(dpid != null ? _backend.ApplyDnsPreset(dpid) : new DnsApplyResult(false, "Invalid preset"));
+                case "shield_test_domain":
+                    var tdom = Deserialize<string>(req.Payload);
+                    return Ok(_backend.TestShieldDomain(tdom ?? ""));
+                case "shield_upsert_url":
+                    var ur = Deserialize<UrlFilterRule>(req.Payload);
+                    if (ur != null) _backend.UpsertUrlFilterRule(ur);
+                    return new IpcResponse(true);
+                case "shield_remove_url":
+                    var uid = Deserialize<string>(req.Payload);
+                    if (uid != null) _backend.RemoveUrlFilterRule(uid);
+                    return new IpcResponse(true);
+                case "shield_add_filter_url":
+                    var af = Deserialize<AddCustomFilterUrlCmd>(req.Payload);
+                    return Ok(af != null ? _backend.AddCustomFilterUrl(af.Name, af.Url, af.Category) : null);
+                case "shield_remove_filter_url":
+                    var rfid = Deserialize<string>(req.Payload);
+                    if (rfid != null) _backend.RemoveCustomFilterUrl(rfid);
+                    return new IpcResponse(true);
+                case "shield_toggle_filter_url":
+                    var tf = Deserialize<ToggleCustomFilterUrlCmd>(req.Payload);
+                    if (tf != null) _backend.ToggleCustomFilterUrl(tf.Id, tf.Enabled);
+                    return new IpcResponse(true);
                 default:
                     return new IpcResponse(false, Error: $"Unknown method: {req.Method}");
             }

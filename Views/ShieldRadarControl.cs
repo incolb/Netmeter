@@ -3,12 +3,15 @@ using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Threading;
 using TrafficMonitor.Services;
+using TrafficMonitor.Services.Net;
 
 namespace TrafficMonitor.Views;
 
 /// <summary>
-/// Interaktiv animatsiyali DNS Qalqon radari:
-/// faol holatda pulsatsiyali radar to'lqini, himoya foizi halqasi va bosilganda yoqib/o'chirish.
+/// Interaktiv animatsiyali DNS Qalqon & Terminator Hunter radari:
+/// - Standard: zumrad-ko'k halqa
+/// - Strict: ko'k-binafsha himoya
+/// - Terminator: qizil-zumrad ovchi (Hunter) nishon retikli + ikki qavatli radar to'lqini
 /// </summary>
 public sealed class ShieldRadarControl : FrameworkElement
 {
@@ -17,7 +20,8 @@ public sealed class ShieldRadarControl : FrameworkElement
     private bool _hovered;
 
     public bool IsActive { get; set; } = true;
-    public double BlockRatio { get; set; } // 0..1
+    public double BlockRatio { get; set; }
+    public ShieldMode Mode { get; set; } = ShieldMode.Terminator;
 
     public event Action? Clicked;
 
@@ -26,7 +30,7 @@ public sealed class ShieldRadarControl : FrameworkElement
         Cursor = Cursors.Hand;
         _anim.Tick += (_, _) =>
         {
-            _phase = (_phase + 0.035) % (Math.PI * 2);
+            _phase = (_phase + (Mode == ShieldMode.Terminator ? 0.048 : 0.032)) % (Math.PI * 2);
             InvalidateVisual();
         };
         Loaded += (_, _) => UpdateAnimState();
@@ -34,10 +38,11 @@ public sealed class ShieldRadarControl : FrameworkElement
         IsVisibleChanged += (_, _) => UpdateAnimState();
     }
 
-    public void UpdateState(bool active, double blockRatio)
+    public void UpdateState(bool active, double blockRatio, ShieldMode mode = ShieldMode.Terminator)
     {
         IsActive = active;
         BlockRatio = Math.Clamp(blockRatio, 0, 1);
+        Mode = mode;
         UpdateAnimState();
         InvalidateVisual();
     }
@@ -65,49 +70,72 @@ public sealed class ShieldRadarControl : FrameworkElement
         double size = Math.Min(w, h);
         var center = new Point(w / 2, h / 2);
         double rOuter = size * 0.46;
-        double rMid = size * 0.35;
+        double rMid = size * 0.34;
 
-        Color primary = IsActive ? Color.FromRgb(0x10, 0xB9, 0x81) : Color.FromRgb(0x64, 0x74, 0x8B);
-        Color accent = IsActive ? Color.FromRgb(0x38, 0xBD, 0xF8) : Color.FromRgb(0x94, 0xA3, 0xB8);
+        bool terminator = IsActive && Mode == ShieldMode.Terminator;
+        Color primary = !IsActive
+            ? Color.FromRgb(0x64, 0x74, 0x8B)
+            : Mode switch
+            {
+                ShieldMode.Terminator => Color.FromRgb(0xF4, 0x3F, 0x5E), // Crimson Hunter
+                ShieldMode.Strict => Color.FromRgb(0x8B, 0x5C, 0xF6),     // Violet Strict
+                _ => Color.FromRgb(0x10, 0xB9, 0x81)                      // Emerald Standard
+            };
+        Color accent = !IsActive
+            ? Color.FromRgb(0x94, 0xA3, 0xB8)
+            : Mode switch
+            {
+                ShieldMode.Terminator => Color.FromRgb(0xFB, 0x92, 0x3C), // Amber Fire
+                ShieldMode.Strict => Color.FromRgb(0x38, 0xBD, 0xF8),
+                _ => Color.FromRgb(0x38, 0xBD, 0xF8)
+            };
 
-        // Yumshoq radial nur
         var aura = new RadialGradientBrush(
-            Color.FromArgb((byte)(IsActive ? (_hovered ? 70 : 48) : 24), primary.R, primary.G, primary.B),
+            Color.FromArgb((byte)(IsActive ? (_hovered ? 85 : 58) : 24), primary.R, primary.G, primary.B),
             Color.FromArgb(0, primary.R, primary.G, primary.B));
-        dc.DrawEllipse(aura, null, center, rOuter * 1.08, rOuter * 1.08);
+        dc.DrawEllipse(aura, null, center, rOuter * 1.12, rOuter * 1.12);
 
-        // Pulsatsiyali tashqi to'lqin (faqat faol holatda)
         if (IsActive && Motion.Enabled)
         {
-            double t = (_phase / (Math.PI * 2));
-            double rPulse = rMid + (rOuter * 1.04 - rMid) * t;
-            byte alpha = (byte)Math.Clamp((1 - t) * 120, 0, 120);
-            var pulsePen = new Pen(new SolidColorBrush(Color.FromArgb(alpha, primary.R, primary.G, primary.B)), 1.6);
-            dc.DrawEllipse(null, pulsePen, center, rPulse, rPulse);
+            double t = _phase / (Math.PI * 2);
+            double rPulse = rMid + (rOuter * 1.06 - rMid) * t;
+            byte alpha = (byte)Math.Clamp((1 - t) * 140, 0, 140);
+            dc.DrawEllipse(null, new Pen(new SolidColorBrush(Color.FromArgb(alpha, primary.R, primary.G, primary.B)), 1.6), center, rPulse, rPulse);
         }
 
-        // Fon halqasi
-        var trackPen = new Pen(new SolidColorBrush(Color.FromArgb(45, primary.R, primary.G, primary.B)), 3.2);
+        var trackPen = new Pen(new SolidColorBrush(Color.FromArgb(50, primary.R, primary.G, primary.B)), 3.0);
         dc.DrawEllipse(null, trackPen, center, rOuter * 0.92, rOuter * 0.92);
 
-        // Bloklash ulushi / aylanuvchi radar yoyi
+        // Terminator rejimida 4 tomonlama ovchi nishon chiziqlari (reticle)
+        if (terminator)
+        {
+            var tickPen = new Pen(new SolidColorBrush(Color.FromArgb(165, accent.R, accent.G, accent.B)), 1.6) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round };
+            double r1 = rOuter * 0.80, r2 = rOuter * 1.02;
+            for (int i = 0; i < 4; i++)
+            {
+                double a = i * Math.PI / 2;
+                dc.DrawLine(tickPen,
+                    new Point(center.X + r1 * Math.Cos(a), center.Y + r1 * Math.Sin(a)),
+                    new Point(center.X + r2 * Math.Cos(a), center.Y + r2 * Math.Sin(a)));
+            }
+        }
+
         double arcR = rOuter * 0.92;
         if (IsActive)
         {
-            double sweepDeg = Math.Max(45, Math.Min(330, BlockRatio * 360));
+            double sweepDeg = Math.Max(55, Math.Min(330, BlockRatio * 360));
             double startDeg = -90 + (Motion.Enabled ? _phase * 180 / Math.PI : 0);
-            DrawArc(dc, center, arcR, startDeg, sweepDeg,
-                new LinearGradientBrush(primary, accent, 45), 3.6);
+            DrawArc(dc, center, arcR, startDeg, sweepDeg, new LinearGradientBrush(primary, accent, 45), 3.6);
+            if (terminator)
+                DrawArc(dc, center, arcR * 0.83, -startDeg, 95, new SolidColorBrush(Color.FromArgb(145, accent.R, accent.G, accent.B)), 1.8);
         }
 
-        // Ichki qalqon medalyoni
         var innerFill = new LinearGradientBrush(
-            Color.FromArgb((byte)(IsActive ? 52 : 26), primary.R, primary.G, primary.B),
-            Color.FromArgb((byte)(IsActive ? 22 : 12), accent.R, accent.G, accent.B), 90);
-        var innerBorder = new Pen(new SolidColorBrush(Color.FromArgb((byte)(_hovered ? 210 : 140), primary.R, primary.G, primary.B)), 1.5);
+            Color.FromArgb((byte)(IsActive ? 58 : 26), primary.R, primary.G, primary.B),
+            Color.FromArgb((byte)(IsActive ? 24 : 12), accent.R, accent.G, accent.B), 90);
+        var innerBorder = new Pen(new SolidColorBrush(Color.FromArgb((byte)(_hovered ? 225 : 155), primary.R, primary.G, primary.B)), 1.5);
         dc.DrawEllipse(innerFill, innerBorder, center, rMid, rMid);
 
-        // Markaziy vektor qalqon konturi
         double s = size * 0.21;
         var shieldGeo = new StreamGeometry();
         using (var g = shieldGeo.Open())
@@ -122,11 +150,10 @@ public sealed class ShieldRadarControl : FrameworkElement
         shieldGeo.Freeze();
 
         var shieldBrush = new LinearGradientBrush(
-            Color.FromArgb((byte)(IsActive ? 230 : 120), primary.R, primary.G, primary.B),
-            Color.FromArgb((byte)(IsActive ? 190 : 90), accent.R, accent.G, accent.B), 60);
-        dc.DrawGeometry(shieldBrush, new Pen(Brushes.White, 1.0) { Brush = new SolidColorBrush(Color.FromArgb(90, 255, 255, 255)) }, shieldGeo);
+            Color.FromArgb((byte)(IsActive ? 235 : 120), primary.R, primary.G, primary.B),
+            Color.FromArgb((byte)(IsActive ? 195 : 90), accent.R, accent.G, accent.B), 60);
+        dc.DrawGeometry(shieldBrush, new Pen(new SolidColorBrush(Color.FromArgb(95, 255, 255, 255)), 1.0), shieldGeo);
 
-        // Qalqon ichidagi belgi (tasdiq yoki chiziq)
         var markPen = new Pen(Brushes.White, 2.5) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round, LineJoin = PenLineJoin.Round };
         if (IsActive)
         {

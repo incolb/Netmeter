@@ -9,7 +9,7 @@
     <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="0,0,10,0">
         <StackPanel>
             <!-- Sarlavha va tezkor amallar -->
-            <DockPanel Margin="0,0,0,16">
+            <DockPanel Margin="0,0,0,14">
                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                     <TextBlock Style="{StaticResource PageTitle}" VerticalAlignment="Center"
                                Text="{Binding [shield_title], Source={x:Static svc:Loc.Instance}}" />
@@ -32,10 +32,10 @@
                 </StackPanel>
             </DockPanel>
 
-            <!-- Hero qalqon + 3 ta KPI karta -->
-            <Grid Margin="0,0,0,16">
+            <!-- Hero Terminator Radar + 3 ta KPI karta -->
+            <Grid Margin="0,0,0,14">
                 <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="1.65*" />
+                    <ColumnDefinition Width="1.95*" />
                     <ColumnDefinition Width="*" />
                     <ColumnDefinition Width="*" />
                     <ColumnDefinition Width="*" />
@@ -44,31 +44,30 @@
                 <Border Grid.Column="0" Style="{StaticResource CardPanel}" Margin="0,0,12,0" Padding="18">
                     <Grid>
                         <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="108" />
+                            <ColumnDefinition Width="112" />
                             <ColumnDefinition Width="*" />
                         </Grid.ColumnDefinitions>
-                        <v:ShieldRadarControl x:Name="Radar" Width="98" Height="98" HorizontalAlignment="Left" VerticalAlignment="Center" />
-                        <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="8,0,0,0">
+                        <v:ShieldRadarControl x:Name="Radar" Width="102" Height="102" HorizontalAlignment="Left" VerticalAlignment="Center" />
+                        <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="6,0,0,0">
                             <DockPanel>
                                 <CheckBox x:Name="MasterToggle" DockPanel.Dock="Right" Style="{StaticResource Toggle}"
                                           Click="OnMasterToggleClick" />
-                                <TextBlock x:Name="ShieldStatusText" FontSize="18" FontWeight="Bold"
+                                <TextBlock x:Name="ShieldStatusText" FontSize="17.5" FontWeight="Bold"
                                            Foreground="{DynamicResource TextPrimary}" VerticalAlignment="Center" />
                             </DockPanel>
-                            <TextBlock x:Name="RulesCountText" FontSize="12.5" Foreground="{DynamicResource TextSecondary}" Margin="0,5,0,0" />
-                            <TextBlock x:Name="ListUpdateInfoText" FontSize="11.5" Foreground="{DynamicResource TextSecondary}" Opacity="0.85" Margin="0,3,0,8" TextTrimming="CharacterEllipsis" />
-                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,0,5">
-                                <CheckBox x:Name="SniToggle" Style="{StaticResource Toggle}" Click="OnCategoryToggleClick" />
-                                <TextBlock Text="{Binding [shield_sni], Source={x:Static svc:Loc.Instance}}"
-                                           FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource TextSecondary}"
-                                           VerticalAlignment="Center" Margin="8,0,0,0" />
-                            </StackPanel>
-                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                <CheckBox x:Name="QuicToggle" Style="{StaticResource Toggle}" Click="OnCategoryToggleClick" />
-                                <TextBlock Text="{Binding [shield_quic], Source={x:Static svc:Loc.Instance}}"
-                                           FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource TextSecondary}"
-                                           VerticalAlignment="Center" Margin="8,0,0,0" />
-                            </StackPanel>
+                            <TextBlock x:Name="RulesCountText" FontSize="12.5" Foreground="{DynamicResource TextSecondary}" Margin="0,3,0,0" />
+                            <TextBlock x:Name="ListUpdateInfoText" FontSize="11" Foreground="{DynamicResource TextSecondary}" Opacity="0.85" Margin="0,2,0,8" TextTrimming="CharacterEllipsis" />
+
+                            <Border Style="{StaticResource SegContainer}" HorizontalAlignment="Left">
+                                <StackPanel Orientation="Horizontal">
+                                    <RadioButton x:Name="ModeStandard" GroupName="smode" Style="{StaticResource SegButton}" Padding="10,4" FontSize="11.5"
+                                                 Checked="OnModeChanged" Content="Standard" />
+                                    <RadioButton x:Name="ModeStrict" GroupName="smode" Style="{StaticResource SegButton}" Padding="10,4" FontSize="11.5"
+                                                 Checked="OnModeChanged" Content="Strict" />
+                                    <RadioButton x:Name="ModeTerminator" GroupName="smode" Style="{StaticResource SegButton}" Padding="10,4" FontSize="11.5"
+                                                 Checked="OnModeChanged" Content="TERMINATOR" />
+                                </StackPanel>
+                            </Border>
                         </StackPanel>
                     </Grid>
                 </Border>
@@ -77,7 +76,7 @@
                     <StackPanel VerticalAlignment="Center">
                         <TextBlock Style="{StaticResource Label}" Margin="0,0,0,6"
                                    Text="{Binding [shield_blocked_today], Source={x:Static svc:Loc.Instance}}" />
-                        <TextBlock x:Name="BlockedCountText" FontSize="28" FontWeight="Bold" Foreground="#10B981" Text="0"
+                        <TextBlock x:Name="BlockedCountText" FontSize="28" FontWeight="Bold" Foreground="#F43F5E" Text="0"
                                    Typography.NumeralAlignment="Tabular" />
                         <TextBlock x:Name="BlockRateText" Style="{StaticResource Hint}" Margin="0,6,0,0" Text="0%" />
                     </StackPanel>
@@ -106,193 +105,515 @@
                 </Border>
             </Grid>
 
-            <!-- 6 ta kategoriya kartochkasi -->
-            <UniformGrid Columns="3" Margin="0,0,0,16">
-                <Border Style="{StaticResource CardPanel}" Margin="0,0,10,10" Padding="16,14">
-                    <DockPanel>
-                        <CheckBox x:Name="CatAdsToggle" DockPanel.Dock="Right" Style="{StaticResource Toggle}" Click="OnCategoryToggleClick" />
-                        <StackPanel Margin="0,0,10,0">
-                            <StackPanel Orientation="Horizontal">
-                                <Border Width="28" Height="28" CornerRadius="8" Background="#28EF4444" Margin="0,0,10,0">
-                                    <TextBlock Text="&#xE783;" FontFamily="{StaticResource IconFont}" FontSize="14" Foreground="#F87171"
-                                               HorizontalAlignment="Center" VerticalAlignment="Center" />
-                                </Border>
-                                <TextBlock Text="{Binding [shield_cat_ads], Source={x:Static svc:Loc.Instance}}"
-                                           FontWeight="SemiBold" FontSize="14" VerticalAlignment="Center" />
-                            </StackPanel>
-                            <TextBlock x:Name="CatAdsSub" FontSize="11.5" Foreground="{DynamicResource TextSecondary}" Margin="38,4,0,0" />
-                        </StackPanel>
-                    </DockPanel>
-                </Border>
+            <!-- 4 ta ichki bo'lim almashgichi -->
+            <Border Style="{StaticResource SegContainer}" Margin="0,0,0,14" HorizontalAlignment="Left">
+                <StackPanel Orientation="Horizontal">
+                    <RadioButton x:Name="TabProtect" GroupName="stabs" Style="{StaticResource SegButton}" IsChecked="True"
+                                 Checked="OnSubTabChanged" Content="{Binding [shield_tab_protect], Source={x:Static svc:Loc.Instance}}" />
+                    <RadioButton x:Name="TabFilters" GroupName="stabs" Style="{StaticResource SegButton}"
+                                 Checked="OnSubTabChanged" Content="{Binding [shield_tab_filters], Source={x:Static svc:Loc.Instance}}" />
+                    <RadioButton x:Name="TabAnalytics" GroupName="stabs" Style="{StaticResource SegButton}"
+                                 Checked="OnSubTabChanged" Content="{Binding [shield_tab_analytics], Source={x:Static svc:Loc.Instance}}" />
+                    <RadioButton x:Name="TabBrowserDns" GroupName="stabs" Style="{StaticResource SegButton}"
+                                 Checked="OnSubTabChanged" Content="{Binding [shield_tab_browser], Source={x:Static svc:Loc.Instance}}" />
+                </StackPanel>
+            </Border>
 
-                <Border Style="{StaticResource CardPanel}" Margin="0,0,10,10" Padding="16,14">
-                    <DockPanel>
-                        <CheckBox x:Name="CatTrackersToggle" DockPanel.Dock="Right" Style="{StaticResource Toggle}" Click="OnCategoryToggleClick" />
-                        <StackPanel Margin="0,0,10,0">
-                            <StackPanel Orientation="Horizontal">
-                                <Border Width="28" Height="28" CornerRadius="8" Background="#28F59E0B" Margin="0,0,10,0">
-                                    <TextBlock Text="&#xE7B3;" FontFamily="{StaticResource IconFont}" FontSize="14" Foreground="#FBBF24"
-                                               HorizontalAlignment="Center" VerticalAlignment="Center" />
-                                </Border>
-                                <TextBlock Text="{Binding [shield_cat_trackers], Source={x:Static svc:Loc.Instance}}"
-                                           FontWeight="SemiBold" FontSize="14" VerticalAlignment="Center" />
-                            </StackPanel>
-                            <TextBlock x:Name="CatTrackersSub" FontSize="11.5" Foreground="{DynamicResource TextSecondary}" Margin="38,4,0,0" />
-                        </StackPanel>
-                    </DockPanel>
-                </Border>
-
-                <Border Style="{StaticResource CardPanel}" Margin="0,0,0,10" Padding="16,14">
-                    <DockPanel>
-                        <CheckBox x:Name="CatMalwareToggle" DockPanel.Dock="Right" Style="{StaticResource Toggle}" Click="OnCategoryToggleClick" />
-                        <StackPanel Margin="0,0,10,0">
-                            <StackPanel Orientation="Horizontal">
-                                <Border Width="28" Height="28" CornerRadius="8" Background="#28A855F7" Margin="0,0,10,0">
-                                    <TextBlock Text="&#xEA18;" FontFamily="{StaticResource IconFont}" FontSize="14" Foreground="#C084FC"
-                                               HorizontalAlignment="Center" VerticalAlignment="Center" />
-                                </Border>
-                                <TextBlock Text="{Binding [shield_cat_malware], Source={x:Static svc:Loc.Instance}}"
-                                           FontWeight="SemiBold" FontSize="14" VerticalAlignment="Center" />
-                            </StackPanel>
-                            <TextBlock x:Name="CatMalwareSub" FontSize="11.5" Foreground="{DynamicResource TextSecondary}" Margin="38,4,0,0" />
-                        </StackPanel>
-                    </DockPanel>
-                </Border>
-
-                <Border Style="{StaticResource CardPanel}" Margin="0,0,10,0" Padding="16,14">
-                    <DockPanel>
-                        <CheckBox x:Name="CatTelemetryToggle" DockPanel.Dock="Right" Style="{StaticResource Toggle}" Click="OnCategoryToggleClick" />
-                        <StackPanel Margin="0,0,10,0">
-                            <StackPanel Orientation="Horizontal">
-                                <Border Width="28" Height="28" CornerRadius="8" Background="#2838BDF8" Margin="0,0,10,0">
-                                    <TextBlock Text="&#xE9D9;" FontFamily="{StaticResource IconFont}" FontSize="14" Foreground="#38BDF8"
-                                               HorizontalAlignment="Center" VerticalAlignment="Center" />
-                                </Border>
-                                <TextBlock Text="{Binding [shield_cat_telemetry], Source={x:Static svc:Loc.Instance}}"
-                                           FontWeight="SemiBold" FontSize="14" VerticalAlignment="Center" />
-                            </StackPanel>
-                            <TextBlock x:Name="CatTelemetrySub" FontSize="11.5" Foreground="{DynamicResource TextSecondary}" Margin="38,4,0,0" />
-                        </StackPanel>
-                    </DockPanel>
-                </Border>
-
-                <Border Style="{StaticResource CardPanel}" Margin="0,0,10,0" Padding="16,14">
-                    <DockPanel>
-                        <CheckBox x:Name="CatSocialToggle" DockPanel.Dock="Right" Style="{StaticResource Toggle}" Click="OnCategoryToggleClick" />
-                        <StackPanel Margin="0,0,10,0">
-                            <StackPanel Orientation="Horizontal">
-                                <Border Width="28" Height="28" CornerRadius="8" Background="#28EC4899" Margin="0,0,10,0">
-                                    <TextBlock Text="&#xE716;" FontFamily="{StaticResource IconFont}" FontSize="14" Foreground="#F472B6"
-                                               HorizontalAlignment="Center" VerticalAlignment="Center" />
-                                </Border>
-                                <TextBlock Text="{Binding [shield_cat_social], Source={x:Static svc:Loc.Instance}}"
-                                           FontWeight="SemiBold" FontSize="14" VerticalAlignment="Center" />
-                            </StackPanel>
-                            <TextBlock x:Name="CatSocialSub" FontSize="11.5" Foreground="{DynamicResource TextSecondary}" Margin="38,4,0,0" />
-                        </StackPanel>
-                    </DockPanel>
-                </Border>
-
-                <Border Style="{StaticResource CardPanel}" Margin="0,0,0,0" Padding="16,14">
-                    <DockPanel>
-                        <CheckBox x:Name="CatAdultToggle" DockPanel.Dock="Right" Style="{StaticResource Toggle}" Click="OnCategoryToggleClick" />
-                        <StackPanel Margin="0,0,10,0">
-                            <StackPanel Orientation="Horizontal">
-                                <Border Width="28" Height="28" CornerRadius="8" Background="#2810B981" Margin="0,0,10,0">
-                                    <TextBlock Text="&#xE72E;" FontFamily="{StaticResource IconFont}" FontSize="14" Foreground="#34D399"
-                                               HorizontalAlignment="Center" VerticalAlignment="Center" />
-                                </Border>
-                                <TextBlock Text="{Binding [shield_cat_adult], Source={x:Static svc:Loc.Instance}}"
-                                           FontWeight="SemiBold" FontSize="14" VerticalAlignment="Center" />
-                            </StackPanel>
-                            <TextBlock x:Name="CatAdultSub" FontSize="11.5" Foreground="{DynamicResource TextSecondary}" Margin="38,4,0,0" />
-                        </StackPanel>
-                    </DockPanel>
-                </Border>
-            </UniformGrid>
-
-            <!-- Jonli DNS oqimi + Top bloklangan va Shaxsiy qoidalar -->
-            <Grid Margin="0,0,0,16">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="1.55*" />
-                    <ColumnDefinition Width="*" />
-                </Grid.ColumnDefinitions>
-
-                <!-- Jonli DNS oqimi -->
-                <Border Grid.Column="0" Style="{StaticResource CardPanel}" Margin="0,0,14,0" Padding="18">
-                    <StackPanel>
-                        <DockPanel Margin="0,0,0,12">
-                            <Border Style="{StaticResource SegContainer}" DockPanel.Dock="Right">
+            <!-- ==================== TAB 1: HIMOYA VA JONLI OQIM ==================== -->
+            <StackPanel x:Name="PanelProtect">
+                <!-- 3 ta Flagship Modul: Anti-Banner, URL-Filtr, Aqlli Anti-Porn -->
+                <UniformGrid Columns="3" Margin="0,0,0,14">
+                    <Border Style="{StaticResource CardPanel}" Margin="0,0,10,0" Padding="16,14">
+                        <StackPanel>
+                            <DockPanel>
+                                <CheckBox x:Name="AntiBannerToggle" DockPanel.Dock="Right" Style="{StaticResource Toggle}" Click="OnCategoryToggleClick" />
                                 <StackPanel Orientation="Horizontal">
-                                    <RadioButton x:Name="StreamAll" GroupName="sfilt" Style="{StaticResource SegButton}" Padding="10,5"
-                                                 IsChecked="True" Checked="OnStreamFilterChanged"
-                                                 Content="{Binding [conn_all], Source={x:Static svc:Loc.Instance}}" />
-                                    <RadioButton x:Name="StreamBlocked" GroupName="sfilt" Style="{StaticResource SegButton}" Padding="10,5"
-                                                 Checked="OnStreamFilterChanged"
-                                                 Content="{Binding [shield_filter_blocked], Source={x:Static svc:Loc.Instance}}" />
-                                    <RadioButton x:Name="StreamAllowed" GroupName="sfilt" Style="{StaticResource SegButton}" Padding="10,5"
-                                                 Checked="OnStreamFilterChanged"
-                                                 Content="{Binding [shield_filter_allowed], Source={x:Static svc:Loc.Instance}}" />
+                                    <Border Width="30" Height="30" CornerRadius="9" Background="#28F43F5E" Margin="0,0,10,0">
+                                        <TextBlock Text="&#xE783;" FontFamily="{StaticResource IconFont}" FontSize="14" Foreground="#FB7185"
+                                                   HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                    </Border>
+                                    <TextBlock Text="{Binding [shield_antibanner], Source={x:Static svc:Loc.Instance}}"
+                                               FontWeight="Bold" FontSize="14" VerticalAlignment="Center" />
                                 </StackPanel>
-                            </Border>
-                            <TextBlock Style="{StaticResource CardTitle}" Margin="0" VerticalAlignment="Center"
-                                       Text="{Binding [shield_live_stream], Source={x:Static svc:Loc.Instance}}" />
-                        </DockPanel>
+                            </DockPanel>
+                            <TextBlock x:Name="AntiBannerSub" FontSize="11.5" Foreground="{DynamicResource TextSecondary}" Margin="0,8,0,0" TextWrapping="Wrap" />
+                        </StackPanel>
+                    </Border>
 
-                        <Grid Margin="0,0,0,10">
-                            <TextBox x:Name="StreamSearch" Padding="10,6" TextChanged="OnStreamSearchChanged" />
-                            <TextBlock x:Name="StreamSearchPh" Text="{Binding [shield_search_domain], Source={x:Static svc:Loc.Instance}}"
-                                       Foreground="{DynamicResource TextSecondary}" Opacity="0.7" FontSize="12"
+                    <Border Style="{StaticResource CardPanel}" Margin="0,0,10,0" Padding="16,14">
+                        <StackPanel>
+                            <DockPanel>
+                                <CheckBox x:Name="UrlFilterToggle" DockPanel.Dock="Right" Style="{StaticResource Toggle}" Click="OnCategoryToggleClick" />
+                                <StackPanel Orientation="Horizontal">
+                                    <Border Width="30" Height="30" CornerRadius="9" Background="#2838BDF8" Margin="0,0,10,0">
+                                        <TextBlock Text="&#xE71B;" FontFamily="{StaticResource IconFont}" FontSize="14" Foreground="#38BDF8"
+                                                   HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                    </Border>
+                                    <TextBlock Text="{Binding [shield_urlfilter], Source={x:Static svc:Loc.Instance}}"
+                                               FontWeight="Bold" FontSize="14" VerticalAlignment="Center" />
+                                </StackPanel>
+                            </DockPanel>
+                            <TextBlock x:Name="UrlFilterSub" FontSize="11.5" Foreground="{DynamicResource TextSecondary}" Margin="0,8,0,0" TextWrapping="Wrap" />
+                        </StackPanel>
+                    </Border>
+
+                    <Border Style="{StaticResource CardPanel}" Margin="0" Padding="16,14">
+                        <StackPanel>
+                            <DockPanel>
+                                <CheckBox x:Name="SmartAntiPornToggle" DockPanel.Dock="Right" Style="{StaticResource Toggle}" Click="OnSmartAntiPornToggleClick" />
+                                <StackPanel Orientation="Horizontal">
+                                    <Border Width="30" Height="30" CornerRadius="9" Background="#2810B981" Margin="0,0,10,0">
+                                        <TextBlock Text="&#xE72E;" FontFamily="{StaticResource IconFont}" FontSize="14" Foreground="#34D399"
+                                                   HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                    </Border>
+                                    <TextBlock Text="{Binding [shield_antiporn], Source={x:Static svc:Loc.Instance}}"
+                                               FontWeight="Bold" FontSize="14" VerticalAlignment="Center" />
+                                </StackPanel>
+                            </DockPanel>
+                            <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+                                <CheckBox x:Name="SafeSearchToggle" Style="{StaticResource Toggle}" Click="OnCategoryToggleClick" />
+                                <TextBlock Text="{Binding [shield_safesearch], Source={x:Static svc:Loc.Instance}}"
+                                           FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource TextSecondary}"
+                                           VerticalAlignment="Center" Margin="8,0,0,0" />
+                            </StackPanel>
+                            <TextBlock x:Name="AntiPornSub" FontSize="11" Foreground="{DynamicResource TextSecondary}" Margin="0,4,0,0" TextWrapping="Wrap" />
+                        </StackPanel>
+                    </Border>
+                </UniformGrid>
+
+                <!-- 4 ta Yadro Qalqon qatlami -->
+                <Border Style="{StaticResource CardPanel}" Padding="16,11" Margin="0,0,0,14">
+                    <UniformGrid Columns="4">
+                        <StackPanel Orientation="Horizontal" Margin="0,0,8,0">
+                            <CheckBox x:Name="SniToggle" Style="{StaticResource Toggle}" Click="OnCategoryToggleClick" />
+                            <TextBlock Text="{Binding [shield_sni], Source={x:Static svc:Loc.Instance}}" FontSize="12" FontWeight="SemiBold"
+                                       Foreground="{DynamicResource TextPrimary}" VerticalAlignment="Center" Margin="8,0,0,0" TextWrapping="Wrap" />
+                        </StackPanel>
+                        <StackPanel Orientation="Horizontal" Margin="0,0,8,0">
+                            <CheckBox x:Name="QuicToggle" Style="{StaticResource Toggle}" Click="OnCategoryToggleClick" />
+                            <TextBlock Text="{Binding [shield_quic], Source={x:Static svc:Loc.Instance}}" FontSize="12" FontWeight="SemiBold"
+                                       Foreground="{DynamicResource TextPrimary}" VerticalAlignment="Center" Margin="8,0,0,0" TextWrapping="Wrap" />
+                        </StackPanel>
+                        <StackPanel Orientation="Horizontal" Margin="0,0,8,0">
+                            <CheckBox x:Name="DohToggle" Style="{StaticResource Toggle}" Click="OnCategoryToggleClick" />
+                            <TextBlock Text="{Binding [shield_doh_kill], Source={x:Static svc:Loc.Instance}}" FontSize="12" FontWeight="SemiBold"
+                                       Foreground="{DynamicResource TextPrimary}" VerticalAlignment="Center" Margin="8,0,0,0" TextWrapping="Wrap" />
+                        </StackPanel>
+                        <StackPanel Orientation="Horizontal">
+                            <CheckBox x:Name="CnameHttpToggle" Style="{StaticResource Toggle}" Click="OnCategoryToggleClick" />
+                            <TextBlock Text="{Binding [shield_cname_http], Source={x:Static svc:Loc.Instance}}" FontSize="12" FontWeight="SemiBold"
+                                       Foreground="{DynamicResource TextPrimary}" VerticalAlignment="Center" Margin="8,0,0,0" TextWrapping="Wrap" />
+                        </StackPanel>
+                    </UniformGrid>
+                </Border>
+
+                <!-- 6 ta kategoriya kartochkasi -->
+                <UniformGrid Columns="3" Margin="0,0,0,14">
+                    <Border Style="{StaticResource CardPanel}" Margin="0,0,10,10" Padding="15,12">
+                        <DockPanel>
+                            <CheckBox x:Name="CatAdsToggle" DockPanel.Dock="Right" Style="{StaticResource Toggle}" Click="OnCategoryToggleClick" />
+                            <StackPanel Margin="0,0,8,0">
+                                <TextBlock Text="{Binding [shield_cat_ads], Source={x:Static svc:Loc.Instance}}" FontWeight="SemiBold" FontSize="13.5" />
+                                <TextBlock x:Name="CatAdsSub" FontSize="11.5" Foreground="{DynamicResource TextSecondary}" Margin="0,3,0,0" />
+                            </StackPanel>
+                        </DockPanel>
+                    </Border>
+                    <Border Style="{StaticResource CardPanel}" Margin="0,0,10,10" Padding="15,12">
+                        <DockPanel>
+                            <CheckBox x:Name="CatTrackersToggle" DockPanel.Dock="Right" Style="{StaticResource Toggle}" Click="OnCategoryToggleClick" />
+                            <StackPanel Margin="0,0,8,0">
+                                <TextBlock Text="{Binding [shield_cat_trackers], Source={x:Static svc:Loc.Instance}}" FontWeight="SemiBold" FontSize="13.5" />
+                                <TextBlock x:Name="CatTrackersSub" FontSize="11.5" Foreground="{DynamicResource TextSecondary}" Margin="0,3,0,0" />
+                            </StackPanel>
+                        </DockPanel>
+                    </Border>
+                    <Border Style="{StaticResource CardPanel}" Margin="0,0,0,10" Padding="15,12">
+                        <DockPanel>
+                            <CheckBox x:Name="CatMalwareToggle" DockPanel.Dock="Right" Style="{StaticResource Toggle}" Click="OnCategoryToggleClick" />
+                            <StackPanel Margin="0,0,8,0">
+                                <TextBlock Text="{Binding [shield_cat_malware], Source={x:Static svc:Loc.Instance}}" FontWeight="SemiBold" FontSize="13.5" />
+                                <TextBlock x:Name="CatMalwareSub" FontSize="11.5" Foreground="{DynamicResource TextSecondary}" Margin="0,3,0,0" />
+                            </StackPanel>
+                        </DockPanel>
+                    </Border>
+                    <Border Style="{StaticResource CardPanel}" Margin="0,0,10,0" Padding="15,12">
+                        <DockPanel>
+                            <CheckBox x:Name="CatTelemetryToggle" DockPanel.Dock="Right" Style="{StaticResource Toggle}" Click="OnCategoryToggleClick" />
+                            <StackPanel Margin="0,0,8,0">
+                                <TextBlock Text="{Binding [shield_cat_telemetry], Source={x:Static svc:Loc.Instance}}" FontWeight="SemiBold" FontSize="13.5" />
+                                <TextBlock x:Name="CatTelemetrySub" FontSize="11.5" Foreground="{DynamicResource TextSecondary}" Margin="0,3,0,0" />
+                            </StackPanel>
+                        </DockPanel>
+                    </Border>
+                    <Border Style="{StaticResource CardPanel}" Margin="0,0,10,0" Padding="15,12">
+                        <DockPanel>
+                            <CheckBox x:Name="CatSocialToggle" DockPanel.Dock="Right" Style="{StaticResource Toggle}" Click="OnCategoryToggleClick" />
+                            <StackPanel Margin="0,0,8,0">
+                                <TextBlock Text="{Binding [shield_cat_social], Source={x:Static svc:Loc.Instance}}" FontWeight="SemiBold" FontSize="13.5" />
+                                <TextBlock x:Name="CatSocialSub" FontSize="11.5" Foreground="{DynamicResource TextSecondary}" Margin="0,3,0,0" />
+                            </StackPanel>
+                        </DockPanel>
+                    </Border>
+                    <Border Style="{StaticResource CardPanel}" Margin="0" Padding="15,12">
+                        <DockPanel>
+                            <CheckBox x:Name="CatAdultToggle" DockPanel.Dock="Right" Style="{StaticResource Toggle}" Click="OnCategoryToggleClick" />
+                            <StackPanel Margin="0,0,8,0">
+                                <TextBlock Text="{Binding [shield_cat_adult], Source={x:Static svc:Loc.Instance}}" FontWeight="SemiBold" FontSize="13.5" />
+                                <TextBlock x:Name="CatAdultSub" FontSize="11.5" Foreground="{DynamicResource TextSecondary}" Margin="0,3,0,0" />
+                            </StackPanel>
+                        </DockPanel>
+                    </Border>
+                </UniformGrid>
+
+                <!-- Ad-Hunter Jonli Domen Sinagichi -->
+                <Border Style="{StaticResource CardPanel}" Padding="16,12" Margin="0,0,0,14">
+                    <DockPanel>
+                        <Button DockPanel.Dock="Right" Style="{StaticResource PillButton}" Padding="16,7" Margin="10,0,0,0"
+                                Click="OnTestDomainClick" Content="{Binding [shield_hunter_test], Source={x:Static svc:Loc.Instance}}" />
+                        <TextBlock x:Name="HunterVerdictText" DockPanel.Dock="Right" VerticalAlignment="Center"
+                                   FontSize="12" FontWeight="Bold" Margin="12,0,0,0" />
+                        <Grid VerticalAlignment="Center">
+                            <TextBox x:Name="HunterTestBox" Padding="10,6" />
+                            <TextBlock x:Name="HunterTestPh" Text="{Binding [shield_hunter_ph], Source={x:Static svc:Loc.Instance}}"
+                                       Foreground="{DynamicResource TextSecondary}" Opacity="0.65" FontSize="12"
                                        Margin="12,0,0,0" VerticalAlignment="Center" IsHitTestVisible="False" />
                         </Grid>
+                    </DockPanel>
+                </Border>
 
-                        <Border CornerRadius="{DynamicResource CtlRadius}" Background="{DynamicResource SegBg}"
-                                BorderBrush="{DynamicResource InsetBorder}" BorderThickness="1" Height="340">
-                            <Grid>
-                                <ScrollViewer VerticalScrollBarVisibility="Auto">
-                                    <ItemsControl x:Name="StreamList" Focusable="False">
-                                        <ItemsControl.ItemTemplate>
-                                            <DataTemplate>
-                                                <Border Padding="12,8" BorderBrush="{DynamicResource RowLine}" BorderThickness="0,0,0,1">
-                                                    <DockPanel>
-                                                        <Button DockPanel.Dock="Right" Style="{StaticResource PillButton}"
-                                                                Padding="10,4" FontSize="11" Tag="{Binding}"
-                                                                Content="{Binding ActionLabel}" Click="OnStreamQuickAction" />
-                                                        <StackPanel Orientation="Horizontal" DockPanel.Dock="Left" VerticalAlignment="Center">
-                                                            <Ellipse Width="8" Height="8" Fill="{Binding StatusBrush}" Margin="0,0,8,0" />
-                                                            <TextBlock Text="{Binding TimeText}" FontSize="11" Foreground="{DynamicResource TextSecondary}"
-                                                                       Width="54" VerticalAlignment="Center" Typography.NumeralAlignment="Tabular" />
-                                                        </StackPanel>
-                                                        <StackPanel Margin="6,0,8,0" VerticalAlignment="Center">
-                                                            <StackPanel Orientation="Horizontal">
-                                                                <TextBlock Text="{Binding Domain}" FontWeight="SemiBold" FontSize="12.5"
-                                                                           TextTrimming="CharacterEllipsis" MaxWidth="230" />
-                                                                <Border Margin="8,0,0,0" Padding="6,1" CornerRadius="4" Background="{Binding BadgeBg}"
-                                                                        Visibility="{Binding HasBadge, Converter={StaticResource BoolVis}}">
-                                                                    <TextBlock Text="{Binding BadgeText}" FontSize="10" FontWeight="SemiBold"
-                                                                               Foreground="{Binding StatusBrush}" />
-                                                                </Border>
-                                                            </StackPanel>
-                                                            <TextBlock Text="{Binding MetaText}" FontSize="11" Foreground="{DynamicResource TextSecondary}" />
-                                                        </StackPanel>
-                                                    </DockPanel>
-                                                </Border>
-                                            </DataTemplate>
-                                        </ItemsControl.ItemTemplate>
-                                    </ItemsControl>
-                                </ScrollViewer>
-                                <TextBlock x:Name="StreamEmpty" Text="{Binding [shield_stream_empty], Source={x:Static svc:Loc.Instance}}"
-                                           Foreground="{DynamicResource TextSecondary}" FontSize="12.5"
-                                           HorizontalAlignment="Center" VerticalAlignment="Center" TextWrapping="Wrap" Margin="24"
-                                           TextAlignment="Center" />
+                <!-- Jonli DNS oqimi + Shaxsiy domen qoidalari -->
+                <Grid Margin="0,0,0,14">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="1.6*" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+
+                    <Border Grid.Column="0" Style="{StaticResource CardPanel}" Margin="0,0,14,0" Padding="18">
+                        <StackPanel>
+                            <DockPanel Margin="0,0,0,10">
+                                <Border Style="{StaticResource SegContainer}" DockPanel.Dock="Right">
+                                    <StackPanel Orientation="Horizontal">
+                                        <RadioButton x:Name="StreamAll" GroupName="sfilt" Style="{StaticResource SegButton}" Padding="10,5"
+                                                     IsChecked="True" Checked="OnStreamFilterChanged"
+                                                     Content="{Binding [conn_all], Source={x:Static svc:Loc.Instance}}" />
+                                        <RadioButton x:Name="StreamBlocked" GroupName="sfilt" Style="{StaticResource SegButton}" Padding="10,5"
+                                                     Checked="OnStreamFilterChanged"
+                                                     Content="{Binding [shield_filter_blocked], Source={x:Static svc:Loc.Instance}}" />
+                                        <RadioButton x:Name="StreamAllowed" GroupName="sfilt" Style="{StaticResource SegButton}" Padding="10,5"
+                                                     Checked="OnStreamFilterChanged"
+                                                     Content="{Binding [shield_filter_allowed], Source={x:Static svc:Loc.Instance}}" />
+                                    </StackPanel>
+                                </Border>
+                                <TextBlock Style="{StaticResource CardTitle}" Margin="0" VerticalAlignment="Center"
+                                           Text="{Binding [shield_live_stream], Source={x:Static svc:Loc.Instance}}" />
+                            </DockPanel>
+
+                            <Grid Margin="0,0,0,10">
+                                <TextBox x:Name="StreamSearch" Padding="10,6" TextChanged="OnStreamSearchChanged" />
+                                <TextBlock x:Name="StreamSearchPh" Text="{Binding [shield_search_domain], Source={x:Static svc:Loc.Instance}}"
+                                           Foreground="{DynamicResource TextSecondary}" Opacity="0.7" FontSize="12"
+                                           Margin="12,0,0,0" VerticalAlignment="Center" IsHitTestVisible="False" />
                             </Grid>
-                        </Border>
+
+                            <Border CornerRadius="{DynamicResource CtlRadius}" Background="{DynamicResource SegBg}"
+                                    BorderBrush="{DynamicResource InsetBorder}" BorderThickness="1" Height="330">
+                                <Grid>
+                                    <ScrollViewer VerticalScrollBarVisibility="Auto">
+                                        <ItemsControl x:Name="StreamList" Focusable="False">
+                                            <ItemsControl.ItemTemplate>
+                                                <DataTemplate>
+                                                    <Border Padding="12,8" BorderBrush="{DynamicResource RowLine}" BorderThickness="0,0,0,1">
+                                                        <DockPanel>
+                                                            <Button DockPanel.Dock="Right" Style="{StaticResource PillButton}"
+                                                                    Padding="10,4" FontSize="11" Tag="{Binding}"
+                                                                    Content="{Binding ActionLabel}" Click="OnStreamQuickAction" />
+                                                            <StackPanel Orientation="Horizontal" DockPanel.Dock="Left" VerticalAlignment="Center">
+                                                                <Ellipse Width="8" Height="8" Fill="{Binding StatusBrush}" Margin="0,0,8,0" />
+                                                                <TextBlock Text="{Binding TimeText}" FontSize="11" Foreground="{DynamicResource TextSecondary}"
+                                                                           Width="54" VerticalAlignment="Center" Typography.NumeralAlignment="Tabular" />
+                                                            </StackPanel>
+                                                            <StackPanel Margin="6,0,8,0" VerticalAlignment="Center">
+                                                                <StackPanel Orientation="Horizontal">
+                                                                    <TextBlock Text="{Binding Domain}" FontWeight="SemiBold" FontSize="12.5"
+                                                                               TextTrimming="CharacterEllipsis" MaxWidth="220" />
+                                                                    <Border Margin="8,0,0,0" Padding="6,1" CornerRadius="4" Background="{Binding BadgeBg}"
+                                                                            Visibility="{Binding HasBadge, Converter={StaticResource BoolVis}}">
+                                                                        <TextBlock Text="{Binding BadgeText}" FontSize="10" FontWeight="SemiBold"
+                                                                                   Foreground="{Binding StatusBrush}" />
+                                                                    </Border>
+                                                                </StackPanel>
+                                                                <TextBlock Text="{Binding MetaText}" FontSize="11" Foreground="{DynamicResource TextSecondary}" TextTrimming="CharacterEllipsis" />
+                                                            </StackPanel>
+                                                        </DockPanel>
+                                                    </Border>
+                                                </DataTemplate>
+                                            </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
+                                    </ScrollViewer>
+                                    <TextBlock x:Name="StreamEmpty" Text="{Binding [shield_stream_empty], Source={x:Static svc:Loc.Instance}}"
+                                               Foreground="{DynamicResource TextSecondary}" FontSize="12.5"
+                                               HorizontalAlignment="Center" VerticalAlignment="Center" TextWrapping="Wrap" Margin="24"
+                                               TextAlignment="Center" />
+                                </Grid>
+                            </Border>
+                        </StackPanel>
+                    </Border>
+
+                    <Border Grid.Column="1" Style="{StaticResource CardPanel}" Padding="18">
+                        <StackPanel>
+                            <TextBlock Style="{StaticResource CardTitle}"
+                                       Text="{Binding [shield_custom_rules], Source={x:Static svc:Loc.Instance}}" />
+                            <Grid Margin="0,0,0,8">
+                                <TextBox x:Name="CustomDomainBox" Padding="10,6" />
+                                <TextBlock x:Name="CustomDomainPh" Text="ads.example.com"
+                                           Foreground="{DynamicResource TextSecondary}" Opacity="0.6" FontSize="12"
+                                           Margin="12,0,0,0" VerticalAlignment="Center" IsHitTestVisible="False" />
+                            </Grid>
+                            <StackPanel Orientation="Horizontal" Margin="0,0,0,12">
+                                <Button Style="{StaticResource DangerPillButton}" Padding="12,6" FontSize="12" Margin="0,0,8,0"
+                                        Click="OnAddCustomBlock" Content="{Binding [shield_btn_block], Source={x:Static svc:Loc.Instance}}" />
+                                <Button Style="{StaticResource PillButton}" Padding="12,6" FontSize="12"
+                                        Click="OnAddCustomAllow" Content="{Binding [shield_btn_allow], Source={x:Static svc:Loc.Instance}}" />
+                            </StackPanel>
+                            <ScrollViewer MaxHeight="310" VerticalScrollBarVisibility="Auto">
+                                <ItemsControl x:Name="CustomRulesList" Focusable="False">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <Border Padding="8,5" Margin="0,0,0,4" CornerRadius="8"
+                                                    Background="{DynamicResource SegBg}" BorderBrush="{DynamicResource InsetBorder}" BorderThickness="1">
+                                                <DockPanel>
+                                                    <Button DockPanel.Dock="Right" Style="{StaticResource IconButton}" Width="24" Height="24"
+                                                            Tag="{Binding Domain}" Click="OnRemoveCustomRule" Content="&#xE711;" />
+                                                    <Ellipse Width="7" Height="7" Fill="{Binding ColorBrush}" Margin="0,0,8,0" VerticalAlignment="Center" />
+                                                    <TextBlock Text="{Binding Domain}" FontSize="12" FontWeight="SemiBold"
+                                                               VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                                                </DockPanel>
+                                            </Border>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </ScrollViewer>
+                        </StackPanel>
+                    </Border>
+                </Grid>
+            </StackPanel>
+
+            <!-- ==================== TAB 2: URL-FILTR & CUSTOM FILTER URL ==================== -->
+            <StackPanel x:Name="PanelFilters" Visibility="Collapsed">
+                <Grid Margin="0,0,0,14">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+
+                    <!-- URL-Filtr qoidalari -->
+                    <Border Grid.Column="0" Style="{StaticResource CardPanel}" Margin="0,0,12,0" Padding="18">
+                        <StackPanel>
+                            <TextBlock Style="{StaticResource CardTitle}" Margin="0,0,0,4"
+                                       Text="{Binding [shield_url_rules_title], Source={x:Static svc:Loc.Instance}}" />
+                            <TextBlock Style="{StaticResource Hint}" Margin="0,0,0,12"
+                                       Text="{Binding [shield_url_rules_hint], Source={x:Static svc:Loc.Instance}}" />
+                            <DockPanel Margin="0,0,0,12">
+                                <Button DockPanel.Dock="Right" Style="{StaticResource PillButton}" Padding="14,7" Margin="8,0,0,0"
+                                        Click="OnAddUrlRuleClick" Content="{Binding [sched_add], Source={x:Static svc:Loc.Instance}}" />
+                                <Grid>
+                                    <TextBox x:Name="UrlPatternBox" Padding="10,6" />
+                                    <TextBlock x:Name="UrlPatternPh" Text="*/banner/*  yoki  *site.com/ads/*"
+                                               Foreground="{DynamicResource TextSecondary}" Opacity="0.6" FontSize="12"
+                                               Margin="12,0,0,0" VerticalAlignment="Center" IsHitTestVisible="False" />
+                                </Grid>
+                            </DockPanel>
+
+                            <ScrollViewer MaxHeight="360" VerticalScrollBarVisibility="Auto">
+                                <ItemsControl x:Name="UrlRulesList" Focusable="False">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <Border Padding="10,7" Margin="0,0,0,6" CornerRadius="8"
+                                                    Background="{DynamicResource SegBg}" BorderBrush="{DynamicResource InsetBorder}" BorderThickness="1">
+                                                <DockPanel>
+                                                    <Button DockPanel.Dock="Right" Style="{StaticResource IconButton}" Width="26" Height="26"
+                                                            Tag="{Binding Id}" Click="OnRemoveUrlRuleClick" Content="&#xE711;" />
+                                                    <CheckBox DockPanel.Dock="Right" Style="{StaticResource Toggle}" Margin="0,0,6,0"
+                                                              IsChecked="{Binding Enabled, Mode=OneWay}" Tag="{Binding}" Click="OnToggleUrlRuleClick" />
+                                                    <StackPanel VerticalAlignment="Center" Margin="0,0,8,0">
+                                                        <TextBlock Text="{Binding Pattern}" FontWeight="SemiBold" FontSize="12.5"
+                                                                   TextTrimming="CharacterEllipsis" />
+                                                        <TextBlock Text="{Binding Category}" FontSize="10.5" Foreground="{DynamicResource TextSecondary}" />
+                                                    </StackPanel>
+                                                </DockPanel>
+                                            </Border>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </ScrollViewer>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- Custom Filter URL ro'yxatlari -->
+                    <Border Grid.Column="1" Style="{StaticResource CardPanel}" Padding="18">
+                        <StackPanel>
+                            <TextBlock Style="{StaticResource CardTitle}" Margin="0,0,0,4"
+                                       Text="{Binding [shield_custom_url_title], Source={x:Static svc:Loc.Instance}}" />
+                            <TextBlock Style="{StaticResource Hint}" Margin="0,0,0,12"
+                                       Text="{Binding [shield_custom_url_hint], Source={x:Static svc:Loc.Instance}}" />
+
+                            <Grid Margin="0,0,0,8">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="130" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <Grid Grid.Column="0" Margin="0,0,8,0">
+                                    <TextBox x:Name="FilterNameBox" Padding="10,6" />
+                                    <TextBlock x:Name="FilterNamePh" Text="List nomi"
+                                               Foreground="{DynamicResource TextSecondary}" Opacity="0.6" FontSize="12"
+                                               Margin="10,0,0,0" VerticalAlignment="Center" IsHitTestVisible="False" />
+                                </Grid>
+                                <Grid Grid.Column="1">
+                                    <TextBox x:Name="FilterUrlBox" Padding="10,6" />
+                                    <TextBlock x:Name="FilterUrlPh" Text="https://example.com/blocklist.txt"
+                                               Foreground="{DynamicResource TextSecondary}" Opacity="0.6" FontSize="12"
+                                               Margin="10,0,0,0" VerticalAlignment="Center" IsHitTestVisible="False" />
+                                </Grid>
+                            </Grid>
+
+                            <DockPanel Margin="0,0,0,10">
+                                <Button DockPanel.Dock="Right" Style="{StaticResource PillButton}" Padding="14,6" FontSize="12"
+                                        Click="OnAddCustomFilterUrlClick" Content="{Binding [sched_add], Source={x:Static svc:Loc.Instance}}" />
+                                <ComboBox x:Name="FilterCatCombo" Width="130" HorizontalAlignment="Left" SelectedIndex="0">
+                                    <ComboBoxItem Content="Ads" />
+                                    <ComboBoxItem Content="Trackers" />
+                                    <ComboBoxItem Content="Malware" />
+                                    <ComboBoxItem Content="Telemetry" />
+                                    <ComboBoxItem Content="Adult" />
+                                </ComboBox>
+                            </DockPanel>
+
+                            <!-- Tezkor 1-klik mashhur ro'yxatlar -->
+                            <WrapPanel Margin="0,0,0,10">
+                                <Button Style="{StaticResource PillButton}" Padding="10,4" FontSize="11" Margin="0,0,6,6"
+                                        Click="OnPresetStevenBlack" Content="+ StevenBlack Hosts" />
+                                <Button Style="{StaticResource PillButton}" Padding="10,4" FontSize="11" Margin="0,0,6,6"
+                                        Click="OnPresetOisdNsfw" Content="+ OISD NSFW (Anti-Porn)" />
+                                <Button Style="{StaticResource PillButton}" Padding="10,4" FontSize="11" Margin="0,0,0,6"
+                                        Click="OnPresetHageziGambling" Content="+ HaGeZi Gambling" />
+                            </WrapPanel>
+
+                            <ScrollViewer MaxHeight="260" VerticalScrollBarVisibility="Auto">
+                                <ItemsControl x:Name="CustomFilterUrlsList" Focusable="False">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <Border Padding="10,8" Margin="0,0,0,6" CornerRadius="8"
+                                                    Background="{DynamicResource SegBg}" BorderBrush="{DynamicResource InsetBorder}" BorderThickness="1">
+                                                <DockPanel>
+                                                    <Button DockPanel.Dock="Right" Style="{StaticResource IconButton}" Width="26" Height="26"
+                                                            Tag="{Binding Id}" Click="OnRemoveCustomFilterUrlClick" Content="&#xE711;" />
+                                                    <CheckBox DockPanel.Dock="Right" Style="{StaticResource Toggle}" Margin="0,0,6,0"
+                                                              IsChecked="{Binding Enabled, Mode=OneWay}" Tag="{Binding}" Click="OnToggleCustomFilterUrlClick" />
+                                                    <StackPanel VerticalAlignment="Center" Margin="0,0,8,0">
+                                                        <TextBlock Text="{Binding TitleLine}" FontWeight="SemiBold" FontSize="12.5" TextTrimming="CharacterEllipsis" />
+                                                        <TextBlock Text="{Binding MetaLine}" FontSize="10.5" Foreground="{DynamicResource TextSecondary}" TextTrimming="CharacterEllipsis" />
+                                                    </StackPanel>
+                                                </DockPanel>
+                                            </Border>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </ScrollViewer>
+                            <TextBlock x:Name="CustomFiltersEmpty" Style="{StaticResource Hint}" Margin="0"
+                                       Text="{Binding [shield_custom_url_empty], Source={x:Static svc:Loc.Instance}}" />
+                        </StackPanel>
+                    </Border>
+                </Grid>
+            </StackPanel>
+
+            <!-- ==================== TAB 3: MAXSUS STATISTIKA ==================== -->
+            <StackPanel x:Name="PanelAnalytics" Visibility="Collapsed">
+                <!-- 4 ta Modul Statistika KPI kartasi -->
+                <UniformGrid Columns="4" Margin="0,0,0,14">
+                    <Border Style="{StaticResource CardPanel}" Margin="0,0,10,0" Padding="16">
+                        <StackPanel>
+                            <TextBlock Style="{StaticResource Label}" Margin="0,0,0,4" Text="Anti-Banner" />
+                            <TextBlock x:Name="StatAntiBannerText" FontSize="24" FontWeight="Bold" Foreground="#F43F5E" Text="0"
+                                       Typography.NumeralAlignment="Tabular" />
+                        </StackPanel>
+                    </Border>
+                    <Border Style="{StaticResource CardPanel}" Margin="0,0,10,0" Padding="16">
+                        <StackPanel>
+                            <TextBlock Style="{StaticResource Label}" Margin="0,0,0,4" Text="URL-Filtr" />
+                            <TextBlock x:Name="StatUrlFilterText" FontSize="24" FontWeight="Bold" Foreground="#38BDF8" Text="0"
+                                       Typography.NumeralAlignment="Tabular" />
+                        </StackPanel>
+                    </Border>
+                    <Border Style="{StaticResource CardPanel}" Margin="0,0,10,0" Padding="16">
+                        <StackPanel>
+                            <TextBlock Style="{StaticResource Label}" Margin="0,0,0,4" Text="Aqlli Anti-Porn" />
+                            <TextBlock x:Name="StatAntiPornText" FontSize="24" FontWeight="Bold" Foreground="#10B981" Text="0"
+                                       Typography.NumeralAlignment="Tabular" />
+                        </StackPanel>
+                    </Border>
+                    <Border Style="{StaticResource CardPanel}" Padding="16">
+                        <StackPanel>
+                            <TextBlock Style="{StaticResource Label}" Margin="0,0,0,4" Text="Ad-Hunter AI" />
+                            <TextBlock x:Name="StatHunterText" FontSize="24" FontWeight="Bold" Foreground="#FB923C" Text="0"
+                                       Typography.NumeralAlignment="Tabular" />
+                        </StackPanel>
+                    </Border>
+                </UniformGrid>
+
+                <!-- 7-kunlik bloklash grafigi -->
+                <Border Style="{StaticResource CardPanel}" Padding="18" Margin="0,0,0,14">
+                    <StackPanel>
+                        <DockPanel Margin="0,0,0,10">
+                            <TextBlock x:Name="Chart7DaySelected" DockPanel.Dock="Right" FontSize="12.5" FontWeight="SemiBold"
+                                       Foreground="{DynamicResource TextSecondary}" VerticalAlignment="Center" />
+                            <TextBlock Style="{StaticResource CardTitle}" Margin="0"
+                                       Text="{Binding [shield_stats_7day], Source={x:Static svc:Loc.Instance}}" />
+                        </DockPanel>
+                        <v:StatsChart x:Name="Shield7DayChart" Height="185" />
                     </StackPanel>
                 </Border>
 
-                <!-- O'ng ustun: Top bloklangan + Shaxsiy qoidalar -->
-                <StackPanel Grid.Column="1">
-                    <Border Style="{StaticResource CardPanel}" Padding="18" Margin="0,0,0,14">
+                <!-- Kategoriyalar Donut + Ilovalar bo'yicha + Top Bloklangan Domenlar -->
+                <Grid Margin="0,0,0,14">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+
+                    <Border Grid.Column="0" Style="{StaticResource CardPanel}" Margin="0,0,12,0" Padding="18">
+                        <StackPanel>
+                            <TextBlock Style="{StaticResource CardTitle}"
+                                       Text="{Binding [shield_stats_breakdown], Source={x:Static svc:Loc.Instance}}" />
+                            <v:DonutChartControl x:Name="ShieldDonut" Width="136" Height="136" HorizontalAlignment="Center" Margin="0,4,0,12" />
+                            <WrapPanel x:Name="ShieldDonutLegend" HorizontalAlignment="Center" />
+                        </StackPanel>
+                    </Border>
+
+                    <Border Grid.Column="1" Style="{StaticResource CardPanel}" Margin="0,0,12,0" Padding="18">
+                        <StackPanel>
+                            <TextBlock Style="{StaticResource CardTitle}"
+                                       Text="{Binding [shield_stats_apps], Source={x:Static svc:Loc.Instance}}" />
+                            <ItemsControl x:Name="TopAppsBlockedList" Focusable="False">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <StackPanel Margin="0,0,0,9">
+                                            <DockPanel>
+                                                <TextBlock DockPanel.Dock="Right" Text="{Binding HitsText}" FontSize="11.5" FontWeight="Bold"
+                                                           Foreground="#38BDF8" Typography.NumeralAlignment="Tabular" />
+                                                <TextBlock Text="{Binding Domain}" FontSize="12" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                                            </DockPanel>
+                                            <ProgressBar Style="{StaticResource ShareBar}" Value="{Binding Share, Mode=OneWay}" Height="4" Margin="0,4,0,0" />
+                                        </StackPanel>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                            <TextBlock x:Name="TopAppsEmpty" Style="{StaticResource Hint}" Margin="0"
+                                       Text="{Binding [shield_no_blocks_yet], Source={x:Static svc:Loc.Instance}}" />
+                        </StackPanel>
+                    </Border>
+
+                    <Border Grid.Column="2" Style="{StaticResource CardPanel}" Padding="18">
                         <StackPanel>
                             <TextBlock Style="{StaticResource CardTitle}"
                                        Text="{Binding [shield_top_blocked], Source={x:Static svc:Loc.Instance}}" />
@@ -316,97 +637,83 @@
                                        Text="{Binding [shield_no_blocks_yet], Source={x:Static svc:Loc.Instance}}" />
                         </StackPanel>
                     </Border>
+                </Grid>
+            </StackPanel>
 
-                    <Border Style="{StaticResource CardPanel}" Padding="18">
-                        <StackPanel>
-                            <TextBlock Style="{StaticResource CardTitle}"
-                                       Text="{Binding [shield_custom_rules], Source={x:Static svc:Loc.Instance}}" />
-                            <Grid Margin="0,0,0,8">
-                                <TextBox x:Name="CustomDomainBox" Padding="10,6" />
-                                <TextBlock x:Name="CustomDomainPh" Text="ads.example.com"
-                                           Foreground="{DynamicResource TextSecondary}" Opacity="0.6" FontSize="12"
-                                           Margin="12,0,0,0" VerticalAlignment="Center" IsHitTestVisible="False" />
-                            </Grid>
-                            <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
-                                <Button Style="{StaticResource DangerPillButton}" Padding="12,6" FontSize="12" Margin="0,0,8,0"
-                                        Click="OnAddCustomBlock"
-                                        Content="{Binding [shield_btn_block], Source={x:Static svc:Loc.Instance}}" />
+            <!-- ==================== TAB 4: BRAUZER COMPANION & DNS SWITCHER ==================== -->
+            <StackPanel x:Name="PanelBrowserDns" Visibility="Collapsed">
+                <Border Style="{StaticResource CardPanel}" Padding="18,16" Margin="0,0,0,14">
+                    <StackPanel>
+                        <DockPanel Margin="0,0,0,10">
+                            <StackPanel Orientation="Horizontal" DockPanel.Dock="Right" VerticalAlignment="Center">
+                                <Button Style="{StaticResource PillButton}" Padding="12,6" FontSize="12" Margin="0,0,8,0"
+                                        Click="OnCopyExtPathClick" Content="{Binding [shield_ext_copy], Source={x:Static svc:Loc.Instance}}" />
                                 <Button Style="{StaticResource PillButton}" Padding="12,6" FontSize="12"
-                                        Click="OnAddCustomAllow"
-                                        Content="{Binding [shield_btn_allow], Source={x:Static svc:Loc.Instance}}" />
+                                        Click="OnOpenExtFolderClick" Content="{Binding [shield_ext_folder], Source={x:Static svc:Loc.Instance}}" />
                             </StackPanel>
-                            <ScrollViewer MaxHeight="130" VerticalScrollBarVisibility="Auto">
-                                <ItemsControl x:Name="CustomRulesList" Focusable="False">
-                                    <ItemsControl.ItemTemplate>
-                                        <DataTemplate>
-                                            <Border Padding="8,5" Margin="0,0,0,4" CornerRadius="8"
-                                                    Background="{DynamicResource SegBg}" BorderBrush="{DynamicResource InsetBorder}" BorderThickness="1">
-                                                <DockPanel>
-                                                    <Button DockPanel.Dock="Right" Style="{StaticResource IconButton}" Width="24" Height="24"
-                                                            Tag="{Binding Domain}" Click="OnRemoveCustomRule" Content="&#xE711;" />
-                                                    <Ellipse Width="7" Height="7" Fill="{Binding ColorBrush}" Margin="0,0,8,0" VerticalAlignment="Center" />
-                                                    <TextBlock Text="{Binding Domain}" FontSize="12" FontWeight="SemiBold"
-                                                               VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
-                                                </DockPanel>
-                                            </Border>
-                                        </DataTemplate>
-                                    </ItemsControl.ItemTemplate>
-                                </ItemsControl>
-                            </ScrollViewer>
-                        </StackPanel>
-                    </Border>
-                </StackPanel>
-            </Grid>
+                            <StackPanel>
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock Style="{StaticResource CardTitle}" Margin="0"
+                                               Text="{Binding [shield_ext_title], Source={x:Static svc:Loc.Instance}}" />
+                                    <Border Margin="10,0,0,0" Padding="7,2" CornerRadius="6" Background="#28F43F5E" VerticalAlignment="Center">
+                                        <TextBlock Text="Anti-Banner + YouTube + SafeSearch" FontSize="10.5" FontWeight="Bold" Foreground="#FB7185" />
+                                    </Border>
+                                </StackPanel>
+                                <TextBlock x:Name="ExtStatusText" Style="{StaticResource Hint}" Margin="0,4,0,0"
+                                           Text="{Binding [shield_ext_hint], Source={x:Static svc:Loc.Instance}}" />
+                            </StackPanel>
+                        </DockPanel>
+                        <WrapPanel x:Name="BrowsersWrap" Margin="0,4,0,0" />
+                    </StackPanel>
+                </Border>
 
-            <!-- 1-Klik Tizim DNS Switcher & Benchmark -->
-            <Border Style="{StaticResource CardPanel}" Padding="18" Margin="0,0,0,12">
-                <StackPanel>
-                    <DockPanel Margin="0,0,0,12">
-                        <Button x:Name="BenchDnsBtn" DockPanel.Dock="Right" Style="{StaticResource PillButton}"
-                                Click="OnBenchmarkDnsClick"
-                                Content="{Binding [shield_dns_bench], Source={x:Static svc:Loc.Instance}}" />
-                        <StackPanel>
-                            <TextBlock Style="{StaticResource CardTitle}" Margin="0,0,0,2"
-                                       Text="{Binding [shield_dns_title], Source={x:Static svc:Loc.Instance}}" />
-                            <TextBlock x:Name="DnsStatusText" Style="{StaticResource Hint}" Margin="0"
-                                       Text="{Binding [shield_dns_hint], Source={x:Static svc:Loc.Instance}}" />
-                        </StackPanel>
-                    </DockPanel>
+                <Border Style="{StaticResource CardPanel}" Padding="18" Margin="0,0,0,12">
+                    <StackPanel>
+                        <DockPanel Margin="0,0,0,12">
+                            <Button x:Name="BenchDnsBtn" DockPanel.Dock="Right" Style="{StaticResource PillButton}"
+                                    Click="OnBenchmarkDnsClick" Content="{Binding [shield_dns_bench], Source={x:Static svc:Loc.Instance}}" />
+                            <StackPanel>
+                                <TextBlock Style="{StaticResource CardTitle}" Margin="0,0,0,2"
+                                           Text="{Binding [shield_dns_title], Source={x:Static svc:Loc.Instance}}" />
+                                <TextBlock x:Name="DnsStatusText" Style="{StaticResource Hint}" Margin="0"
+                                           Text="{Binding [shield_dns_hint], Source={x:Static svc:Loc.Instance}}" />
+                            </StackPanel>
+                        </DockPanel>
 
-                    <ItemsControl x:Name="DnsPresetsList" Focusable="False">
-                        <ItemsControl.ItemsPanel>
-                            <ItemsPanelTemplate>
-                                <UniformGrid Columns="2" />
-                            </ItemsPanelTemplate>
-                        </ItemsControl.ItemsPanel>
-                        <ItemsControl.ItemTemplate>
-                            <DataTemplate>
-                                <Border Margin="0,0,10,10" Padding="14,11" CornerRadius="{DynamicResource CtlRadius}"
-                                        Background="{DynamicResource SegBg}" BorderBrush="{Binding BorderBrush}" BorderThickness="1.2">
-                                    <DockPanel>
-                                        <Button DockPanel.Dock="Right" Style="{StaticResource PillButton}" Padding="12,6" FontSize="11.5"
-                                                Tag="{Binding Id}" Click="OnApplyDnsClick" Content="{Binding ButtonLabel}"
-                                                VerticalAlignment="Center" />
-                                        <StackPanel Margin="0,0,10,0">
-                                            <StackPanel Orientation="Horizontal">
-                                                <TextBlock Text="{Binding Name}" FontWeight="Bold" FontSize="13" />
-                                                <Border Margin="8,0,0,0" Padding="6,1" CornerRadius="4" Background="#2410B981"
-                                                        Visibility="{Binding BlocksAds, Converter={StaticResource BoolVis}}">
-                                                    <TextBlock Text="AdBlock" FontSize="10" FontWeight="SemiBold" Foreground="#10B981" />
-                                                </Border>
-                                                <TextBlock Text="{Binding LatencyText}" FontSize="11.5" FontWeight="SemiBold"
-                                                           Foreground="{Binding LatencyBrush}" Margin="8,0,0,0" VerticalAlignment="Center"
-                                                           Typography.NumeralAlignment="Tabular" />
+                        <ItemsControl x:Name="DnsPresetsList" Focusable="False">
+                            <ItemsControl.ItemsPanel>
+                                <ItemsPanelTemplate>
+                                    <UniformGrid Columns="2" />
+                                </ItemsPanelTemplate>
+                            </ItemsControl.ItemsPanel>
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Border Margin="0,0,10,10" Padding="14,11" CornerRadius="{DynamicResource CtlRadius}"
+                                            Background="{DynamicResource SegBg}" BorderBrush="{Binding BorderBrush}" BorderThickness="1.2">
+                                        <DockPanel>
+                                            <Button DockPanel.Dock="Right" Style="{StaticResource PillButton}" Padding="12,6" FontSize="11.5"
+                                                    Tag="{Binding Id}" Click="OnApplyDnsClick" Content="{Binding ButtonLabel}" VerticalAlignment="Center" />
+                                            <StackPanel Margin="0,0,10,0">
+                                                <StackPanel Orientation="Horizontal">
+                                                    <TextBlock Text="{Binding Name}" FontWeight="Bold" FontSize="13" />
+                                                    <Border Margin="8,0,0,0" Padding="6,1" CornerRadius="4" Background="#2410B981"
+                                                            Visibility="{Binding BlocksAds, Converter={StaticResource BoolVis}}">
+                                                        <TextBlock Text="AdBlock" FontSize="10" FontWeight="SemiBold" Foreground="#10B981" />
+                                                    </Border>
+                                                    <TextBlock Text="{Binding LatencyText}" FontSize="11.5" FontWeight="SemiBold"
+                                                               Foreground="{Binding LatencyBrush}" Margin="8,0,0,0" VerticalAlignment="Center"
+                                                               Typography.NumeralAlignment="Tabular" />
+                                                </StackPanel>
+                                                <TextBlock Text="{Binding SubText}" FontSize="11" Foreground="{DynamicResource TextSecondary}" Margin="0,3,0,0" />
                                             </StackPanel>
-                                            <TextBlock Text="{Binding SubText}" FontSize="11" Foreground="{DynamicResource TextSecondary}" Margin="0,3,0,0" />
-                                        </StackPanel>
-                                    </DockPanel>
-                                </Border>
-                            </DataTemplate>
-                        </ItemsControl.ItemTemplate>
-                    </ItemsControl>
-                </StackPanel>
-            </Border>
+                                        </DockPanel>
+                                    </Border>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </StackPanel>
+                </Border>
+            </StackPanel>
         </StackPanel>
     </ScrollViewer>
 </UserControl>

@@ -527,6 +527,13 @@ public sealed class LocalBackend : ITrafficBackend
         return new DnsApplyResult(r.Ok, r.Message);
     }
 
+    public ShieldDomainTestResult TestShieldDomain(string domain) => _shield.TestDomain(domain);
+    public void UpsertUrlFilterRule(UrlFilterRule rule) => _shield.UpsertUrlRule(rule);
+    public void RemoveUrlFilterRule(string id) => _shield.RemoveUrlRule(id);
+    public CustomFilterSource? AddCustomFilterUrl(string name, string url, string category) => _shield.AddCustomFilterUrl(name, url, category);
+    public void RemoveCustomFilterUrl(string id) => _shield.RemoveCustomFilterUrl(id);
+    public void ToggleCustomFilterUrl(string id, bool enabled) => _shield.ToggleCustomFilterUrl(id, enabled);
+
     public void Dispose()
     {
         _cts?.Cancel();

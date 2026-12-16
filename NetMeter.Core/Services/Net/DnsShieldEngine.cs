@@ -14,36 +14,79 @@ public enum ShieldCategory
     Telemetry,
     Social,
     Adult,
-    Custom
+    Custom,
+    Hunter,
+    DoHBypass,
+    UrlFilter
 }
 
 public sealed class ShieldConfig
 {
     public bool Enabled { get; set; } = true;
+    public ShieldMode Mode { get; set; } = ShieldMode.Terminator;
     public bool BlockAds { get; set; } = true;
+    public bool AntiBanner { get; set; } = true;
+    public bool UrlFilterEnabled { get; set; } = true;
     public bool BlockTrackers { get; set; } = true;
     public bool BlockMalware { get; set; } = true;
     public bool BlockTelemetry { get; set; } = true;
     public bool BlockSocial { get; set; }
     public bool BlockAdult { get; set; }
+    public bool SmartAntiPorn { get; set; }
+    public bool EnforceSafeSearch { get; set; } = true;
     public bool BlockTlsSni { get; set; } = true;
     public bool BlockQuic { get; set; } = true;
+    public bool BlockDohBypass { get; set; } = true;
+    public bool BlockCnameCloaking { get; set; } = true;
+    public bool BlockHttpAds { get; set; } = true;
     public string ActiveDnsPreset { get; set; } = "auto";
 
     public ShieldConfig Clone() => new()
     {
         Enabled = Enabled,
+        Mode = Mode,
         BlockAds = BlockAds,
+        AntiBanner = AntiBanner,
+        UrlFilterEnabled = UrlFilterEnabled,
         BlockTrackers = BlockTrackers,
         BlockMalware = BlockMalware,
         BlockTelemetry = BlockTelemetry,
         BlockSocial = BlockSocial,
         BlockAdult = BlockAdult,
+        SmartAntiPorn = SmartAntiPorn,
+        EnforceSafeSearch = EnforceSafeSearch,
         BlockTlsSni = BlockTlsSni,
         BlockQuic = BlockQuic,
+        BlockDohBypass = BlockDohBypass,
+        BlockCnameCloaking = BlockCnameCloaking,
+        BlockHttpAds = BlockHttpAds,
         ActiveDnsPreset = ActiveDnsPreset ?? "auto"
     };
 }
+
+public sealed record ShieldDomainTestResult(string Domain, bool Blocked, string Engine, int Score, string Reason);
+
+public sealed class UrlFilterRule
+{
+    public string Id { get; set; } = Guid.NewGuid().ToString("N")[..8];
+    public string Pattern { get; set; } = "";
+    public string Category { get; set; } = "AntiBanner";
+    public bool Enabled { get; set; } = true;
+}
+
+public sealed class CustomFilterSource
+{
+    public string Id { get; set; } = Guid.NewGuid().ToString("N")[..8];
+    public string Name { get; set; } = "";
+    public string Url { get; set; } = "";
+    public string Category { get; set; } = "Ads";
+    public bool Enabled { get; set; } = true;
+    public int RuleCount { get; set; }
+    public DateTime? LastUpdatedUtc { get; set; }
+}
+
+public sealed record ShieldDailyPoint(string Day, long Queries, long Blocked, long AntiBanner, long UrlBlocked, long AntiPorn, long Hunter);
+public sealed record ShieldAppStat(string App, long Blocked);
 
 public sealed record DnsQueryLogItem(
     DateTime TimestampUtc,
@@ -71,9 +114,17 @@ public sealed record ShieldSnapshot(
     List<ShieldTopDomain> TopBlocked,
     List<DnsQueryLogItem> RecentQueries,
     List<string> CustomBlock,
-    List<string> CustomAllow);
+    List<string> CustomAllow,
+    List<UrlFilterRule>? UrlRules = null,
+    List<CustomFilterSource>? CustomFilters = null,
+    List<ShieldDailyPoint>? Last7Days = null,
+    List<ShieldAppStat>? TopBlockedApps = null,
+    long AntiBannerBlockedToday = 0,
+    long UrlFilterBlockedToday = 0,
+    long AntiPornBlockedToday = 0,
+    long HunterBlockedToday = 0);
 
-public sealed record ShieldDecision(bool Blocked, ShieldCategory? Category);
+public sealed record ShieldDecision(bool Blocked, ShieldCategory? Category, string Reason = "");
 
 /// <summary>
 /// NetMeter 3.0 Kernel DNS Shield va Reklama/Treker/Telemetriya bloker dvigateli.
@@ -97,6 +148,35 @@ public sealed class DnsShieldEngine
     private readonly Dictionary<ShieldCategory, HashSet<string>> _sets = new();
     private readonly HashSet<string> _customBlock = new(StringComparer.OrdinalIgnoreCase);
     private readonly HashSet<string> _customAllow = new(StringComparer.OrdinalIgnoreCase);
+    private readonly HashSet<string> _cnameCloaked = new(StringComparer.OrdinalIgnoreCase);
+    private readonly List<UrlFilterRule> _urlRules = new();
+    private readonly List<CustomFilterSource> _customFilters = new();
+    private readonly Dictionary<string, long> _appBlockedToday = new(StringComparer.OrdinalIgnoreCase);
+
+    private static readonly Dictionary<string, (byte A, byte B, byte C, byte D)> SafeSearchVips = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["google.com"] = (216, 239, 38, 120),
+        ["www.google.com"] = (216, 239, 38, 120),
+        ["google.ru"] = (216, 239, 38, 120),
+        ["www.google.ru"] = (216, 239, 38, 120),
+        ["google.uz"] = (216, 239, 38, 120),
+        ["www.google.uz"] = (216, 239, 38, 120),
+        ["bing.com"] = (204, 79, 197, 220),
+        ["www.bing.com"] = (204, 79, 197, 220),
+        ["duckduckgo.com"] = (52, 149, 246, 39),
+        ["www.duckduckgo.com"] = (52, 149, 246, 39),
+    };
+
+    private static readonly HashSet<string> DirectDohIps = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "8.8.8.8", "8.8.4.4", "1.1.1.1", "1.0.0.1", "1.1.1.2", "1.0.0.2", "1.1.1.3", "1.0.0.3",
+        "77.88.8.8", "77.88.8.1", "77.88.8.88", "77.88.8.2", "77.88.8.7", "77.88.8.3",
+        "9.9.9.9", "149.112.112.112", "208.67.222.222", "208.67.220.220",
+        "94.140.14.14", "94.140.15.15", "94.140.14.15", "94.140.15.16",
+        "45.90.28.0", "45.90.30.0", "185.228.168.9", "185.228.169.9",
+        "2001:4860:4860::8888", "2001:4860:4860::8844", "2606:4700:4700::1111", "2606:4700:4700::1001",
+        "2a02:6b8::feed:0ff", "2a02:6b8:0:1::feed:0ff", "2620:fe::fe", "2620:fe::9"
+    };
 
     private readonly LinkedList<DnsQueryLogItem> _recent = new();
     private readonly Dictionary<string, (string Category, long Hits)> _topBlocked = new(StringComparer.OrdinalIgnoreCase);
@@ -139,6 +219,38 @@ public sealed class DnsShieldEngine
         }
     }
 
+    public bool BlockDohBypass
+    {
+        get
+        {
+            _rw.EnterReadLock();
+            try { return _config.Enabled && _config.BlockDohBypass; }
+            finally { _rw.ExitReadLock(); }
+        }
+    }
+
+    public bool BlockCnameCloaking
+    {
+        get
+        {
+            _rw.EnterReadLock();
+            try { return _config.Enabled && _config.BlockCnameCloaking; }
+            finally { _rw.ExitReadLock(); }
+        }
+    }
+
+    public bool BlockHttpAds
+    {
+        get
+        {
+            _rw.EnterReadLock();
+            try { return _config.Enabled && _config.BlockHttpAds; }
+            finally { _rw.ExitReadLock(); }
+        }
+    }
+
+    public static bool IsDirectDohIp(string ip) => !string.IsNullOrEmpty(ip) && DirectDohIps.Contains(ip);
+
     public bool NeedsAutoUpdate
     {
         get
@@ -161,6 +273,21 @@ public sealed class DnsShieldEngine
             _sets[cat] = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
         SeedBuiltInLists();
+        SeedDefaultUrlRules();
+    }
+
+    private void SeedDefaultUrlRules()
+    {
+        string[] defaults =
+        {
+            "*/ads/*", "*/adserver/*", "*/banner/*", "*/banners/*", "*/popunder*",
+            "*/clickunder*", "*/teaser/*", "*/tizer/*", "*yandex.ru/clck/*",
+            "*yandex.ru/ads/*", "*youtube.com/pagead/*", "*youtube.com/api/stats/ads*",
+            "*vk.com/rtrg*", "*/vast.xml*", "*/prebid*"
+        };
+        int idx = 1;
+        foreach (string p in defaults)
+            _urlRules.Add(new UrlFilterRule { Id = $"def{idx++}", Pattern = p, Category = "AntiBanner", Enabled = true });
     }
 
     public void Load()
@@ -214,6 +341,61 @@ public sealed class DnsShieldEngine
                     finally { _rw.ExitWriteLock(); }
                 }
 
+                using (var cmd = conn.CreateCommand())
+                {
+                    cmd.CommandText = "SELECT id, pattern, category, enabled FROM shield_url_rules;";
+                    using var r = cmd.ExecuteReader();
+                    var dbUrls = new List<UrlFilterRule>();
+                    while (r.Read())
+                    {
+                        dbUrls.Add(new UrlFilterRule
+                        {
+                            Id = r.GetString(0),
+                            Pattern = r.GetString(1),
+                            Category = r.IsDBNull(2) ? "AntiBanner" : r.GetString(2),
+                            Enabled = r.GetInt32(3) == 1
+                        });
+                    }
+                    if (dbUrls.Count > 0)
+                    {
+                        _rw.EnterWriteLock();
+                        try
+                        {
+                            _urlRules.Clear();
+                            _urlRules.AddRange(dbUrls);
+                        }
+                        finally { _rw.ExitWriteLock(); }
+                    }
+                }
+
+                using (var cmd = conn.CreateCommand())
+                {
+                    cmd.CommandText = "SELECT id, name, url, category, enabled, rule_count, last_updated_utc FROM shield_filter_urls;";
+                    using var r = cmd.ExecuteReader();
+                    var dbFilters = new List<CustomFilterSource>();
+                    while (r.Read())
+                    {
+                        DateTime? lu = !r.IsDBNull(6) && DateTime.TryParse(r.GetString(6), out var parsedDt) ? parsedDt : null;
+                        dbFilters.Add(new CustomFilterSource
+                        {
+                            Id = r.GetString(0),
+                            Name = r.GetString(1),
+                            Url = r.GetString(2),
+                            Category = r.IsDBNull(3) ? "Ads" : r.GetString(3),
+                            Enabled = r.GetInt32(4) == 1,
+                            RuleCount = r.GetInt32(5),
+                            LastUpdatedUtc = lu
+                        });
+                    }
+                    _rw.EnterWriteLock();
+                    try
+                    {
+                        _customFilters.Clear();
+                        _customFilters.AddRange(dbFilters);
+                    }
+                    finally { _rw.ExitWriteLock(); }
+                }
+
                 string today = DateTime.Now.ToString("yyyy-MM-dd");
                 using (var cmd = conn.CreateCommand())
                 {
@@ -256,39 +438,12 @@ public sealed class DnsShieldEngine
         if (string.IsNullOrEmpty(clean) || !clean.Contains('.'))
             return new ShieldDecision(false, null);
 
-        ShieldCategory? matchedCat = null;
-        bool blocked = false;
-        bool shieldOn;
-
-        _rw.EnterReadLock();
-        try
-        {
-            shieldOn = _config.Enabled;
-            if (shieldOn)
-            {
-                if (MatchesSet(_customAllow, clean))
-                {
-                    blocked = false;
-                }
-                else if (MatchesSet(_customBlock, clean))
-                {
-                    blocked = true;
-                    matchedCat = ShieldCategory.Custom;
-                }
-                else
-                {
-                    matchedCat = FindCategoryMatchLocked(clean);
-                    blocked = matchedCat.HasValue;
-                }
-            }
-        }
-        finally { _rw.ExitReadLock(); }
-
-        RecordEvent(clean, app, queryType, blocked, matchedCat, source);
-        return new ShieldDecision(blocked, matchedCat);
+        ShieldDecision dec = CheckOnly(clean);
+        RecordEvent(clean, app, queryType, dec.Blocked, dec.Category, string.IsNullOrEmpty(dec.Reason) ? source : $"{source}/{dec.Reason}");
+        return dec;
     }
 
-    /// <summary>Faqat tekshirish (statistikaga yozmasdan — test va SNI tezkor tekshiruv uchun).</summary>
+    /// <summary>Faqat tekshirish (statistikaga yozmasdan — test, SNI, CNAME va HTTP tezkor tekshiruv uchun).</summary>
     public ShieldDecision CheckOnly(string domain)
     {
         string clean = NormalizeDomain(domain);
@@ -300,21 +455,139 @@ public sealed class DnsShieldEngine
         {
             if (!_config.Enabled) return new ShieldDecision(false, null);
             if (MatchesSet(_customAllow, clean)) return new ShieldDecision(false, null);
-            if (MatchesSet(_customBlock, clean)) return new ShieldDecision(true, ShieldCategory.Custom);
+            if (MatchesSet(_customBlock, clean)) return new ShieldDecision(true, ShieldCategory.Custom, "Custom");
+            if (_config.BlockCnameCloaking && _cnameCloaked.Contains(clean))
+                return new ShieldDecision(true, ShieldCategory.Trackers, "CNAME-Cloak");
+
             var cat = FindCategoryMatchLocked(clean);
-            return new ShieldDecision(cat.HasValue, cat);
+            if (cat.HasValue) return new ShieldDecision(true, cat.Value);
+
+            // Aqlli Anti-Porn Zero-Day evristikasi (.xxx, .porn, cam/hentai/adult tokenlar)
+            if (_config.SmartAntiPorn || _config.BlockAdult)
+            {
+                var adultV = AdHunterHeuristics.AnalyzeAdult(clean);
+                if (adultV.IsThreat)
+                    return new ShieldDecision(true, ShieldCategory.Adult, adultV.Reason);
+            }
+
+            // Ad-Hunter Zero-Day Evristika (Strict / Terminator rejimi)
+            if ((_config.BlockAds || _config.AntiBanner) && _config.Mode != ShieldMode.Standard)
+            {
+                var verdict = AdHunterHeuristics.Analyze(clean, _config.Mode);
+                if (verdict.IsThreat)
+                    return new ShieldDecision(true, ShieldCategory.Hunter, verdict.Reason);
+            }
+            return new ShieldDecision(false, null);
         }
         finally { _rw.ExitReadLock(); }
+    }
+
+    /// <summary>Aqlli Anti-Porn SafeSearch majburiy IPv4 VIP ni qaytaradi (Google, Bing, DuckDuckGo).</summary>
+    public bool TryGetSafeSearchIp(string domain, out (byte A, byte B, byte C, byte D) vip)
+    {
+        vip = default;
+        string clean = NormalizeDomain(domain);
+        if (string.IsNullOrEmpty(clean)) return false;
+
+        _rw.EnterReadLock();
+        try
+        {
+            if (!_config.Enabled || !(_config.SmartAntiPorn || _config.BlockAdult) || !_config.EnforceSafeSearch)
+                return false;
+            return SafeSearchVips.TryGetValue(clean, out vip);
+        }
+        finally { _rw.ExitReadLock(); }
+    }
+
+    /// <summary>HTTP (TCP:80) so'rovlari uchun ham domen, ham URL-filtr qoidalarini (*/ads/*, */banner/*...) tekshiradi.</summary>
+    public ShieldDecision EvaluateUrl(string host, string path, string app)
+    {
+        string cleanHost = NormalizeDomain(host);
+        if (string.IsNullOrEmpty(cleanHost)) return new ShieldDecision(false, null);
+
+        var domDec = CheckOnly(cleanHost);
+        if (domDec.Blocked)
+        {
+            RecordEvent(cleanHost, app, "HTTP", true, domDec.Category, string.IsNullOrEmpty(domDec.Reason) ? "HTTP" : $"HTTP/{domDec.Reason}");
+            return domDec;
+        }
+
+        string full = cleanHost + (string.IsNullOrEmpty(path) ? "/" : path);
+        string? matchedPattern = null;
+        _rw.EnterReadLock();
+        try
+        {
+            if (_config.Enabled && _config.UrlFilterEnabled && !MatchesSet(_customAllow, cleanHost))
+            {
+                foreach (var rule in _urlRules)
+                {
+                    if (!rule.Enabled || string.IsNullOrWhiteSpace(rule.Pattern)) continue;
+                    if (AdHunterHeuristics.MatchesUrlPattern(full, rule.Pattern))
+                    {
+                        matchedPattern = rule.Pattern;
+                        break;
+                    }
+                }
+            }
+        }
+        finally { _rw.ExitReadLock(); }
+
+        if (matchedPattern != null)
+        {
+            RecordEvent(cleanHost, app, "URL", true, ShieldCategory.UrlFilter, $"URL:{matchedPattern}");
+            return new ShieldDecision(true, ShieldCategory.UrlFilter, $"URL:{matchedPattern}");
+        }
+        return new ShieldDecision(false, null);
+    }
+
+    /// <summary>CNAME Cloaking topilganda yashirin alias domenni tezkor xotiraga o'rganadi va statistikaga yozadi.</summary>
+    public void RecordCnameCloakBlock(string queryDomain, string matchedTarget, string app)
+    {
+        string clean = NormalizeDomain(queryDomain);
+        if (string.IsNullOrEmpty(clean)) return;
+        _rw.EnterWriteLock();
+        try
+        {
+            if (_cnameCloaked.Count < 10_000) _cnameCloaked.Add(clean);
+        }
+        finally { _rw.ExitWriteLock(); }
+
+        RecordEvent(clean, app, "CNAME", true, ShieldCategory.Trackers, $"CNAME→{matchedTarget}");
+    }
+
+    /// <summary>Sandbox tester: foydalanuvchi kiritgan istalgan domenni tekshirib natija beradi.</summary>
+    public ShieldDomainTestResult TestDomain(string rawDomain)
+    {
+        string clean = NormalizeDomain(rawDomain);
+        if (string.IsNullOrEmpty(clean) || !clean.Contains('.'))
+            return new ShieldDomainTestResult(rawDomain, false, "Invalid", 0, "");
+
+        ShieldMode mode;
+        _rw.EnterReadLock();
+        try { mode = _config.Mode; }
+        finally { _rw.ExitReadLock(); }
+
+        var dec = CheckOnly(clean);
+        var hv = AdHunterHeuristics.Analyze(clean, mode == ShieldMode.Standard ? ShieldMode.Terminator : mode);
+        if (dec.Blocked)
+        {
+            string eng = dec.Category == ShieldCategory.Hunter ? "Ad-Hunter" : dec.Category?.ToString() ?? "Shield";
+            int sc = dec.Category == ShieldCategory.Hunter ? hv.Score : 100;
+            string reason = !string.IsNullOrEmpty(dec.Reason) ? dec.Reason : $"Blocklist ({eng})";
+            return new ShieldDomainTestResult(clean, true, eng, sc, reason);
+        }
+        return new ShieldDomainTestResult(clean, false, "Safe", hv.Score, "Clean");
     }
 
     private ShieldCategory? FindCategoryMatchLocked(string domain)
     {
         if (_config.BlockMalware && MatchesSet(_sets[ShieldCategory.Malware], domain)) return ShieldCategory.Malware;
-        if (_config.BlockAds && MatchesSet(_sets[ShieldCategory.Ads], domain)) return ShieldCategory.Ads;
+        if (_config.BlockDohBypass && MatchesSet(_sets[ShieldCategory.DoHBypass], domain)) return ShieldCategory.DoHBypass;
+        if ((_config.BlockAds || _config.AntiBanner) && MatchesSet(_sets[ShieldCategory.Ads], domain)) return ShieldCategory.Ads;
         if (_config.BlockTrackers && MatchesSet(_sets[ShieldCategory.Trackers], domain)) return ShieldCategory.Trackers;
         if (_config.BlockTelemetry && MatchesSet(_sets[ShieldCategory.Telemetry], domain)) return ShieldCategory.Telemetry;
         if (_config.BlockSocial && MatchesSet(_sets[ShieldCategory.Social], domain)) return ShieldCategory.Social;
-        if (_config.BlockAdult && MatchesSet(_sets[ShieldCategory.Adult], domain)) return ShieldCategory.Adult;
+        if ((_config.BlockAdult || _config.SmartAntiPorn) && MatchesSet(_sets[ShieldCategory.Adult], domain)) return ShieldCategory.Adult;
         return null;
     }
 
@@ -348,6 +621,7 @@ public sealed class DnsShieldEngine
                 _blockedToday = 0;
                 _catBlockedToday.Clear();
                 _topBlocked.Clear();
+                _appBlockedToday.Clear();
             }
 
             _queriesToday++;
@@ -355,6 +629,8 @@ public sealed class DnsShieldEngine
             {
                 _blockedToday++;
                 _catBlockedToday[catName] = _catBlockedToday.TryGetValue(catName, out long c) ? c + 1 : 1;
+                string appKey = string.IsNullOrWhiteSpace(app) ? "System" : app;
+                _appBlockedToday[appKey] = _appBlockedToday.TryGetValue(appKey, out long ac) ? ac + 1 : 1;
                 if (_topBlocked.TryGetValue(domain, out var prev))
                     _topBlocked[domain] = (catName, prev.Hits + 1);
                 else if (_topBlocked.Count < 500)
@@ -370,12 +646,275 @@ public sealed class DnsShieldEngine
 
     public void UpdateConfig(ShieldConfig cfg)
     {
+        bool needNsfwDownload = false;
         _rw.EnterWriteLock();
-        try { _config = cfg.Clone(); }
+        try
+        {
+            _config = cfg.Clone();
+            if (_config.SmartAntiPorn) _config.BlockAdult = true;
+            if ((_config.SmartAntiPorn || _config.BlockAdult) && _sets[ShieldCategory.Adult].Count < 500)
+                needNsfwDownload = true;
+        }
         finally { _rw.ExitWriteLock(); }
 
         SaveMeta("config", JsonSerializer.Serialize(_config, IpcProtocol.Json));
+        SyncBrowserExtensionSafe();
         DnsSwitcherService.FlushWindowsDnsCacheAsync();
+        if (needNsfwDownload)
+            _ = Task.Run(() => DownloadNsfwListAsync());
+    }
+
+    public void UpsertUrlRule(UrlFilterRule rule)
+    {
+        if (rule == null || string.IsNullOrWhiteSpace(rule.Pattern)) return;
+        string cleanPat = rule.Pattern.Trim();
+        if (string.IsNullOrWhiteSpace(rule.Id)) rule.Id = Guid.NewGuid().ToString("N")[..8];
+        rule.Pattern = cleanPat;
+        if (string.IsNullOrWhiteSpace(rule.Category)) rule.Category = "AntiBanner";
+
+        _rw.EnterWriteLock();
+        try
+        {
+            int idx = _urlRules.FindIndex(r => r.Id == rule.Id || string.Equals(r.Pattern, cleanPat, StringComparison.OrdinalIgnoreCase));
+            if (idx >= 0) _urlRules[idx] = rule;
+            else _urlRules.Insert(0, rule);
+        }
+        finally { _rw.ExitWriteLock(); }
+
+        PersistUrlRules();
+        SyncBrowserExtensionSafe();
+    }
+
+    public void RemoveUrlRule(string id)
+    {
+        if (string.IsNullOrWhiteSpace(id)) return;
+        _rw.EnterWriteLock();
+        try { _urlRules.RemoveAll(r => r.Id == id); }
+        finally { _rw.ExitWriteLock(); }
+
+        PersistUrlRules();
+        SyncBrowserExtensionSafe();
+    }
+
+    private void PersistUrlRules()
+    {
+        if (_db == null) return;
+        List<UrlFilterRule> copy;
+        _rw.EnterReadLock();
+        try { copy = _urlRules.Select(r => new UrlFilterRule { Id = r.Id, Pattern = r.Pattern, Category = r.Category, Enabled = r.Enabled }).ToList(); }
+        finally { _rw.ExitReadLock(); }
+
+        try
+        {
+            _db.Execute((conn, tx) =>
+            {
+                using (var del = conn.CreateCommand())
+                {
+                    del.Transaction = tx;
+                    del.CommandText = "DELETE FROM shield_url_rules;";
+                    del.ExecuteNonQuery();
+                }
+                foreach (var r in copy)
+                {
+                    using var ins = conn.CreateCommand();
+                    ins.Transaction = tx;
+                    ins.CommandText = "INSERT OR REPLACE INTO shield_url_rules (id, pattern, category, enabled) VALUES ($i, $p, $c, $e);";
+                    ins.Parameters.AddWithValue("$i", r.Id);
+                    ins.Parameters.AddWithValue("$p", r.Pattern);
+                    ins.Parameters.AddWithValue("$c", r.Category);
+                    ins.Parameters.AddWithValue("$e", r.Enabled ? 1 : 0);
+                    ins.ExecuteNonQuery();
+                }
+            });
+        }
+        catch { }
+    }
+
+    public CustomFilterSource? AddCustomFilterUrl(string name, string url, string category = "Ads")
+    {
+        string cleanUrl = (url ?? "").Trim();
+        if (!Uri.TryCreate(cleanUrl, UriKind.Absolute, out var uri) ||
+            (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps))
+            return null;
+
+        var src = new CustomFilterSource
+        {
+            Id = Guid.NewGuid().ToString("N")[..8],
+            Name = string.IsNullOrWhiteSpace(name) ? uri.Host : name.Trim(),
+            Url = cleanUrl,
+            Category = Enum.TryParse<ShieldCategory>(category, true, out var sc) ? sc.ToString() : "Ads",
+            Enabled = true
+        };
+
+        _rw.EnterWriteLock();
+        try { _customFilters.Add(src); }
+        finally { _rw.ExitWriteLock(); }
+
+        SaveCustomFilterRow(src);
+        _ = Task.Run(() => DownloadSingleCustomFilterAsync(src));
+        return src;
+    }
+
+    public void RemoveCustomFilterUrl(string id)
+    {
+        if (string.IsNullOrWhiteSpace(id)) return;
+        _rw.EnterWriteLock();
+        try { _customFilters.RemoveAll(f => f.Id == id); }
+        finally { _rw.ExitWriteLock(); }
+
+        if (_db != null)
+        {
+            try
+            {
+                _db.Execute((conn, tx) =>
+                {
+                    using var cmd = conn.CreateCommand();
+                    cmd.Transaction = tx;
+                    cmd.CommandText = "DELETE FROM shield_filter_urls WHERE id = $i;";
+                    cmd.Parameters.AddWithValue("$i", id);
+                    cmd.ExecuteNonQuery();
+                });
+            }
+            catch { }
+        }
+        try
+        {
+            string file = Path.Combine(_listsDir, $"custom-{id}.txt");
+            if (File.Exists(file)) File.Delete(file);
+        }
+        catch { }
+    }
+
+    public void ToggleCustomFilterUrl(string id, bool enabled)
+    {
+        CustomFilterSource? target = null;
+        _rw.EnterWriteLock();
+        try
+        {
+            target = _customFilters.FirstOrDefault(f => f.Id == id);
+            if (target != null) target.Enabled = enabled;
+        }
+        finally { _rw.ExitWriteLock(); }
+
+        if (target != null)
+        {
+            SaveCustomFilterRow(target);
+            if (enabled) _ = Task.Run(() => DownloadSingleCustomFilterAsync(target));
+        }
+    }
+
+    private void SaveCustomFilterRow(CustomFilterSource src)
+    {
+        if (_db == null) return;
+        try
+        {
+            _db.Execute((conn, tx) =>
+            {
+                using var cmd = conn.CreateCommand();
+                cmd.Transaction = tx;
+                cmd.CommandText = """
+                    INSERT OR REPLACE INTO shield_filter_urls (id, name, url, category, enabled, rule_count, last_updated_utc)
+                    VALUES ($i, $n, $u, $c, $e, $rc, $lu);
+                    """;
+                cmd.Parameters.AddWithValue("$i", src.Id);
+                cmd.Parameters.AddWithValue("$n", src.Name);
+                cmd.Parameters.AddWithValue("$u", src.Url);
+                cmd.Parameters.AddWithValue("$c", src.Category);
+                cmd.Parameters.AddWithValue("$e", src.Enabled ? 1 : 0);
+                cmd.Parameters.AddWithValue("$rc", src.RuleCount);
+                cmd.Parameters.AddWithValue("$lu", src.LastUpdatedUtc.HasValue ? src.LastUpdatedUtc.Value.ToString("O") : (object)DBNull.Value);
+                cmd.ExecuteNonQuery();
+            });
+        }
+        catch { }
+    }
+
+    private async Task<int> DownloadSingleCustomFilterAsync(CustomFilterSource src, CancellationToken ct = default)
+    {
+        try
+        {
+            Directory.CreateDirectory(_listsDir);
+            using var req = new HttpRequestMessage(HttpMethod.Get, src.Url);
+            req.Headers.UserAgent.ParseAdd("Mozilla/5.0 NetMeter/3.2");
+            using var resp = await Http.SendAsync(req, HttpCompletionOption.ResponseContentRead, ct).ConfigureAwait(false);
+            if (!resp.IsSuccessStatusCode) return 0;
+
+            string raw = await resp.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
+            var parsed = ParseBlocklistText(raw);
+            if (parsed.Count == 0) return 0;
+
+            string file = Path.Combine(_listsDir, $"custom-{src.Id}.txt");
+            await File.WriteAllLinesAsync(file, parsed, ct).ConfigureAwait(false);
+
+            var cat = Enum.TryParse<ShieldCategory>(src.Category, true, out var sc) ? sc : ShieldCategory.Ads;
+            _rw.EnterWriteLock();
+            try
+            {
+                var set = _sets[cat];
+                foreach (string d in parsed) set.Add(d);
+                src.RuleCount = parsed.Count;
+                src.LastUpdatedUtc = DateTime.UtcNow;
+            }
+            finally { _rw.ExitWriteLock(); }
+
+            SaveCustomFilterRow(src);
+            DnsSwitcherService.FlushWindowsDnsCacheAsync();
+            return parsed.Count;
+        }
+        catch { return 0; }
+    }
+
+    private const string NsfwListUrl = "https://raw.githubusercontent.com/hagezi/dns-blocklists/main/wildcard/nsfw-onlydomains.txt";
+
+    private async Task<int> DownloadNsfwListAsync(CancellationToken ct = default)
+    {
+        try
+        {
+            Directory.CreateDirectory(_listsDir);
+            using var req = new HttpRequestMessage(HttpMethod.Get, NsfwListUrl);
+            req.Headers.UserAgent.ParseAdd("Mozilla/5.0 NetMeter/3.2");
+            using var resp = await Http.SendAsync(req, HttpCompletionOption.ResponseContentRead, ct).ConfigureAwait(false);
+            if (!resp.IsSuccessStatusCode) return 0;
+
+            string raw = await resp.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
+            var parsed = ParseBlocklistText(raw);
+            if (parsed.Count == 0) return 0;
+
+            string file = Path.Combine(_listsDir, "adult-hagezi-nsfw.txt");
+            await File.WriteAllLinesAsync(file, parsed, ct).ConfigureAwait(false);
+
+            _rw.EnterWriteLock();
+            try
+            {
+                var set = _sets[ShieldCategory.Adult];
+                foreach (string d in parsed) set.Add(d);
+            }
+            finally { _rw.ExitWriteLock(); }
+            DnsSwitcherService.FlushWindowsDnsCacheAsync();
+            return parsed.Count;
+        }
+        catch { return 0; }
+    }
+
+    private void SyncBrowserExtensionSafe()
+    {
+        try
+        {
+            ShieldConfig cfg;
+            List<UrlFilterRule> urls;
+            List<string> customBlk;
+            _rw.EnterReadLock();
+            try
+            {
+                cfg = _config.Clone();
+                urls = _urlRules.Where(r => r.Enabled).Select(r => new UrlFilterRule { Id = r.Id, Pattern = r.Pattern, Category = r.Category, Enabled = r.Enabled }).ToList();
+                customBlk = _customBlock.ToList();
+            }
+            finally { _rw.ExitReadLock(); }
+
+            BrowserTerminatorService.EnsureExtensionGenerated(config: cfg, urlRules: urls, customBlockedDomains: customBlk);
+        }
+        catch { }
     }
 
     public void AddCustomRule(string domain, bool isAllow)
@@ -512,6 +1051,8 @@ public sealed class DnsShieldEngine
     {
         ShieldConfig cfg;
         List<string> customBlock, customAllow;
+        List<UrlFilterRule> urlRules;
+        List<CustomFilterSource> customFilters;
         var catCounts = new Dictionary<ShieldCategory, int>();
         int totalRules = 0;
 
@@ -524,16 +1065,24 @@ public sealed class DnsShieldEngine
                 catCounts[kv.Key] = kv.Value.Count;
                 totalRules += kv.Value.Count;
             }
-            totalRules += _customBlock.Count;
+            totalRules += _customBlock.Count + _urlRules.Count(r => r.Enabled);
             customBlock = _customBlock.OrderBy(x => x, StringComparer.OrdinalIgnoreCase).ToList();
             customAllow = _customAllow.OrderBy(x => x, StringComparer.OrdinalIgnoreCase).ToList();
+            urlRules = _urlRules.Select(r => new UrlFilterRule { Id = r.Id, Pattern = r.Pattern, Category = r.Category, Enabled = r.Enabled }).ToList();
+            customFilters = _customFilters.Select(f => new CustomFilterSource
+            {
+                Id = f.Id, Name = f.Name, Url = f.Url, Category = f.Category,
+                Enabled = f.Enabled, RuleCount = f.RuleCount, LastUpdatedUtc = f.LastUpdatedUtc
+            }).ToList();
         }
         finally { _rw.ExitReadLock(); }
 
         long qToday, bToday;
+        long antiBannerToday, urlToday, antiPornToday, hunterToday;
         List<ShieldCategoryStat> cats;
         List<ShieldTopDomain> top;
         List<DnsQueryLogItem> recent;
+        List<ShieldAppStat> topApps;
         bool updating;
         string updMsg;
         DateTime? lastUpd;
@@ -545,6 +1094,12 @@ public sealed class DnsShieldEngine
             updating = _updatingLists;
             updMsg = _updateMessage;
             lastUpd = _lastListUpdateUtc;
+
+            _catBlockedToday.TryGetValue("Ads", out long adsB);
+            _catBlockedToday.TryGetValue("UrlFilter", out urlToday);
+            _catBlockedToday.TryGetValue("Adult", out antiPornToday);
+            _catBlockedToday.TryGetValue("Hunter", out hunterToday);
+            antiBannerToday = adsB + urlToday;
 
             ShieldCategory[] uiCats =
             {
@@ -561,30 +1116,92 @@ public sealed class DnsShieldEngine
             top = _topBlocked.OrderByDescending(kv => kv.Value.Hits).Take(12)
                 .Select(kv => new ShieldTopDomain(kv.Key, kv.Value.Category, kv.Value.Hits)).ToList();
             recent = _recent.Take(120).ToList();
+            topApps = _appBlockedToday.OrderByDescending(kv => kv.Value).Take(8)
+                .Select(kv => new ShieldAppStat(kv.Key, kv.Value)).ToList();
         }
+
+        var last7 = LoadLast7Days(qToday, bToday, antiBannerToday, urlToday, antiPornToday, hunterToday);
 
         return new ShieldSnapshot(
             cfg, totalRules, qToday, bToday, bToday * EstimatedBytesPerBlock,
-            lastUpd, updating, updMsg, cats, top, recent, customBlock, customAllow);
+            lastUpd, updating, updMsg, cats, top, recent, customBlock, customAllow,
+            urlRules, customFilters, last7, topApps,
+            antiBannerToday, urlToday, antiPornToday, hunterToday);
+    }
+
+    private List<ShieldDailyPoint> LoadLast7Days(long todayQ, long todayB, long todayBanner, long todayUrl, long todayPorn, long todayHunter)
+    {
+        var map = new Dictionary<string, ShieldDailyPoint>(StringComparer.Ordinal);
+        string todayKey = DateTime.Now.ToString("yyyy-MM-dd");
+        string minDay = DateTime.Now.Date.AddDays(-6).ToString("yyyy-MM-dd");
+
+        if (_db != null)
+        {
+            try
+            {
+                _db.Query(conn =>
+                {
+                    using var cmd = conn.CreateCommand();
+                    cmd.CommandText = "SELECT day, total_queries, blocked_queries, categories_json FROM shield_daily_stats WHERE day >= $m ORDER BY day ASC;";
+                    cmd.Parameters.AddWithValue("$m", minDay);
+                    using var r = cmd.ExecuteReader();
+                    while (r.Read())
+                    {
+                        string d = r.GetString(0);
+                        long tq = r.GetInt64(1);
+                        long bq = r.GetInt64(2);
+                        long ads = 0, url = 0, porn = 0, hunt = 0;
+                        string cj = r.IsDBNull(3) ? "" : r.GetString(3);
+                        if (!string.IsNullOrEmpty(cj))
+                        {
+                            var cm = JsonSerializer.Deserialize<Dictionary<string, long>>(cj, IpcProtocol.Json);
+                            if (cm != null)
+                            {
+                                cm.TryGetValue("Ads", out ads);
+                                cm.TryGetValue("UrlFilter", out url);
+                                cm.TryGetValue("Adult", out porn);
+                                cm.TryGetValue("Hunter", out hunt);
+                            }
+                        }
+                        map[d] = new ShieldDailyPoint(d, tq, bq, ads + url, url, porn, hunt);
+                    }
+                    return 0;
+                });
+            }
+            catch { }
+        }
+
+        map[todayKey] = new ShieldDailyPoint(todayKey, todayQ, todayB, todayBanner, todayUrl, todayPorn, todayHunter);
+        var list = new List<ShieldDailyPoint>(7);
+        for (int i = 6; i >= 0; i--)
+        {
+            string k = DateTime.Now.Date.AddDays(-i).ToString("yyyy-MM-dd");
+            list.Add(map.TryGetValue(k, out var pt) ? pt : new ShieldDailyPoint(k, 0, 0, 0, 0, 0, 0));
+        }
+        return list;
     }
 
     private static readonly (ShieldCategory Category, string FileName, string Url)[] OnlineSources =
     {
         (ShieldCategory.Ads, "ads-adguard.txt", "https://adguardteam.github.io/AdGuardSDNSFilter/Filters/filter.txt"),
-        (ShieldCategory.Ads, "ads-hagezi-pro.txt", "https://raw.githubusercontent.com/hagezi/dns-blocklists/main/wildcard/pro-onlydomains.txt"),
+        (ShieldCategory.Ads, "ads-hagezi-proplus.txt", "https://raw.githubusercontent.com/hagezi/dns-blocklists/main/wildcard/pro.plus-onlydomains.txt"),
+        (ShieldCategory.Ads, "ads-hagezi-popup.txt", "https://raw.githubusercontent.com/hagezi/dns-blocklists/main/wildcard/popupads-onlydomains.txt"),
         (ShieldCategory.Trackers, "trackers-oisd-big.txt", "https://big.oisd.nl/domainswild2"),
         (ShieldCategory.Trackers, "trackers-pgl.txt", "https://pgl.yoyo.org/adservers/serverlist.php?hostformat=hosts&showintro=0&mimetype=plaintext"),
+        (ShieldCategory.Malware, "malware-hagezi-tif.txt", "https://raw.githubusercontent.com/hagezi/dns-blocklists/main/wildcard/tif.mini-onlydomains.txt"),
         (ShieldCategory.Malware, "malware-phishing.txt", "https://phishing.army/download/phishing_army_blocklist.txt"),
+        (ShieldCategory.Telemetry, "telemetry-hagezi-win.txt", "https://raw.githubusercontent.com/hagezi/dns-blocklists/main/wildcard/native.winoffice-onlydomains.txt"),
+        (ShieldCategory.DoHBypass, "doh-hagezi.txt", "https://raw.githubusercontent.com/hagezi/dns-blocklists/main/wildcard/doh-onlydomains.txt"),
     };
 
-    /// <summary>Onlayn AdGuard / EasyPrivacy / Phishing blok-ro'yxatlarini yuklab keshlaydi.</summary>
+    /// <summary>Barcha 9 ta Terminator onlayn filtr ro'yxatini parallel yuklab keshlaydi (~400k+ domen).</summary>
     public async Task<(bool Ok, int AddedDomains, string Message)> UpdateOnlineListsAsync(CancellationToken ct = default)
     {
         lock (_statsLock)
         {
             if (_updatingLists) return (false, 0, "Already updating");
             _updatingLists = true;
-            _updateMessage = "Downloading filter lists...";
+            _updateMessage = "Downloading 9 Terminator lists...";
         }
 
         int totalLoaded = 0;
@@ -592,34 +1209,63 @@ public sealed class DnsShieldEngine
         try
         {
             Directory.CreateDirectory(_listsDir);
-            foreach (var src in OnlineSources)
+            var tasks = OnlineSources.Select(async src =>
             {
                 try
                 {
                     using var req = new HttpRequestMessage(HttpMethod.Get, src.Url);
-                    req.Headers.UserAgent.ParseAdd("NetMeter/3.0");
+                    req.Headers.UserAgent.ParseAdd("Mozilla/5.0 NetMeter/3.1");
                     using var resp = await Http.SendAsync(req, HttpCompletionOption.ResponseContentRead, ct).ConfigureAwait(false);
-                    if (!resp.IsSuccessStatusCode) continue;
+                    if (!resp.IsSuccessStatusCode) return (src.Category, List: (List<string>?)null);
 
                     string raw = await resp.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
                     var parsed = ParseBlocklistText(raw);
-                    if (parsed.Count == 0) continue;
+                    if (parsed.Count == 0) return (src.Category, List: (List<string>?)null);
 
                     string file = Path.Combine(_listsDir, src.FileName);
                     await File.WriteAllLinesAsync(file, parsed, ct).ConfigureAwait(false);
+                    return (src.Category, List: (List<string>?)parsed);
+                }
+                catch { return (src.Category, List: (List<string>?)null); }
+            }).ToArray();
 
-                    _rw.EnterWriteLock();
-                    try
-                    {
-                        var set = _sets[src.Category];
-                        foreach (string d in parsed) set.Add(d);
-                    }
-                    finally { _rw.ExitWriteLock(); }
+            var results = await Task.WhenAll(tasks).ConfigureAwait(false);
 
-                    totalLoaded += parsed.Count;
+            _rw.EnterWriteLock();
+            try
+            {
+                foreach (var r in results)
+                {
+                    if (r.List == null) continue;
+                    var set = _sets[r.Category];
+                    foreach (string d in r.List) set.Add(d);
+                    totalLoaded += r.List.Count;
                     okSources++;
                 }
-                catch { }
+            }
+            finally { _rw.ExitWriteLock(); }
+
+            // Aqlli Anti-Porn yoniq bo'lsa HaGeZi NSFW 85k+ ro'yxatini ham yuklaymiz
+            bool wantNsfw;
+            List<CustomFilterSource> customEnabled;
+            _rw.EnterReadLock();
+            try
+            {
+                wantNsfw = _config.SmartAntiPorn || _config.BlockAdult;
+                customEnabled = _customFilters.Where(f => f.Enabled).ToList();
+            }
+            finally { _rw.ExitReadLock(); }
+
+            if (wantNsfw)
+            {
+                int nsfwCnt = await DownloadNsfwListAsync(ct).ConfigureAwait(false);
+                if (nsfwCnt > 0) { totalLoaded += nsfwCnt; okSources++; }
+            }
+
+            foreach (var cf in customEnabled)
+            {
+                int cfCnt = await DownloadSingleCustomFilterAsync(cf, ct).ConfigureAwait(false);
+                if (cfCnt > 0) { totalLoaded += cfCnt; okSources++; }
             }
 
             if (okSources > 0)
@@ -628,7 +1274,7 @@ public sealed class DnsShieldEngine
                 lock (_statsLock)
                 {
                     _lastListUpdateUtc = now;
-                    _updateMessage = $"+{totalLoaded:N0} domains ({okSources}/{OnlineSources.Length})";
+                    _updateMessage = $"+{totalLoaded:N0} rules ({okSources}/{OnlineSources.Length})";
                 }
                 SaveMeta("last_list_update", now.ToString("O"));
                 DnsSwitcherService.FlushWindowsDnsCacheAsync();
@@ -636,7 +1282,7 @@ public sealed class DnsShieldEngine
             }
             else
             {
-                lock (_statsLock) _updateMessage = "Offline — using built-in lists";
+                lock (_statsLock) _updateMessage = "Offline — built-in + Hunter active";
                 return (false, 0, "Offline");
             }
         }
@@ -651,25 +1297,38 @@ public sealed class DnsShieldEngine
         if (!Directory.Exists(_listsDir)) return;
         foreach (var src in OnlineSources)
         {
-            string file = Path.Combine(_listsDir, src.FileName);
-            if (!File.Exists(file)) continue;
+            LoadCachedFile(Path.Combine(_listsDir, src.FileName), src.Category);
+        }
+        LoadCachedFile(Path.Combine(_listsDir, "adult-hagezi-nsfw.txt"), ShieldCategory.Adult);
+
+        // Foydalanuvchi qo'shgan Custom Filter URL kesh fayllarini yuklash
+        try
+        {
+            foreach (string cf in Directory.EnumerateFiles(_listsDir, "custom-*.txt"))
+                LoadCachedFile(cf, ShieldCategory.Ads);
+        }
+        catch { }
+    }
+
+    private void LoadCachedFile(string file, ShieldCategory cat)
+    {
+        if (!File.Exists(file)) return;
+        try
+        {
+            var lines = File.ReadLines(file);
+            _rw.EnterWriteLock();
             try
             {
-                var lines = File.ReadLines(file);
-                _rw.EnterWriteLock();
-                try
+                var set = _sets[cat];
+                foreach (string line in lines)
                 {
-                    var set = _sets[src.Category];
-                    foreach (string line in lines)
-                    {
-                        string d = NormalizeDomain(line);
-                        if (!string.IsNullOrEmpty(d) && d.Contains('.')) set.Add(d);
-                    }
+                    string d = NormalizeDomain(line);
+                    if (!string.IsNullOrEmpty(d) && d.Contains('.')) set.Add(d);
                 }
-                finally { _rw.ExitWriteLock(); }
             }
-            catch { }
+            finally { _rw.ExitWriteLock(); }
         }
+        catch { }
     }
 
     /// <summary>Hosts (0.0.0.0 dom), AdGuard (||dom^ / @@||dom^), wildcard (*.dom) va oddiy domen ro'yxatlarini pars qiladi.</summary>
@@ -915,6 +1574,19 @@ public sealed class DnsShieldEngine
             "youporn.com", "tube8.com", "spankbang.com", "chaturbate.com", "onlyfans.com",
             "stripchat.com", "bongacams.com", "livejasmin.com", "cam4.com", "eporner.com",
             "beeg.com", "brazzers.com", "realitykings.com", "naughtyamerica.com", "rule34.xxx"
+        });
+
+        // Brauzerlar (Yandex, Chrome, Edge, Firefox) DNS Qalqonni DoH orqali aylanib o'tmasligi uchun
+        AddBuiltIn(ShieldCategory.DoHBypass, new[]
+        {
+            "use-application-dns.net", "mask.icloud.com", "mask-h2.icloud.com",
+            "dns.google", "dns.google.com", "cloudflare-dns.com", "chrome.cloudflare-dns.com",
+            "mozilla.cloudflare-dns.com", "one.one.one.one", "security.cloudflare-dns.com",
+            "dns.yandex.ru", "common.dot.dns.yandex.net", "safe.dot.dns.yandex.net",
+            "family.dot.dns.yandex.net", "doh.opendns.com", "dns.quad9.net", "dns9.quad9.net",
+            "dns.adguard.com", "dns.adguard-dns.com", "dns.nextdns.io", "doh.dns.sb",
+            "dns.alidns.com", "doh.pub", "dns.switch.ch", "doh.cleanbrowsing.org",
+            "freedns.controld.com", "sky.rethinkdns.com", "doh.mullvad.net", "dns.mullvad.net"
         });
     }
 

@@ -33,4 +33,10 @@ public interface ITrafficBackend : IDisposable
     ShieldListUpdateResult UpdateShieldLists();
     void ClearShieldStats();
     DnsApplyResult ApplyDnsPreset(string presetId);
+    ShieldDomainTestResult TestShieldDomain(string domain);
+    void UpsertUrlFilterRule(UrlFilterRule rule);
+    void RemoveUrlFilterRule(string id);
+    CustomFilterSource? AddCustomFilterUrl(string name, string url, string category);
+    void RemoveCustomFilterUrl(string id);
+    void ToggleCustomFilterUrl(string id, bool enabled);
 }

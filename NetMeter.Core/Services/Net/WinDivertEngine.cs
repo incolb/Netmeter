@@ -30,7 +30,7 @@ public sealed class WinDivertEngine : IDisposable
     private IntPtr _sniHandle = IntPtr.Zero;
     private IntPtr _netHandle = IntPtr.Zero;
     private IntPtr _dnsHandle = IntPtr.Zero;
-    private bool _dnsHandleQuic;
+    private string _dnsFilterSig = "";
 
     public bool IsRunning { get; private set; }
     public string? Error { get; private set; }
@@ -145,26 +145,52 @@ public sealed class WinDivertEngine : IDisposable
 
             bool needDns = _shield?.IsEnabled == true;
             bool wantQuic = _shield?.BlockQuic == true;
-            if (needDns && _dnsHandle != IntPtr.Zero && _dnsHandleQuic != wantQuic)
+            bool wantDoh = _shield?.BlockDohBypass == true;
+            bool wantCname = _shield?.BlockCnameCloaking == true;
+            bool wantHttp = _shield?.BlockHttpAds == true;
+            string sig = $"{wantQuic}:{wantDoh}:{wantCname}:{wantHttp}";
+
+            if (needDns && _dnsHandle != IntPtr.Zero && _dnsFilterSig != sig)
                 CloseHandle(ref _dnsHandle);
 
             if (needDns && _dnsHandle == IntPtr.Zero)
             {
-                // DNS (UDP:53) + TLS ClientHello (TCP:443, 0x16 0x03) + ixtiyoriy QUIC (UDP:443 -> brauzer TCP:443 ga silliq o'tadi)
-                string quicPart = wantQuic ? " or udp.DstPort == 443" : "";
-                var dh = WinDivertNative.Open(
-                    $"outbound and ((udp.DstPort == 53 and udp.PayloadLength >= 17) or (tcp.DstPort == 443 and tcp.PayloadLength >= 43 and tcp.Payload[0] == 0x16 and tcp.Payload[1] == 0x03){quicPart})",
-                    WinDivertLayer.Network, 200, WinDivertFlags.None);
+                // 6-vektorli Terminator kernel filtri (faqat sarlavha/handshake paketlari — tezlikka ta'sir 0%):
+                // 1) Outbound UDP:53 (DNS)
+                // 2) Inbound UDP:53 (CNAME Cloaking inspektori)
+                // 3) Outbound TCP:443 TLS ClientHello (SNI + DoH IP killer)
+                // 4) Outbound TCP:80 HTTP GET/POST/HEAD (Host header killer)
+                // 5) Outbound UDP:443 (QUIC -> TCP:443 fallback)
+                // 6) Outbound TCP/UDP:853 (DoT/DoQ bypass killer)
+                var outParts = new List<string>
+                {
+                    "(udp.DstPort == 53 and udp.PayloadLength >= 17)",
+                    "(tcp.DstPort == 443 and tcp.PayloadLength >= 43 and tcp.Payload[0] == 0x16 and tcp.Payload[1] == 0x03)"
+                };
+                if (wantHttp)
+                    outParts.Add("(tcp.DstPort == 80 and tcp.PayloadLength >= 16 and (tcp.Payload[0] == 0x47 or tcp.Payload[0] == 0x50 or tcp.Payload[0] == 0x48))");
+                if (wantQuic)
+                    outParts.Add("udp.DstPort == 443");
+                if (wantDoh)
+                    outParts.Add("(tcp.DstPort == 853 or udp.DstPort == 853)");
+
+                string filter = $"(outbound and ({string.Join(" or ", outParts)}))";
+                if (wantCname)
+                    filter = $"{filter} or (inbound and udp.SrcPort == 53 and udp.PayloadLength >= 24)";
+
+                var dh = WinDivertNative.Open(filter, WinDivertLayer.Network, 200, WinDivertFlags.None);
                 if (dh == IntPtr.Zero || dh == new IntPtr(-1))
                 {
-                    dh = WinDivertNative.Open(
-                        $"outbound and ((udp.DstPort == 53 and udp.PayloadLength >= 17){quicPart})",
-                        WinDivertLayer.Network, 200, WinDivertFlags.None);
+                    // Zaxira filtr (ba'zi eski WinDivert tizimlari uchun payload[0] siz)
+                    string fallback = wantQuic
+                        ? "(outbound and (udp.DstPort == 53 or udp.DstPort == 443 or tcp.DstPort == 853 or udp.DstPort == 853)) or (inbound and udp.SrcPort == 53)"
+                        : "outbound and udp.DstPort == 53 and udp.PayloadLength >= 17";
+                    dh = WinDivertNative.Open(fallback, WinDivertLayer.Network, 200, WinDivertFlags.None);
                 }
                 if (dh != IntPtr.Zero && dh != new IntPtr(-1))
                 {
                     _dnsHandle = dh;
-                    _dnsHandleQuic = wantQuic;
+                    _dnsFilterSig = sig;
                     Task.Run(() => DnsShieldLoop(dh, ct), ct);
                 }
             }
@@ -271,18 +297,62 @@ public sealed class WinDivertEngine : IDisposable
                 if (TlsSniParser.TryParsePacket(span, out var pkt) && pkt.PayloadLength > 0)
                 {
                     var payload = span.Slice(pkt.PayloadOffset, pkt.PayloadLength);
+                    int localPort = addr.Outbound ? pkt.SrcPort : pkt.DstPort;
+                    string remoteIp = addr.Outbound ? pkt.DstIp : pkt.SrcIp;
+                    int remotePort = addr.Outbound ? pkt.DstPort : pkt.SrcPort;
+
                     string app = "";
-                    string fullKey = $"{pkt.Protocol}:{pkt.SrcPort}:{pkt.DstIp}:{pkt.DstPort}";
+                    string fullKey = $"{pkt.Protocol}:{localPort}:{remoteIp}:{remotePort}";
                     if (_flowApp.TryGetValue(fullKey, out var found) ||
-                        _localPortApp.TryGetValue($"{pkt.Protocol}:{pkt.SrcPort}", out found))
+                        _localPortApp.TryGetValue($"{pkt.Protocol}:{localPort}", out found))
                     {
                         app = found;
                     }
 
-                    // 1) DNS UDP:53 so'rovlarini tekshirish va 0ms da bloklash
+                    // 0) Kiruvchi UDP:53 DNS javobida CNAME Cloaking inspektori
+                    if (!addr.Outbound && pkt.Protocol == TlsSniParser.ProtoUdp && pkt.SrcPort == 53)
+                    {
+                        if (shield.BlockCnameCloaking &&
+                            DnsPacketCodec.TryExtractResponseCnames(payload, out string qDom, out var cnames))
+                        {
+                            string? badTarget = null;
+                            foreach (string cn in cnames)
+                            {
+                                if (shield.CheckOnly(cn).Blocked) { badTarget = cn; break; }
+                            }
+                            if (badTarget != null)
+                            {
+                                shield.RecordCnameCloakBlock(qDom, badTarget, app);
+                                if (DnsPacketCodec.TryRewriteInboundResponseToBlocked(span, out byte[] rewritten))
+                                {
+                                    fixed (byte* rp = rewritten)
+                                    {
+                                        WinDivertNative.Send(h, rp, (uint)rewritten.Length, out _, ref addr);
+                                    }
+                                }
+                                continue;
+                            }
+                        }
+                        WinDivertNative.Send(h, p, len, out _, ref addr);
+                        continue;
+                    }
+
+                    // 1) Chiquvchi DNS UDP:53 so'rovlarini tekshirish (0ms bloklash + Aqlli Anti-Porn SafeSearch VIP)
                     if (pkt.Protocol == TlsSniParser.ProtoUdp && pkt.DstPort == 53 &&
                         DnsPacketCodec.TryExtractQuery(payload, out var q))
                     {
+                        if (shield.TryGetSafeSearchIp(q.Domain, out var vip) &&
+                            DnsPacketCodec.TryBuildSafeSearchResponse(span, vip.A, vip.B, vip.C, vip.D, out byte[] ssResp))
+                        {
+                            var replyAddr = addr;
+                            replyAddr.Outbound = false;
+                            fixed (byte* rp = ssResp)
+                            {
+                                WinDivertNative.Send(h, rp, (uint)ssResp.Length, out _, ref replyAddr);
+                            }
+                            continue;
+                        }
+
                         var dec = shield.Evaluate(q.Domain, app, DnsPacketCodec.QueryTypeName(q.QueryType), "DNS");
                         if (dec.Blocked)
                         {
@@ -295,31 +365,48 @@ public sealed class WinDivertEngine : IDisposable
                                     WinDivertNative.Send(h, rp, (uint)resp.Length, out _, ref replyAddr);
                                 }
                             }
-                            continue; // Asl DNS so'rovni tashqariga yubormaymiz
+                            continue;
                         }
                     }
-                    // 2) QUIC (UDP:443) ni to'xtatish -> brauzerlar (Yandex/Chrome/Edge) 1ms da TCP:443 ga o'tadi va SNI to'liq ko'rinadi
+                    // 2) QUIC (UDP:443) ni to'xtatish -> brauzerlar 1ms da TCP:443 ga o'tadi va SNI to'liq ko'rinadi
                     else if (pkt.Protocol == TlsSniParser.ProtoUdp && pkt.DstPort == 443 && shield.BlockQuic)
                     {
                         continue;
                     }
-                    // 3) HTTPS TCP:443 TLS ClientHello SNI bloklash + 0.1ms da TCP RST+ACK javobi
-                    else if (pkt.Protocol == TlsSniParser.ProtoTcp && pkt.DstPort == 443 &&
-                             TlsSniParser.TryExtractSni(payload, out string sni))
+                    // 3) DoT / DoQ (853-port) shifrlangan DNS bypass ni yopish
+                    else if ((pkt.Protocol == TlsSniParser.ProtoTcp || pkt.Protocol == TlsSniParser.ProtoUdp) &&
+                             pkt.DstPort == 853 && shield.BlockDohBypass)
                     {
-                        _dns.Add(pkt.DstIp, sni);
-                        if (shield.BlockTlsSni && shield.CheckOnly(sni).Blocked)
+                        if (pkt.Protocol == TlsSniParser.ProtoTcp) SendTcpReset(h, span, addr);
+                        continue;
+                    }
+                    // 4) HTTPS TCP:443: Direct DoH IP killer + TLS ClientHello SNI bloklash (0.1ms TCP RST+ACK)
+                    else if (pkt.Protocol == TlsSniParser.ProtoTcp && pkt.DstPort == 443)
+                    {
+                        if (shield.BlockDohBypass && DnsShieldEngine.IsDirectDohIp(pkt.DstIp))
                         {
-                            shield.Evaluate(sni, app, "HTTPS", "SNI");
-                            if (DnsPacketCodec.TryBuildTcpReset(span, out byte[] rst))
+                            shield.Evaluate(pkt.DstIp, app, "DoH", "DoH-IP");
+                            SendTcpReset(h, span, addr);
+                            continue;
+                        }
+                        if (TlsSniParser.TryExtractSni(payload, out string sni))
+                        {
+                            _dns.Add(pkt.DstIp, sni);
+                            if (shield.BlockTlsSni && shield.CheckOnly(sni).Blocked)
                             {
-                                var rstAddr = addr;
-                                rstAddr.Outbound = false;
-                                fixed (byte* rp = rst)
-                                {
-                                    WinDivertNative.Send(h, rp, (uint)rst.Length, out _, ref rstAddr);
-                                }
+                                shield.Evaluate(sni, app, "HTTPS", "SNI");
+                                SendTcpReset(h, span, addr);
+                                continue;
                             }
+                        }
+                    }
+                    // 5) Oddiy HTTP TCP:80 Host + URL-filtr qoidalari orqali banner/redirect bloklash
+                    else if (pkt.Protocol == TlsSniParser.ProtoTcp && pkt.DstPort == 80 &&
+                             shield.BlockHttpAds && DnsPacketCodec.TryExtractHttpRequest(payload, out string httpHost, out string httpPath))
+                    {
+                        if (shield.EvaluateUrl(httpHost, httpPath, app).Blocked)
+                        {
+                            SendTcpReset(h, span, addr);
                             continue;
                         }
                     }
@@ -327,6 +414,17 @@ public sealed class WinDivertEngine : IDisposable
 
                 WinDivertNative.Send(h, p, len, out _, ref addr);
             }
+        }
+    }
+
+    private static unsafe void SendTcpReset(IntPtr h, ReadOnlySpan<byte> reqSpan, WinDivertAddress addr)
+    {
+        if (!DnsPacketCodec.TryBuildTcpReset(reqSpan, out byte[] rst)) return;
+        var rstAddr = addr;
+        rstAddr.Outbound = false;
+        fixed (byte* rp = rst)
+        {
+            WinDivertNative.Send(h, rp, (uint)rst.Length, out _, ref rstAddr);
         }
     }
 

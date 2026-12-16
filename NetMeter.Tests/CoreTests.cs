@@ -634,5 +634,170 @@ public sealed class CoreTests : IDisposable
         Assert.Contains("popups.badsite.com", remoteSnap.CustomBlock);
         client.RemoveShieldCustomRule("popups.badsite.com");
         Assert.DoesNotContain("popups.badsite.com", client.GetShieldSnapshot().CustomBlock);
+
+        // 7. Sandbox TestShieldDomain IPC orqali
+        var testRes = client.TestShieldDomain("x9k2m7q1.streamcash.xyz");
+        Assert.True(testRes.Blocked);
+        Assert.True(testRes.Score >= 60);
+    }
+
+    [Fact]
+    public void AdHunterTerminator_CnameCloaking_HttpHost_DoH_And_BrowserExtension_Work()
+    {
+        // 1. Ad-Hunter evristikasi (zero-day RTB/SSP/Popunder DGA va safe-list himoyasi)
+        Assert.True(AdHunterHeuristics.Analyze("rtb-eu.unknown-dsp.net", ShieldMode.Strict).IsThreat);
+        Assert.True(AdHunterHeuristics.Analyze("x9k2m7q1.streamcash.xyz", ShieldMode.Terminator).IsThreat);
+        Assert.False(AdHunterHeuristics.Analyze("x9k2m7q1.streamcash.xyz", ShieldMode.Standard).IsThreat);
+        Assert.False(AdHunterHeuristics.Analyze("github.com", ShieldMode.Terminator).IsThreat);
+        Assert.False(AdHunterHeuristics.Analyze("youtube.com", ShieldMode.Terminator).IsThreat);
+        Assert.False(AdHunterHeuristics.Analyze("avatars.mds.yandex.net", ShieldMode.Terminator).IsThreat);
+        Assert.False(AdHunterHeuristics.Analyze("yastatic.net", ShieldMode.Terminator).IsThreat);
+        Assert.False(AdHunterHeuristics.Analyze("payme.uz", ShieldMode.Terminator).IsThreat);
+        Assert.False(AdHunterHeuristics.Analyze("downloads.example.org", ShieldMode.Terminator).IsThreat);
+
+        // 2. DoH bypass & direct DoH IP detektori
+        using var db = NewDb("terminator.db");
+        var shield = new DnsShieldEngine(db, Path.Combine(_tempDir, "term-lists"));
+        Assert.True(shield.CheckOnly("dns.yandex.ru").Blocked);
+        Assert.True(shield.CheckOnly("cloudflare-dns.com").Blocked);
+        Assert.True(DnsShieldEngine.IsDirectDohIp("8.8.8.8"));
+        Assert.True(DnsShieldEngine.IsDirectDohIp("77.88.8.8"));
+        Assert.False(DnsShieldEngine.IsDirectDohIp("192.168.1.1"));
+
+        // 3. HTTP Host sarlavha parseri
+        byte[] httpPayload = System.Text.Encoding.ASCII.GetBytes("GET /ad.js HTTP/1.1\r\nHost: banner.adnet.ru:80\r\nUser-Agent: Test\r\n\r\n");
+        Assert.True(DnsPacketCodec.TryExtractHttpHost(httpPayload, out string httpHost));
+        Assert.Equal("banner.adnet.ru", httpHost);
+
+        // 4. CNAME Cloaking DNS javob parseri + NXDOMAIN rewrite + o'rganish
+        // DNS javob: Question=m.shop.uz, Answer CNAME -> mc.yandex.ru
+        byte[] q = DnsPacketCodec.BuildSimpleQuery("m.shop.uz", 0x4242);
+        byte[] cnameRdata = new byte[] { 2, (byte)'m', (byte)'c', 6, (byte)'y', (byte)'a', (byte)'n', (byte)'d', (byte)'e', (byte)'x', 2, (byte)'r', (byte)'u', 0 };
+        byte[] dnsResp = new byte[q.Length + 12 + cnameRdata.Length];
+        q.CopyTo(dnsResp, 0);
+        dnsResp[2] = 0x81; dnsResp[3] = 0x80; // QR=1, RD=1, RA=1
+        dnsResp[7] = 1; // ANCOUNT=1
+        int aOff = q.Length;
+        dnsResp[aOff] = 0xC0; dnsResp[aOff + 1] = 0x0C; // pointer -> m.shop.uz
+        dnsResp[aOff + 3] = 5; // TYPE=CNAME
+        dnsResp[aOff + 5] = 1; // CLASS=IN
+        dnsResp[aOff + 11] = (byte)cnameRdata.Length;
+        cnameRdata.CopyTo(dnsResp, aOff + 12);
+
+        Assert.True(DnsPacketCodec.TryExtractResponseCnames(dnsResp, out string qDom, out var cnames));
+        Assert.Equal("m.shop.uz", qDom);
+        Assert.Contains("mc.yandex.ru", cnames);
+
+        // Kiruvchi IPv4+UDP:53 paketni NXDOMAIN ga qayta yozish
+        int udpLen = 8 + dnsResp.Length;
+        int totalLen = 20 + udpLen;
+        byte[] inPkt = new byte[totalLen];
+        inPkt[0] = 0x45; inPkt[2] = (byte)(totalLen >> 8); inPkt[3] = (byte)(totalLen & 0xFF);
+        inPkt[8] = 64; inPkt[9] = TlsSniParser.ProtoUdp;
+        inPkt[12] = 1; inPkt[13] = 1; inPkt[14] = 1; inPkt[15] = 1;
+        inPkt[16] = 192; inPkt[17] = 168; inPkt[18] = 1; inPkt[19] = 5;
+        inPkt[21] = 53; inPkt[22] = 0xC0; inPkt[23] = 0x01;
+        inPkt[24] = (byte)(udpLen >> 8); inPkt[25] = (byte)(udpLen & 0xFF);
+        dnsResp.CopyTo(inPkt, 28);
+
+        Assert.True(DnsPacketCodec.TryRewriteInboundResponseToBlocked(inPkt, out byte[] rewritten));
+        Assert.Equal((ushort)0, DnsPacketCodec.ComputeChecksum(rewritten.AsSpan(0, 20)));
+        Assert.Equal((byte)0x83, rewritten[31]); // RCODE=3 (NXDOMAIN)
+
+        shield.RecordCnameCloakBlock("m.shop.uz", "mc.yandex.ru", "browser");
+        Assert.True(shield.CheckOnly("m.shop.uz").Blocked);
+
+        // 5. Browser Ad-Terminator Manifest V3 kengaytma generatori
+        string extDir = BrowserTerminatorService.EnsureExtensionGenerated(Path.Combine(_tempDir, "ext"));
+        Assert.True(File.Exists(Path.Combine(extDir, "manifest.json")));
+        Assert.True(File.Exists(Path.Combine(extDir, "rules.json")));
+        Assert.True(File.Exists(Path.Combine(extDir, "cosmetic.css")));
+        Assert.True(File.Exists(Path.Combine(extDir, "hunter.js")));
+    }
+
+    [Fact]
+    public void AntiBanner_UrlFilter_CustomFilterUrls_SmartAntiPorn_And_Analytics_Work()
+    {
+        // 1. Aqlli Anti-Porn evristikasi (TLD + token + safe-word himoyasi)
+        Assert.True(AdHunterHeuristics.AnalyzeAdult("supervideo.xxx").IsThreat);
+        Assert.True(AdHunterHeuristics.AnalyzeAdult("new-pornhd-stream.net").IsThreat);
+        Assert.True(AdHunterHeuristics.AnalyzeAdult("free-hentai-hub.org").IsThreat);
+        Assert.False(AdHunterHeuristics.AnalyzeAdult("camera.example.com").IsThreat);
+        Assert.False(AdHunterHeuristics.AnalyzeAdult("essex.ac.uk").IsThreat);
+        Assert.False(AdHunterHeuristics.AnalyzeAdult("campus.edu.uz").IsThreat);
+
+        // 2. Enforced SafeSearch DNS VIP javobi (www.google.com -> 216.239.38.120)
+        using var db = NewDb("shield32.db");
+        var shield = new DnsShieldEngine(db, Path.Combine(_tempDir, "lists32"));
+        shield.Load();
+        var cfg = shield.GetSnapshot().Config;
+        cfg.SmartAntiPorn = true;
+        cfg.EnforceSafeSearch = true;
+        shield.UpdateConfig(cfg);
+
+        Assert.True(shield.TryGetSafeSearchIp("www.google.com", out var vip));
+        Assert.Equal((216, 239, 38, 120), ((int)vip.A, (int)vip.B, (int)vip.C, (int)vip.D));
+
+        byte[] gq = DnsPacketCodec.BuildSimpleQuery("www.google.com", 0x7777);
+        int udpLen = 8 + gq.Length;
+        int totalLen = 20 + udpLen;
+        byte[] reqPkt = new byte[totalLen];
+        reqPkt[0] = 0x45; reqPkt[2] = (byte)(totalLen >> 8); reqPkt[3] = (byte)(totalLen & 0xFF);
+        reqPkt[8] = 64; reqPkt[9] = TlsSniParser.ProtoUdp;
+        reqPkt[12] = 192; reqPkt[13] = 168; reqPkt[14] = 0; reqPkt[15] = 2;
+        reqPkt[16] = 1; reqPkt[17] = 1; reqPkt[18] = 1; reqPkt[19] = 1;
+        reqPkt[20] = 0xD0; reqPkt[21] = 0x01; reqPkt[23] = 53;
+        reqPkt[24] = (byte)(udpLen >> 8); reqPkt[25] = (byte)(udpLen & 0xFF);
+        gq.CopyTo(reqPkt, 28);
+
+        Assert.True(DnsPacketCodec.TryBuildSafeSearchResponse(reqPkt, vip.A, vip.B, vip.C, vip.D, out byte[] ssResp));
+        Assert.Equal((ushort)0, DnsPacketCodec.ComputeChecksum(ssResp.AsSpan(0, 20)));
+        Assert.Equal(216, ssResp[^4]);
+        Assert.Equal(239, ssResp[^3]);
+        Assert.Equal(38, ssResp[^2]);
+        Assert.Equal(120, ssResp[^1]);
+
+        // 3. URL-Filtr + HTTP request parser
+        byte[] httpReq = System.Text.Encoding.ASCII.GetBytes("GET /promo/banner/top.js HTTP/1.1\r\nHost: news.example.uz\r\n\r\n");
+        Assert.True(DnsPacketCodec.TryExtractHttpRequest(httpReq, out string host, out string path));
+        Assert.Equal("news.example.uz", host);
+        Assert.Equal("/promo/banner/top.js", path);
+
+        var urlDec = shield.EvaluateUrl(host, path, "browser");
+        Assert.True(urlDec.Blocked);
+        Assert.Equal(ShieldCategory.UrlFilter, urlDec.Category);
+
+        shield.UpsertUrlRule(new UrlFilterRule { Id = "u1", Pattern = "*special-promo.uz/popup*", Category = "CustomURL", Enabled = true });
+        Assert.True(shield.EvaluateUrl("special-promo.uz", "/popup123.js", "browser").Blocked);
+        shield.RemoveUrlRule("u1");
+
+        // 4. Aqlli Anti-Porn + Ad-Hunter maxsus statistikasi + 7 kunlik grafik + Per-App
+        Assert.True(shield.Evaluate("newsite.xxx", "browser", "A", "DNS").Blocked);
+        Assert.True(shield.Evaluate("x9k2m7q1.streamcash.xyz", "chrome", "A", "DNS").Blocked);
+        shield.SaveStats();
+
+        var snap = shield.GetSnapshot();
+        Assert.True(snap.UrlFilterBlockedToday >= 2);
+        Assert.True(snap.AntiBannerBlockedToday >= 2);
+        Assert.True(snap.AntiPornBlockedToday >= 1);
+        Assert.True(snap.HunterBlockedToday >= 1);
+        Assert.Equal(7, snap.Last7Days!.Count);
+        Assert.Contains(snap.TopBlockedApps!, a => a.App == "browser");
+
+        // 5. Custom Filter URL SQLite + IPC
+        Assert.Null(shield.AddCustomFilterUrl("bad", "ftp://invalid", "Ads"));
+        var added = shield.AddCustomFilterUrl("MyList", "https://example.com/list.txt", "Ads");
+        Assert.NotNull(added);
+        shield.ToggleCustomFilterUrl(added!.Id, false);
+        Assert.Contains(shield.GetSnapshot().CustomFilters!, f => f.Id == added.Id && !f.Enabled);
+        shield.RemoveCustomFilterUrl(added.Id);
+        Assert.DoesNotContain(shield.GetSnapshot().CustomFilters!, f => f.Id == added.Id);
+
+        // 6. Browser Extension dinamik SafeSearch + URL-rule sinxronizatsiyasi
+        string extDir = BrowserTerminatorService.EnsureExtensionGenerated(
+            Path.Combine(_tempDir, "ext32"), cfg,
+            new List<UrlFilterRule> { new() { Pattern = "*/custom-banner/*", Enabled = true } });
+        Assert.Contains("*/custom-banner/*", File.ReadAllText(Path.Combine(extDir, "rules.json")));
+        Assert.Contains("NM_SAFE_SEARCH = true", File.ReadAllText(Path.Combine(extDir, "hunter.js")));
     }
 }

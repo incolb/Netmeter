@@ -108,5 +108,13 @@ public sealed class RemotePipeBackend : ITrafficBackend
     public void ClearShieldStats() => CallVoid("shield_clear_stats");
     public DnsApplyResult ApplyDnsPreset(string presetId) =>
         Call("dns_apply_preset", presetId, fallback: new DnsApplyResult(false, "Service unavailable"));
+    public ShieldDomainTestResult TestShieldDomain(string domain) =>
+        Call("shield_test_domain", domain, fallback: new ShieldDomainTestResult(domain, false, "Offline", 0, "Service unavailable"));
+    public void UpsertUrlFilterRule(UrlFilterRule rule) => CallVoid("shield_upsert_url", rule);
+    public void RemoveUrlFilterRule(string id) => CallVoid("shield_remove_url", id);
+    public CustomFilterSource? AddCustomFilterUrl(string name, string url, string category) =>
+        Call<CustomFilterSource?>("shield_add_filter_url", new AddCustomFilterUrlCmd(name, url, category), fallback: null);
+    public void RemoveCustomFilterUrl(string id) => CallVoid("shield_remove_filter_url", id);
+    public void ToggleCustomFilterUrl(string id, bool enabled) => CallVoid("shield_toggle_filter_url", new ToggleCustomFilterUrlCmd(id, enabled));
     public void Dispose() { }
 }

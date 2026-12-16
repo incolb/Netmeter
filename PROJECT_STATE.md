@@ -1,6 +1,6 @@
-# NetMeter 3.0.0 — Loyiha Holati
+# NetMeter 3.2.0 — Loyiha Holati
 
-- **Arxitektura:** `NetMeter.sln` (4 ta loyiha: `NetMeter.Core`, `NetMeter.Service`, `NetMeter`, `NetMeter.Tests`), `Version=3.0.0`.
+- **Arxitektura:** `NetMeter.sln` (4 ta loyiha: `NetMeter.Core`, `NetMeter.Service`, `NetMeter`, `NetMeter.Tests`), `Version=3.2.0`.
 - **Ma'lumotlar bazasi:** SQLite WAL (`NetMeterDb`) + `AppPaths.MigrateLegacyData()` (`%ProgramData%\NetMeter`, `AuthenticatedUserSid` Modify ACL) + `ImportLegacyJsonIfEmpty()` + `EnsureColumnNames()`.
 - **NetLimiter 2.1 (Ravon va Aniq):**
   - `WinDivertEngine`: 5-tuple bog'lanish, big-endian port konvertatsiyasi (`HostPort`), oldindan ochiq ulanishlarni ham `ActiveConnectionsService` orqali darhol tutish.
@@ -48,4 +48,15 @@
   - **Interaktiv Jonli Grafik (`GraphControl` + `LivePage`):** vertikal gradient fill, sichqoncha hover crosshair + aniq vaqt/tezlik tooltip kartasi, nurli nuqtalar, Peak nishonchasi, Pause/Resume, sichqoncha g'ildiragi bilan Zoom va Download/Upload kartochkasini bosib seriya filtrlash.
   - **Jonli Tarmoq Oqimi (`TrafficFlowControl` + `ConnectionsPage`):** `Jadval | Oqim (Flow)` ko'rinishi, `This PC → Ilovalar → Port/Protokol` harakatlanuvchi zarrachali Bezier oqimlari, hover highlight va tugunni bosib filtrlash.
   - **Yig'iladigan Jonli Sidebar (`AppWindow`), `AppsPage` 1-klik amallar va `SpeedPage` Share Card:** 72px/236px yig'iladigan menyu, pastda jonli `↓/↑` + onlayn nuqta + Shield blok hisoblagichi, `AppsPage` da saytni 1 klikda DNS Qalqonda bloklash va `SpeedPage` da natijani brendli PNG kartochka qilib clipboardga nusxalash.
-- **Testlar:** `dotnet test -c Release` — 16/16 o'tdi (0 xato, 0 ogohlantirish).
+- **NetMeter 3.1.0 — AdGuard "TERMINATOR / HUNTER" (6-vektorli yadro + Multi-Browser Companion):**
+  - **6-vektorli Kernel Terminator (`WinDivertEngine` + `DnsPacketCodec`):** (1) Outbound UDP:53 `0ms` bloklash (`0.0.0.0`/`::`/`NXDOMAIN`), (2) Inbound UDP:53 **CNAME Cloaking** inspektori va avto-o'rganish, (3) HTTPS TCP:443 TLS SNI + `0.1ms` **TCP `RST+ACK`**, (4) **DoH/DoT/DoQ Bypass Killer** (853-port + `dns.yandex.ru`/`cloudflare-dns.com`/`dns.google` + to'g'ridan-to'g'ri DoH IP lar), (5) **QUIC (`UDP:443`) Killer** (Yandex/Chrome/Edge ni TCP:443 SNI ga o'tkazadi), (6) Plain **HTTP TCP:80 `Host:`** bloker.
+  - **Ad-Hunter Zero-Day Evristika (`AdHunterHeuristics`):** 3 rejim (`Standard` / `Strict` / `TERMINATOR`), Safe-List himoyasi bilan RTB/SSP/DSP/Popunder DGA (`x9k2m7q1.streamcash.xyz`) ni ro'yxatsiz real vaqtda tutish + jonli **Sandbox tester**.
+  - **9 ta parallel onlayn filtr (~450,000+ domen):** AdGuard DNS, HaGeZi Multi PRO++, HaGeZi Pop-Up Ads, OISD Big, Peter Lowe, HaGeZi TIF, Phishing Army, HaGeZi Win/Office Telemetry, HaGeZi DoH Bypass — ishga tushganda avtomatik yuklanadi va 24 soatda yangilanadi.
+  - **Browser Ad-Terminator Companion (`BrowserTerminatorService`):** `%ProgramData%\NetMeter\terminator-extension` da Manifest V3 kengaytma (YouTube video-reklama avto-o'tkazish + anti-adblock o'chirish, Yandex Direct kosmetik tozalash, streaming popunder click-hijack tuzoqlari, bo'sh reklama bloklari) — Yandex Browser, Chrome, Edge, Brave, Opera va Vivaldi ni avtomatik aniqlaydi.
+- **NetMeter 3.2.0 — Anti-Banner, URL-Filtr, Custom Filter URL, Aqlli Anti-Porn & Maxsus Statistika:**
+  - **Anti-Banner:** tarmoq + kosmetik banner/tizer/popunder bloker (Browser Companion bilan jonli sinxron).
+  - **URL-Filtr (`shield_url_rules` + `EvaluateUrl` + `rules.json`):** `*` wildcard URL/yo'l qoidalari (`*/ads/*`, `*/banner/*`, `*/popunder*`, `*yandex.ru/clck/*`, `*youtube.com/pagead/*`) ham Kernel HTTP:80, ham Browser DNR darajasida ishlaydi.
+  - **Custom Filter URL (`shield_filter_urls`):** foydalanuvchi istagan tashqi Hosts/AdGuard/domen ro'yxati havolasini qo'shishi, yoqib/o'chirishi + 1-klik `StevenBlack`, `OISD NSFW`, `HaGeZi Gambling` presetlari.
+  - **Aqlli Anti-Porn & Majburiy SafeSearch:** HaGeZi NSFW 85k+ bazasi + zero-day evristika (`.xxx`/`.porn`/adult tokenlar + `camera`/`essex`/`campus` safe-word himoyasi) + Kernel DNS SafeSearch VIP (`Google 216.239.38.120`, `Bing 204.79.197.220`, `DuckDuckGo 52.149.246.39`) + Yandex/Google/Bing qidiruv URL SafeSearch.
+  - **Maxsus Statistika (`ShieldPage` -> 4 tabli Command Center):** `Anti-Banner / URL-Filtr / Anti-Porn / Ad-Hunter` KPI kartalari, 7 kunlik bloklash grafigi (`StatsChart`), modullar ulushi (`DonutChartControl`), ilovalar bo'yicha bloklanganlar (`TopBlockedApps`) va Top 10 domenlar.
+- **Testlar:** `dotnet test -c Release` — 18/18 o'tdi (0 xato, 0 ogohlantirish).

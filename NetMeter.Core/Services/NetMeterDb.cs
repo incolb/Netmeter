@@ -166,6 +166,21 @@ public sealed class NetMeterDb : IDisposable
                     categories_json TEXT NOT NULL DEFAULT '{}',
                     top_json TEXT NOT NULL DEFAULT '[]'
                 );
+                CREATE TABLE IF NOT EXISTS shield_url_rules (
+                    id TEXT PRIMARY KEY,
+                    pattern TEXT NOT NULL,
+                    category TEXT NOT NULL DEFAULT 'Banner',
+                    enabled INTEGER NOT NULL DEFAULT 1
+                );
+                CREATE TABLE IF NOT EXISTS shield_filter_urls (
+                    id TEXT PRIMARY KEY,
+                    name TEXT NOT NULL,
+                    url TEXT NOT NULL,
+                    category TEXT NOT NULL DEFAULT 'Ads',
+                    enabled INTEGER NOT NULL DEFAULT 1,
+                    rule_count INTEGER NOT NULL DEFAULT 0,
+                    last_updated_utc TEXT
+                );
                 """;
             cmd.ExecuteNonQuery();
             EnsureColumnNames(conn);
