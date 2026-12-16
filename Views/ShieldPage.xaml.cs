@@ -150,6 +150,7 @@ public partial class ShieldPage : UserControl
 
             MasterToggle.IsChecked = cfg.Enabled;
             SniToggle.IsChecked = cfg.BlockTlsSni;
+            QuicToggle.IsChecked = cfg.BlockQuic;
             CatAdsToggle.IsChecked = cfg.BlockAds;
             CatTrackersToggle.IsChecked = cfg.BlockTrackers;
             CatMalwareToggle.IsChecked = cfg.BlockMalware;
@@ -271,6 +272,7 @@ public partial class ShieldPage : UserControl
             BlockSocial = CatSocialToggle.IsChecked == true,
             BlockAdult = CatAdultToggle.IsChecked == true,
             BlockTlsSni = SniToggle.IsChecked == true,
+            BlockQuic = QuicToggle.IsChecked == true,
             ActiveDnsPreset = _snap?.Config.ActiveDnsPreset ?? "auto"
         };
         _ = Task.Run(() => _app.Backend.UpdateShieldConfig(cfg)).ContinueWith(_ => Dispatcher.InvokeAsync(() => _ = RefreshAsync()));

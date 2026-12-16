@@ -30,6 +30,7 @@ public sealed class WinDivertEngine : IDisposable
     private IntPtr _sniHandle = IntPtr.Zero;
     private IntPtr _netHandle = IntPtr.Zero;
     private IntPtr _dnsHandle = IntPtr.Zero;
+    private bool _dnsHandleQuic;
 
     public bool IsRunning { get; private set; }
     public string? Error { get; private set; }
@@ -143,21 +144,27 @@ public sealed class WinDivertEngine : IDisposable
             }
 
             bool needDns = _shield?.IsEnabled == true;
+            bool wantQuic = _shield?.BlockQuic == true;
+            if (needDns && _dnsHandle != IntPtr.Zero && _dnsHandleQuic != wantQuic)
+                CloseHandle(ref _dnsHandle);
+
             if (needDns && _dnsHandle == IntPtr.Zero)
             {
-                // Faqat DNS (UDP:53) va TLS ClientHello (TCP:443, 0x16 0x03) paketlarini tutamiz — yuklab olish tezligiga ta'sir 0%
+                // DNS (UDP:53) + TLS ClientHello (TCP:443, 0x16 0x03) + ixtiyoriy QUIC (UDP:443 -> brauzer TCP:443 ga silliq o'tadi)
+                string quicPart = wantQuic ? " or udp.DstPort == 443" : "";
                 var dh = WinDivertNative.Open(
-                    "outbound and ((udp.DstPort == 53 and udp.PayloadLength >= 17) or (tcp.DstPort == 443 and tcp.PayloadLength >= 43 and tcp.Payload[0] == 0x16 and tcp.Payload[1] == 0x03))",
+                    $"outbound and ((udp.DstPort == 53 and udp.PayloadLength >= 17) or (tcp.DstPort == 443 and tcp.PayloadLength >= 43 and tcp.Payload[0] == 0x16 and tcp.Payload[1] == 0x03){quicPart})",
                     WinDivertLayer.Network, 200, WinDivertFlags.None);
                 if (dh == IntPtr.Zero || dh == new IntPtr(-1))
                 {
                     dh = WinDivertNative.Open(
-                        "outbound and udp.DstPort == 53 and udp.PayloadLength >= 17",
+                        $"outbound and ((udp.DstPort == 53 and udp.PayloadLength >= 17){quicPart})",
                         WinDivertLayer.Network, 200, WinDivertFlags.None);
                 }
                 if (dh != IntPtr.Zero && dh != new IntPtr(-1))
                 {
                     _dnsHandle = dh;
+                    _dnsHandleQuic = wantQuic;
                     Task.Run(() => DnsShieldLoop(dh, ct), ct);
                 }
             }
@@ -291,7 +298,12 @@ public sealed class WinDivertEngine : IDisposable
                             continue; // Asl DNS so'rovni tashqariga yubormaymiz
                         }
                     }
-                    // 2) HTTPS TCP:443 TLS ClientHello SNI bloklash (keshlangan IP yoki DoH ni ham tutadi)
+                    // 2) QUIC (UDP:443) ni to'xtatish -> brauzerlar (Yandex/Chrome/Edge) 1ms da TCP:443 ga o'tadi va SNI to'liq ko'rinadi
+                    else if (pkt.Protocol == TlsSniParser.ProtoUdp && pkt.DstPort == 443 && shield.BlockQuic)
+                    {
+                        continue;
+                    }
+                    // 3) HTTPS TCP:443 TLS ClientHello SNI bloklash + 0.1ms da TCP RST+ACK javobi
                     else if (pkt.Protocol == TlsSniParser.ProtoTcp && pkt.DstPort == 443 &&
                              TlsSniParser.TryExtractSni(payload, out string sni))
                     {
@@ -299,7 +311,16 @@ public sealed class WinDivertEngine : IDisposable
                         if (shield.BlockTlsSni && shield.CheckOnly(sni).Blocked)
                         {
                             shield.Evaluate(sni, app, "HTTPS", "SNI");
-                            continue; // TLS ulanishni darhol uzamiz
+                            if (DnsPacketCodec.TryBuildTcpReset(span, out byte[] rst))
+                            {
+                                var rstAddr = addr;
+                                rstAddr.Outbound = false;
+                                fixed (byte* rp = rst)
+                                {
+                                    WinDivertNative.Send(h, rp, (uint)rst.Length, out _, ref rstAddr);
+                                }
+                            }
+                            continue;
                         }
                     }
                 }

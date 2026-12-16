@@ -27,6 +27,7 @@ public sealed class ShieldConfig
     public bool BlockSocial { get; set; }
     public bool BlockAdult { get; set; }
     public bool BlockTlsSni { get; set; } = true;
+    public bool BlockQuic { get; set; } = true;
     public string ActiveDnsPreset { get; set; } = "auto";
 
     public ShieldConfig Clone() => new()
@@ -39,6 +40,7 @@ public sealed class ShieldConfig
         BlockSocial = BlockSocial,
         BlockAdult = BlockAdult,
         BlockTlsSni = BlockTlsSni,
+        BlockQuic = BlockQuic,
         ActiveDnsPreset = ActiveDnsPreset ?? "auto"
     };
 }
@@ -124,6 +126,30 @@ public sealed class DnsShieldEngine
             _rw.EnterReadLock();
             try { return _config.Enabled && _config.BlockTlsSni; }
             finally { _rw.ExitReadLock(); }
+        }
+    }
+
+    public bool BlockQuic
+    {
+        get
+        {
+            _rw.EnterReadLock();
+            try { return _config.Enabled && _config.BlockQuic; }
+            finally { _rw.ExitReadLock(); }
+        }
+    }
+
+    public bool NeedsAutoUpdate
+    {
+        get
+        {
+            lock (_statsLock)
+            {
+                if (_updatingLists) return false;
+                if (!_lastListUpdateUtc.HasValue) return true;
+                if ((DateTime.UtcNow - _lastListUpdateUtc.Value).TotalHours >= 24) return true;
+            }
+            return !Directory.Exists(_listsDir) || !Directory.EnumerateFiles(_listsDir, "*.txt").Any();
         }
     }
 
@@ -545,6 +571,8 @@ public sealed class DnsShieldEngine
     private static readonly (ShieldCategory Category, string FileName, string Url)[] OnlineSources =
     {
         (ShieldCategory.Ads, "ads-adguard.txt", "https://adguardteam.github.io/AdGuardSDNSFilter/Filters/filter.txt"),
+        (ShieldCategory.Ads, "ads-hagezi-pro.txt", "https://raw.githubusercontent.com/hagezi/dns-blocklists/main/wildcard/pro-onlydomains.txt"),
+        (ShieldCategory.Trackers, "trackers-oisd-big.txt", "https://big.oisd.nl/domainswild2"),
         (ShieldCategory.Trackers, "trackers-pgl.txt", "https://pgl.yoyo.org/adservers/serverlist.php?hostformat=hosts&showintro=0&mimetype=plaintext"),
         (ShieldCategory.Malware, "malware-phishing.txt", "https://phishing.army/download/phishing_army_blocklist.txt"),
     };
@@ -644,10 +672,11 @@ public sealed class DnsShieldEngine
         }
     }
 
-    /// <summary>Hosts (0.0.0.0 dom), AdGuard (||dom^) va oddiy domen ro'yxatlarini pars qiladi.</summary>
+    /// <summary>Hosts (0.0.0.0 dom), AdGuard (||dom^ / @@||dom^), wildcard (*.dom) va oddiy domen ro'yxatlarini pars qiladi.</summary>
     public static List<string> ParseBlocklistText(string text)
     {
         var result = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var exceptions = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         using var sr = new StringReader(text);
         string? line;
         while ((line = sr.ReadLine()) != null)
@@ -655,15 +684,22 @@ public sealed class DnsShieldEngine
             var span = line.AsSpan().Trim();
             if (span.IsEmpty) continue;
             char first = span[0];
-            if (first is '#' or '!' or '@' or '[' or '/') continue;
+            if (first is '#' or '!' or '[' or '/') continue;
 
-            // Adblock / AdGuard formati: ||doubleclick.net^
+            // AdGuard/ABP istisno qoidasi: @@||good.com^
+            if (span.StartsWith("@@||"))
+            {
+                if (TryExtractPureAdblockDomain(span.Slice(4), out string exc))
+                    exceptions.Add(exc);
+                continue;
+            }
+            if (first == '@') continue;
+
+            // Adblock / AdGuard formati: faqat toza domen qoidalari (||doubleclick.net^), yo'l (/path) qoidalarisiz!
             if (span.StartsWith("||"))
             {
-                int end = span.IndexOfAny('^', '$', '/');
-                var domSpan = end > 2 ? span.Slice(2, end - 2) : span.Slice(2);
-                string d = NormalizeDomain(domSpan.ToString());
-                if (IsValidBlockDomain(d)) result.Add(d);
+                if (TryExtractPureAdblockDomain(span.Slice(2), out string d))
+                    result.Add(d);
                 continue;
             }
 
@@ -686,10 +722,33 @@ public sealed class DnsShieldEngine
                 candidate = span.ToString();
             }
 
+            if (candidate.StartsWith("*.", StringComparison.Ordinal))
+                candidate = candidate[2..];
+
             string clean = NormalizeDomain(candidate);
             if (IsValidBlockDomain(clean)) result.Add(clean);
         }
+
+        if (exceptions.Count > 0)
+            result.ExceptWith(exceptions);
         return result.ToList();
+    }
+
+    private static bool TryExtractPureAdblockDomain(ReadOnlySpan<char> body, out string domain)
+    {
+        domain = "";
+        int caret = body.IndexOf('^');
+        if (caret <= 0) return false;
+        // Agar domen va ^ orasida / yoki * bo'lsa, u URL-yo'l qoidasi (butun saytni bloklamaymiz!)
+        var domSpan = body.Slice(0, caret);
+        if (domSpan.IndexOfAny('/', '*', '?') >= 0) return false;
+        // ^ dan keyin / kelsa ham URL-yo'l qoidasi (masalan ||yandex.ru^/ads)
+        if (caret + 1 < body.Length && body[caret + 1] == '/') return false;
+
+        string d = NormalizeDomain(domSpan.ToString());
+        if (!IsValidBlockDomain(d)) return false;
+        domain = d;
+        return true;
     }
 
     public static string NormalizeDomain(string? raw)
@@ -762,7 +821,23 @@ public sealed class DnsShieldEngine
             "adserver.adtechus.com", "adtech.de", "zedo.com", "chitika.net", "infolinks.com", "clicksor.com",
             "adsterra.com", "highperformanceformat.com", "a-ads.com", "coinzilla.com", "trafficjunky.net",
             "juicyads.com", "plugrush.com", "hilltopads.net", "adcash.com", "clickadu.com", "richpush.co",
-            "evadav.com", "pushground.com", "zeropark.com", "voluum.com", "DirectAdvert.ru", "tizerlady.ru"
+            "evadav.com", "pushground.com", "zeropark.com", "voluum.com", "directadvert.ru", "tizerlady.ru",
+            // MDH / Yandex / RTB / SSP / Popunder reklama tarmoqlari
+            "yabs.yandex.ru", "yabs.yandex.com", "yabs.yandex.uz", "yabs.yandex.kz", "yabs.yandex.by",
+            "an.yandex.com", "an.yandex.uz", "an.yandex.kz", "an.yandex.by",
+            "awaps.yandex.ru", "awaps.yandex.net", "kiks.yandex.ru", "bs-meta.yandex.ru",
+            "dsp.yandex.ru", "ssp.yandex.ru", "rtb.yandex.ru", "strm-rad.yandex.ru",
+            "adfox.ru", "ads.adfox.ru", "banners.adfox.ru", "content.adfox.ru", "matchid.adfox.yandex.ru",
+            "pugovka.cc", "onetarget.ru", "admatic.com.tr", "adhigh.net", "admon.pro",
+            "weborama-tech.ru", "weborama.fr", "dynotech.io", "intent.ai", "uuidksinc.net",
+            "rmp.rakuten.com", "rtb.mts.ru", "linkssp.ru", "al-adtech.com", "dsp.nt.technology",
+            "adsp.io", "bumlam.com", "otm-r.com", "gonet-ads.com", "upravel.com", "adx.opera.com",
+            "rtbwave.com", "ttarget.ru", "aidata.io", "rutarget.ru", "betweendigital.com", "betweenx.com",
+            "buzzoola.com", "nativeroll.tv", "viqeo.tv", "soloway.ru", "segmento.ru",
+            "dsp-rambler.ru", "ad.rambler.ru", "kraken.rambler.ru", "sync.rambler.ru",
+            "relap.io", "smi2.ru", "24smi.info", "lentainform.com", "gnezdo.ru", "trafmag.com",
+            "hybrid.ai", "astralab.ru", "amberdata.ru", "getintent.com", "rtmark.net", "pushprofit.ru",
+            "tovarro.com", "idealmedia.io", "rs.mail.ru", "use-application-dns.net"
         });
 
         AddBuiltIn(ShieldCategory.Trackers, new[]
@@ -785,7 +860,10 @@ public sealed class DnsShieldEngine
             "matomo.cloud", "plausible.io", "fathomdns.com", "snowplowanalytics.com", "mparticle.com",
             "tealiumiq.com", "tiqcdn.com", "ensighten.com", "adobedtm.com", "2o7.net", "everesttech.net",
             "agkn.com", "eyeota.net", "mookie1.com", "rfihub.com", "simpli.fi", "mathtag.com", "turn.com",
-            "w55c.net", "bidr.io", "adsymptotic.com", "stickyadstv.com", "narrative.io", "permutive.com"
+            "w55c.net", "bidr.io", "adsymptotic.com", "stickyadstv.com", "narrative.io", "permutive.com",
+            "mc.yandex.uz", "mc.yandex.kz", "mc.yandex.by", "smartcallback.ru", "tns-counter.ru",
+            "beacons.gvt2.com", "beacons2.gvt2.com", "beacons3.gvt2.com", "beacons4.gvt2.com", "beacons5.gvt2.com",
+            "beacons.gcp.gvt2.com", "b1.nel.goog", "dr.yandex.net"
         });
 
         AddBuiltIn(ShieldCategory.Telemetry, new[]

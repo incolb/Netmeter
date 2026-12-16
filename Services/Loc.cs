@@ -433,6 +433,7 @@ public sealed class Loc : INotifyPropertyChanged
         ["shield_last_upd"] = new[] { "Yangilangan", "Обновлено", "Updated" },
         ["shield_builtin_ready"] = new[] { "Ichki baza tayyor — onlayn ro'yxatni yuklashingiz mumkin", "Встроенная база готова — можно обновить списки", "Built-in database ready — update lists for 50k+ rules" },
         ["shield_sni"] = new[] { "HTTPS TLS SNI bloklash", "Блокировка HTTPS TLS SNI", "Block HTTPS TLS SNI" },
+        ["shield_quic"] = new[] { "QUIC (UDP:443) ni cheklash (Yandex/Chrome)", "Отключить QUIC (UDP:443) для Yandex/Chrome", "Force TCP SNI (disable QUIC UDP:443)" },
         ["shield_blocked_today"] = new[] { "Bugun bloklangan", "Заблокировано сегодня", "Blocked today" },
         ["shield_of_queries"] = new[] { "jami so'rovlardan", "от всех запросов", "of all queries" },
         ["shield_saved_today"] = new[] { "Tejalgan trafik", "Сэкономлено трафика", "Traffic saved" },

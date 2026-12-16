@@ -188,6 +188,68 @@ public static class DnsPacketCodec
         return true;
     }
 
+    /// <summary>
+    /// Bloklangan HTTPS (TCP:443 TLS ClientHello) paketiga 0.1ms da brauzerga TCP RST+ACK javobini yasaydi,
+    /// shunda brauzer 3-5 soniya kutmasdan reklama ulanishini darhol yopadi.
+    /// </summary>
+    public static bool TryBuildTcpReset(ReadOnlySpan<byte> requestPacket, out byte[] rstPacket)
+    {
+        rstPacket = Array.Empty<byte>();
+        if (!TlsSniParser.TryParsePacket(requestPacket, out var pkt)) return false;
+        if (pkt.Protocol != TlsSniParser.ProtoTcp) return false;
+
+        int reqIpLen = pkt.IpVersion == 4 ? (requestPacket[0] & 0x0F) * 4 : 40;
+        if (requestPacket.Length < reqIpLen + 20) return false;
+
+        uint reqSeq = BinaryPrimitives.ReadUInt32BigEndian(requestPacket.Slice(reqIpLen + 4, 4));
+        uint reqAck = BinaryPrimitives.ReadUInt32BigEndian(requestPacket.Slice(reqIpLen + 8, 4));
+
+        int ipHdrLen = pkt.IpVersion == 4 ? 20 : 40;
+        const int tcpLen = 20;
+        int totalLen = ipHdrLen + tcpLen;
+        byte[] resp = new byte[totalLen];
+        Span<byte> span = resp;
+
+        if (pkt.IpVersion == 4)
+        {
+            span[0] = 0x45;
+            BinaryPrimitives.WriteUInt16BigEndian(span.Slice(2, 2), (ushort)totalLen);
+            BinaryPrimitives.WriteUInt16BigEndian(span.Slice(4, 2), (ushort)(reqSeq & 0xFFFF));
+            BinaryPrimitives.WriteUInt16BigEndian(span.Slice(6, 2), 0x4000);
+            span[8] = 64;
+            span[9] = TlsSniParser.ProtoTcp;
+            requestPacket.Slice(16, 4).CopyTo(span.Slice(12, 4));
+            requestPacket.Slice(12, 4).CopyTo(span.Slice(16, 4));
+            BinaryPrimitives.WriteUInt16BigEndian(span.Slice(10, 2), ComputeChecksum(span.Slice(0, 20)));
+        }
+        else if (pkt.IpVersion == 6)
+        {
+            span[0] = 0x60;
+            BinaryPrimitives.WriteUInt16BigEndian(span.Slice(4, 2), tcpLen);
+            span[6] = TlsSniParser.ProtoTcp;
+            span[7] = 64;
+            requestPacket.Slice(24, 16).CopyTo(span.Slice(8, 16));
+            requestPacket.Slice(8, 16).CopyTo(span.Slice(24, 16));
+        }
+        else return false;
+
+        var tcp = span.Slice(ipHdrLen, tcpLen);
+        BinaryPrimitives.WriteUInt16BigEndian(tcp.Slice(0, 2), (ushort)pkt.DstPort);
+        BinaryPrimitives.WriteUInt16BigEndian(tcp.Slice(2, 2), (ushort)pkt.SrcPort);
+        BinaryPrimitives.WriteUInt32BigEndian(tcp.Slice(4, 4), reqAck);
+        BinaryPrimitives.WriteUInt32BigEndian(tcp.Slice(8, 4), reqSeq + (uint)Math.Max(1, pkt.PayloadLength));
+        tcp[12] = 0x50; // Data offset = 5 (20 bytes)
+        tcp[13] = 0x14; // RST | ACK
+
+        ushort tcpCsum = pkt.IpVersion == 4
+            ? ComputeTransportChecksumV4(span.Slice(12, 4), span.Slice(16, 4), TlsSniParser.ProtoTcp, tcp)
+            : ComputeTransportChecksumV6(span.Slice(8, 16), span.Slice(24, 16), TlsSniParser.ProtoTcp, tcp);
+        BinaryPrimitives.WriteUInt16BigEndian(tcp.Slice(16, 2), tcpCsum);
+
+        rstPacket = resp;
+        return true;
+    }
+
     /// <summary>Benchmark uchun oddiy DNS A-so'rov payloadini yasaydi.</summary>
     public static byte[] BuildSimpleQuery(string domain, ushort txId = 0x1234)
     {
@@ -216,25 +278,31 @@ public static class DnsPacketCodec
         return FoldChecksum(sum);
     }
 
-    private static ushort ComputeUdpChecksumV4(ReadOnlySpan<byte> srcIp, ReadOnlySpan<byte> dstIp, ReadOnlySpan<byte> udp)
+    private static ushort ComputeUdpChecksumV4(ReadOnlySpan<byte> srcIp, ReadOnlySpan<byte> dstIp, ReadOnlySpan<byte> udp) =>
+        ComputeTransportChecksumV4(srcIp, dstIp, TlsSniParser.ProtoUdp, udp);
+
+    private static ushort ComputeUdpChecksumV6(ReadOnlySpan<byte> srcIp, ReadOnlySpan<byte> dstIp, ReadOnlySpan<byte> udp) =>
+        ComputeTransportChecksumV6(srcIp, dstIp, TlsSniParser.ProtoUdp, udp);
+
+    private static ushort ComputeTransportChecksumV4(ReadOnlySpan<byte> srcIp, ReadOnlySpan<byte> dstIp, byte proto, ReadOnlySpan<byte> l4)
     {
         uint sum = 0;
         sum += SumWords(srcIp);
         sum += SumWords(dstIp);
-        sum += TlsSniParser.ProtoUdp;
-        sum += (uint)udp.Length;
-        sum += SumWords(udp);
+        sum += proto;
+        sum += (uint)l4.Length;
+        sum += SumWords(l4);
         return FoldChecksum(sum);
     }
 
-    private static ushort ComputeUdpChecksumV6(ReadOnlySpan<byte> srcIp, ReadOnlySpan<byte> dstIp, ReadOnlySpan<byte> udp)
+    private static ushort ComputeTransportChecksumV6(ReadOnlySpan<byte> srcIp, ReadOnlySpan<byte> dstIp, byte proto, ReadOnlySpan<byte> l4)
     {
         uint sum = 0;
         sum += SumWords(srcIp);
         sum += SumWords(dstIp);
-        sum += (uint)udp.Length;
-        sum += TlsSniParser.ProtoUdp;
-        sum += SumWords(udp);
+        sum += (uint)l4.Length;
+        sum += proto;
+        sum += SumWords(l4);
         return FoldChecksum(sum);
     }
 

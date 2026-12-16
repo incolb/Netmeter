@@ -120,6 +120,20 @@ public sealed class LocalBackend : ITrafficBackend
         var ct = _cts.Token;
         Task.Run(() => LoopAsync(ct), ct);
         Task.Run(() => ThrottleLoopAsync(ct), ct);
+
+        // DNS Shield onlayn filtrlari bo'sh yoki 24 soatdan eski bo'lsa fonda avtomatik yuklab olamiz
+        if (_shield.IsEnabled && _shield.NeedsAutoUpdate)
+        {
+            Task.Run(async () =>
+            {
+                try
+                {
+                    await Task.Delay(3000, ct).ConfigureAwait(false);
+                    await _shield.UpdateOnlineListsAsync(ct).ConfigureAwait(false);
+                }
+                catch { }
+            }, ct);
+        }
     }
 
     private void SyncShaperNow(DateTime now)

@@ -577,18 +577,42 @@ public sealed class CoreTests : IDisposable
         Assert.True(d4.Blocked);
         Assert.Equal(ShieldCategory.Custom, d4.Category);
 
-        // 4. AdGuard + Hosts ro'yxat parseri
+        // 4. AdGuard + Hosts + Wildcard + Exception + Path-rule rejection parseri
         var parsed = DnsShieldEngine.ParseBlocklistText("""
             ! Comment line
             ||tracker.testsite.org^
+            ||yandex.ru/ads^
+            ||safe.example.com^
+            @@||safe.example.com^
+            *.popunder.cc
             0.0.0.0 ads.sample.net # inline comment
             127.0.0.1 localhost
             plain-ad.domain.io
             """);
         Assert.Contains("tracker.testsite.org", parsed);
+        Assert.Contains("popunder.cc", parsed);
         Assert.Contains("ads.sample.net", parsed);
         Assert.Contains("plain-ad.domain.io", parsed);
+        Assert.DoesNotContain("yandex.ru", parsed); // yo'l qoidasi butun saytni bloklamasligi shart!
+        Assert.DoesNotContain("safe.example.com", parsed); // @@|| istisno qoidasi!
         Assert.DoesNotContain("localhost", parsed);
+
+        // 4b. TCP RST generatori (HTTPS SNI tezkor bloklash uchun)
+        byte[] tcpReq = new byte[45];
+        tcpReq[0] = 0x45; tcpReq[3] = 45; tcpReq[8] = 64; tcpReq[9] = TlsSniParser.ProtoTcp;
+        tcpReq[12] = 10; tcpReq[13] = 0; tcpReq[14] = 0; tcpReq[15] = 2;
+        tcpReq[16] = 93; tcpReq[17] = 184; tcpReq[18] = 216; tcpReq[19] = 34;
+        tcpReq[20] = 0xC3; tcpReq[21] = 0x50; // 50000
+        tcpReq[22] = 0x01; tcpReq[23] = 0xBB; // 443
+        tcpReq[32] = 0x50; // data offset = 5
+        Assert.True(DnsPacketCodec.TryBuildTcpReset(tcpReq, out byte[] rstPkt));
+        Assert.True(TlsSniParser.TryParsePacket(rstPkt, out var rstParsed));
+        Assert.Equal("93.184.216.34", rstParsed.SrcIp);
+        Assert.Equal("10.0.0.2", rstParsed.DstIp);
+        Assert.Equal(443, rstParsed.SrcPort);
+        Assert.Equal(50000, rstParsed.DstPort);
+        Assert.Equal((byte)0x14, rstPkt[33]); // RST | ACK
+        Assert.Equal((ushort)0, DnsPacketCodec.ComputeChecksum(rstPkt.AsSpan(0, 20)));
 
         // 5. SQLite saqlash va qayta yuklash
         shield.SaveStats();
