@@ -29,6 +29,7 @@ public sealed class AppSettings
     public WidgetThemeMode WidgetTheme { get; set; } = WidgetThemeMode.FollowInterface;
     public double WidgetScale { get; set; } = 1.0;
     public bool WidgetSizeLocked { get; set; }
+    public bool WidgetClickThroughHud { get; set; }
     public bool AutoFit { get; set; } = true;
     public bool GlowEnabled { get; set; }
     public double GlowIntensity { get; set; } = 0.5;

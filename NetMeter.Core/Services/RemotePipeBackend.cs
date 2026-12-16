@@ -116,5 +116,30 @@ public sealed class RemotePipeBackend : ITrafficBackend
         Call<CustomFilterSource?>("shield_add_filter_url", new AddCustomFilterUrlCmd(name, url, category), fallback: null);
     public void RemoveCustomFilterUrl(string id) => CallVoid("shield_remove_filter_url", id);
     public void ToggleCustomFilterUrl(string id, bool enabled) => CallVoid("shield_toggle_filter_url", new ToggleCustomFilterUrlCmd(id, enabled));
+
+    public List<LanDeviceInfo> ScanLanDevices() => Call("lan_scan", fallback: new List<LanDeviceInfo>());
+    public List<LanDeviceInfo> GetLanDevices() => Call("lan_get", fallback: new List<LanDeviceInfo>());
+    public void SetLanDeviceTrust(string mac, string customName, bool trusted) => CallVoid("lan_trust", new SetLanTrustCmd(mac, customName, trusted));
+    public bool SendWakeOnLan(string mac) => Call("lan_wol", mac, false);
+    public WifiScanSummary ScanWifiChannels() => Call("wifi_scan", fallback: new WifiScanSummary("", 0, "", new()));
+
+    public List<GeoCountryPoint> GetGeoMapPoints() => Call("geo_map", fallback: new List<GeoCountryPoint>());
+    public void SetCountryBlocked(string code, bool blocked) => CallVoid("geo_block", new SetCountryBlockedCmd(code, blocked));
+
+    public List<AnomalyEvent> GetAnomalies() => Call("anomalies_get", fallback: new List<AnomalyEvent>());
+    public void ClearAnomalies() => CallVoid("anomalies_clear");
+
+    public List<AutomationRule> GetAutomationRules() => Call("auto_rules", fallback: new List<AutomationRule>());
+    public void UpsertAutomationRule(AutomationRule rule) => CallVoid("auto_upsert", rule);
+    public void RemoveAutomationRule(string id) => CallVoid("auto_remove", id);
+    public AutopilotStatus GetAutopilotStatus() => Call("autopilot_get", fallback: new AutopilotStatus());
+    public void ConfigureAutopilot(bool gamingAutopilot, bool ssidAutoProfile, bool vpnKillSwitch) =>
+        CallVoid("autopilot_set", new ConfigureAutopilotCmd(gamingAutopilot, ssidAutoProfile, vpnKillSwitch));
+
+    public WebHubStatus GetWebHubStatus() => Call("webhub_status", fallback: new WebHubStatus(false, "", "", "", "", LocalWebHubService.DefaultPort, new(), ""));
+    public WebHubStatus SetWebHubRunning(bool running) => Call("webhub_run", running, fallback: new WebHubStatus(false, "", "", "", "", LocalWebHubService.DefaultPort, new(), ""));
+    public WebHubStatus AddWebHubSharedFile(string path) => Call("webhub_add_file", path, fallback: new WebHubStatus(false, "", "", "", "", LocalWebHubService.DefaultPort, new(), ""));
+    public WebHubStatus RemoveWebHubSharedFile(string id) => Call("webhub_remove_file", id, fallback: new WebHubStatus(false, "", "", "", "", LocalWebHubService.DefaultPort, new(), ""));
+
     public void Dispose() { }
 }

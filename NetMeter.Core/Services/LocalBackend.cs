@@ -24,6 +24,11 @@ public sealed class LocalBackend : ITrafficBackend
     private readonly AlertEngine _alerts;
     private readonly ScheduleEngine _schedules;
     private readonly DnsShieldEngine _shield;
+    private readonly LanRadarService _lanRadar;
+    private readonly GeoFirewallService _geoFirewall;
+    private readonly AnomalyDetectorService _anomalies;
+    private readonly AutomationEngine _automation;
+    private readonly LocalWebHubService _webHub;
     private readonly ConcurrentDictionary<string, (double DownBps, double UpBps)> _liveRates = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, (long MinuteId, long Bytes)> _minuteAppBytes = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, DateTime> _spikeCooldown = new(StringComparer.OrdinalIgnoreCase);
@@ -83,7 +88,28 @@ public sealed class LocalBackend : ITrafficBackend
         _shield = new DnsShieldEngine(_db);
         _shield.Load();
 
-        _winDivert = new WinDivertEngine(_shaper, _etw.Dns, _shield);
+        _lanRadar = new LanRadarService(_db);
+        _lanRadar.Load();
+
+        _geoFirewall = new GeoFirewallService(_db);
+        _geoFirewall.Load();
+
+        _anomalies = new AnomalyDetectorService();
+        _automation = new AutomationEngine(_db);
+        _automation.Load();
+
+        _winDivert = new WinDivertEngine(_shaper, _etw.Dns, _shield, _geoFirewall);
+
+        _webHub = new LocalWebHubService(
+            GetSnapshot,
+            SetKillSwitch,
+            ApplyProfile,
+            lvl =>
+            {
+                var cfg = _shield.GetSnapshot().Config.Clone();
+                cfg.ApplyLevel(lvl);
+                _shield.UpdateConfig(cfg);
+            });
         _limits = new LimitEngine(new WindowsFirewall(), (app, from, to) => _appUsage.AppTotal(app, from, to), db: _db);
         _limits.Load();
         _limits.ResetApplied();
@@ -272,6 +298,22 @@ public sealed class LocalBackend : ITrafficBackend
             var (bf, bt) = _settings.BillingPeriodRange(now);
             var (bd, bu) = _usage.Range(bf, bt);
             _alerts.Evaluate(_settings, td + tu, bd + bu, now);
+
+            // Night Watch anomaliya + IF->THEN avtomatlashtirish + Gaming/VPN Autopilot
+            try
+            {
+                var conns = ActiveConnectionsService.GetActiveConnections();
+                var liveInfos = _liveRates.Select(kv => (kv.Key, _appUsage.GetPath(kv.Key), kv.Value.DownBps, kv.Value.UpBps));
+                _anomalies.Evaluate(liveInfos, conns, now);
+
+                double planPct = _settings.DataPlanEnabled && _settings.PlanLimitBytes > 0
+                    ? (bd + bu) * 100.0 / _settings.PlanLimitBytes : 0;
+                var vpn = DiagnosticsService.DetectVpnAndNetwork();
+                var triggered = _automation.Evaluate(_lastDownBps, planPct, vpn, now.ToUniversalTime());
+                foreach (var (_, act, msg) in triggered)
+                    ExecuteAutomationAction(act, msg);
+            }
+            catch { }
         }
     }
 
@@ -538,10 +580,56 @@ public sealed class LocalBackend : ITrafficBackend
     public void RemoveCustomFilterUrl(string id) => _shield.RemoveCustomFilterUrl(id);
     public void ToggleCustomFilterUrl(string id, bool enabled) => _shield.ToggleCustomFilterUrl(id, enabled);
 
+    public List<LanDeviceInfo> ScanLanDevices() => _lanRadar.ScanAsync().GetAwaiter().GetResult();
+    public List<LanDeviceInfo> GetLanDevices() => _lanRadar.GetLastDevices();
+    public void SetLanDeviceTrust(string mac, string customName, bool trusted) => _lanRadar.SetDeviceTrust(mac, customName, trusted);
+    public bool SendWakeOnLan(string mac) => LanRadarService.SendWakeOnLan(mac);
+    public WifiScanSummary ScanWifiChannels() => LanRadarService.ScanWifiChannels();
+
+    public List<GeoCountryPoint> GetGeoMapPoints() => _geoFirewall.BuildMapPointsAsync(GetConnections()).GetAwaiter().GetResult();
+    public void SetCountryBlocked(string code, bool blocked) => _geoFirewall.SetCountryBlocked(code, blocked);
+
+    public List<AnomalyEvent> GetAnomalies() => _anomalies.Recent(50);
+    public void ClearAnomalies() => _anomalies.Clear();
+
+    public List<AutomationRule> GetAutomationRules() => _automation.Rules;
+    public void UpsertAutomationRule(AutomationRule rule) => _automation.Upsert(rule);
+    public void RemoveAutomationRule(string id) => _automation.Remove(id);
+    public AutopilotStatus GetAutopilotStatus() => _automation.GetStatus();
+    public void ConfigureAutopilot(bool gamingAutopilot, bool ssidAutoProfile, bool vpnKillSwitch) =>
+        _automation.ConfigureAutopilot(gamingAutopilot, ssidAutoProfile, vpnKillSwitch);
+
+    public WebHubStatus GetWebHubStatus() => _webHub.GetStatus();
+    public WebHubStatus SetWebHubRunning(bool running)
+    {
+        if (running) _webHub.Start(); else _webHub.Stop();
+        return _webHub.GetStatus();
+    }
+    public WebHubStatus AddWebHubSharedFile(string path) { _webHub.AddSharedFile(path); return _webHub.GetStatus(); }
+    public WebHubStatus RemoveWebHubSharedFile(string id) { _webHub.RemoveSharedFile(id); return _webHub.GetStatus(); }
+
+    private void ExecuteAutomationAction(AutomationAction action, string message)
+    {
+        _alerts.Raise("Automation", "NetMeter Automation", message);
+        switch (action)
+        {
+            case AutomationAction.ProfileGaming: ApplyProfile(LimiterProfile.Gaming); break;
+            case AutomationAction.ProfileWork: ApplyProfile(LimiterProfile.Work); break;
+            case AutomationAction.ProfileStrict: ApplyProfile(LimiterProfile.Strict); break;
+            case AutomationAction.ProfileNormal: ApplyProfile(LimiterProfile.Normal); break;
+            case AutomationAction.EnableKillSwitch: SetKillSwitch(true); break;
+            case AutomationAction.SleepPc:
+            case AutomationAction.ShutdownPc:
+                AutomationEngine.ExecutePowerAction(action);
+                break;
+        }
+    }
+
     public void Dispose()
     {
         _cts?.Cancel();
         _cts?.Dispose();
+        _webHub.Dispose();
         _usage.Save();
         _appUsage.Save();
         _minutes.Save();

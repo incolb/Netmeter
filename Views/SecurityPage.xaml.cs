@@ -1,0 +1,172 @@
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media;
+using TrafficMonitor.Services;
+using TrafficMonitor.Services.Net;
+
+namespace TrafficMonitor.Views;
+
+public sealed class CountryRowVm
+{
+    public GeoCountryPoint Raw { get; }
+    public string Title => $"{Raw.Code} — {Raw.Name}";
+    public string Sub => $"{Raw.ConnectionCount} conn" + (Raw.Apps.Count > 0 ? $" • {string.Join(", ", Raw.Apps)}" : "");
+    public string ActionLabel => Raw.Blocked ? Loc.T("shield_btn_allow") : Loc.T("shield_btn_block");
+    public CountryRowVm(GeoCountryPoint raw) => Raw = raw;
+}
+
+public sealed class AnomalyRowVm
+{
+    private static readonly Brush Crit = Freeze(Color.FromRgb(0xF4, 0x3F, 0x5E));
+    private static readonly Brush Med = Freeze(Color.FromRgb(0xFB, 0xBF, 0x24));
+    private static readonly Brush Info = Freeze(Color.FromRgb(0x38, 0xBD, 0xF8));
+    private static readonly Brush CritBg = Freeze(Color.FromArgb(0x28, 0xF4, 0x3F, 0x5E));
+    private static readonly Brush MedBg = Freeze(Color.FromArgb(0x28, 0xFB, 0xBF, 0x24));
+    private static readonly Brush InfoBg = Freeze(Color.FromArgb(0x28, 0x38, 0xBD, 0xF8));
+    private static Brush Freeze(Color c) { var b = new SolidColorBrush(c); b.Freeze(); return b; }
+
+    public string App { get; }
+    public string Severity { get; }
+    public string Title { get; }
+    public string Sub { get; }
+    public Brush SeverityBrush => Severity == "Critical" ? Crit : Severity == "Medium" ? Med : Info;
+    public Brush SeverityBg => Severity == "Critical" ? CritBg : Severity == "Medium" ? MedBg : InfoBg;
+
+    public AnomalyRowVm(AnomalyEvent ev)
+    {
+        App = ev.App;
+        Severity = ev.Severity;
+        Title = ev.Title;
+        Sub = $"{ev.TimestampUtc.ToLocalTime():HH:mm:ss} • {ev.Detail}";
+    }
+}
+
+public sealed class AutoRuleRowVm
+{
+    public string Id { get; init; } = "";
+    public string Summary { get; init; } = "";
+}
+
+public partial class SecurityPage : UserControl
+{
+    private readonly App _app = (App)Application.Current;
+    private bool _syncing;
+
+    public SecurityPage()
+    {
+        InitializeComponent();
+        WorldMap.CountryClicked += cp => _ = ToggleCountryAsync(cp);
+        Loaded += (_, _) => _ = RefreshAllAsync();
+    }
+
+    private void OnTabChanged(object sender, RoutedEventArgs e)
+    {
+        if (PanelGeo == null) return;
+        PanelGeo.Visibility = TabGeo.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
+        PanelWatch.Visibility = TabWatch.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
+        PanelAuto.Visibility = TabAuto.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
+        _ = RefreshAllAsync();
+    }
+
+    private async Task RefreshAllAsync()
+    {
+        try
+        {
+            var pts = await Task.Run(() => _app.Backend.GetGeoMapPoints());
+            WorldMap.SetPoints(pts);
+            CountriesList.ItemsSource = pts.Select(p => new CountryRowVm(p)).ToList();
+
+            var anoms = await Task.Run(() => _app.Backend.GetAnomalies());
+            AnomaliesList.ItemsSource = anoms.Select(a => new AnomalyRowVm(a)).ToList();
+            WatchEmpty.Visibility = anoms.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+
+            var ap = await Task.Run(() => _app.Backend.GetAutopilotStatus());
+            _syncing = true;
+            try
+            {
+                GamingAutoToggle.IsChecked = ap.GamingAutopilotEnabled;
+                SsidAutoToggle.IsChecked = ap.SsidAutoProfileEnabled;
+                VpnKsAutoToggle.IsChecked = ap.VpnKillSwitchEnabled;
+                if (!string.IsNullOrEmpty(ap.ActiveDetectedGameOrCall))
+                    GamingAutoSub.Text = $"Active: {ap.ActiveDetectedGameOrCall}";
+            }
+            finally { _syncing = false; }
+
+            var rules = await Task.Run(() => _app.Backend.GetAutomationRules());
+            AutoRulesList.ItemsSource = rules.Select(r => new AutoRuleRowVm
+            {
+                Id = r.Id,
+                Summary = $"AGAR {r.Trigger} ({r.Threshold:0})  ──▶  UNDA {r.Action}"
+            }).ToList();
+            AutoEmpty.Visibility = rules.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        }
+        catch { }
+    }
+
+    private async Task ToggleCountryAsync(GeoCountryPoint cp)
+    {
+        bool nextBlock = !cp.Blocked;
+        await Task.Run(() => _app.Backend.SetCountryBlocked(cp.Code, nextBlock));
+        GeoInfoText.Text = nextBlock ? $"⛔ {cp.Name} ({cp.Code}) blocked in GeoFirewall" : $"✓ {cp.Name} ({cp.Code}) allowed";
+        await RefreshAllAsync();
+    }
+
+    private async void OnRefreshMapClick(object sender, RoutedEventArgs e)
+    {
+        RefreshMapBtn.IsEnabled = false;
+        try { await RefreshAllAsync(); }
+        finally { RefreshMapBtn.IsEnabled = true; }
+    }
+
+    private void OnToggleCountryBlockClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is Button { Tag: CountryRowVm vm })
+            _ = ToggleCountryAsync(vm.Raw);
+    }
+
+    private async void OnClearAnomaliesClick(object sender, RoutedEventArgs e)
+    {
+        await Task.Run(() => _app.Backend.ClearAnomalies());
+        await RefreshAllAsync();
+    }
+
+    private void OnFreezeAnomalyAppClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button { Tag: string appName } || string.IsNullOrWhiteSpace(appName)) return;
+        _ = Task.Run(() => _app.Backend.UpsertRule(new LimitRule { App = appName, ManualBlock = true, Enabled = true }));
+    }
+
+    private void OnAutopilotToggleClick(object sender, RoutedEventArgs e)
+    {
+        if (_syncing) return;
+        bool g = GamingAutoToggle.IsChecked == true;
+        bool s = SsidAutoToggle.IsChecked == true;
+        bool v = VpnKsAutoToggle.IsChecked == true;
+        _ = Task.Run(() => _app.Backend.ConfigureAutopilot(g, s, v));
+    }
+
+    private async void OnAddAutoRuleClick(object sender, RoutedEventArgs e)
+    {
+        string trigStr = (TrigCombo.SelectedItem as ComboBoxItem)?.Tag?.ToString() ?? "VpnDropped";
+        string actStr = (ActCombo.SelectedItem as ComboBoxItem)?.Tag?.ToString() ?? "Notify";
+        double.TryParse(TrigValBox.Text, out double thr);
+
+        var rule = new AutomationRule
+        {
+            Name = $"{trigStr} -> {actStr}",
+            Trigger = Enum.TryParse<AutomationTrigger>(trigStr, out var t) ? t : AutomationTrigger.VpnDropped,
+            Threshold = thr,
+            Action = Enum.TryParse<AutomationAction>(actStr, out var a) ? a : AutomationAction.Notify,
+            Enabled = true
+        };
+        await Task.Run(() => _app.Backend.UpsertAutomationRule(rule));
+        await RefreshAllAsync();
+    }
+
+    private async void OnRemoveAutoRuleClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button { Tag: string id }) return;
+        await Task.Run(() => _app.Backend.RemoveAutomationRule(id));
+        await RefreshAllAsync();
+    }
+}

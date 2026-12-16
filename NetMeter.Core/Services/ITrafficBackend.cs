@@ -39,4 +39,28 @@ public interface ITrafficBackend : IDisposable
     CustomFilterSource? AddCustomFilterUrl(string name, string url, string category);
     void RemoveCustomFilterUrl(string id);
     void ToggleCustomFilterUrl(string id, bool enabled);
+
+    // 4.0: LAN Radar, GeoFirewall, Night Watch, Automation & WebHub (AirDrop/Remote)
+    List<LanDeviceInfo> ScanLanDevices();
+    List<LanDeviceInfo> GetLanDevices();
+    void SetLanDeviceTrust(string mac, string customName, bool trusted);
+    bool SendWakeOnLan(string mac);
+    WifiScanSummary ScanWifiChannels();
+
+    List<GeoCountryPoint> GetGeoMapPoints();
+    void SetCountryBlocked(string code, bool blocked);
+
+    List<AnomalyEvent> GetAnomalies();
+    void ClearAnomalies();
+
+    List<AutomationRule> GetAutomationRules();
+    void UpsertAutomationRule(AutomationRule rule);
+    void RemoveAutomationRule(string id);
+    AutopilotStatus GetAutopilotStatus();
+    void ConfigureAutopilot(bool gamingAutopilot, bool ssidAutoProfile, bool vpnKillSwitch);
+
+    WebHubStatus GetWebHubStatus();
+    WebHubStatus SetWebHubRunning(bool running);
+    WebHubStatus AddWebHubSharedFile(string path);
+    WebHubStatus RemoveWebHubSharedFile(string id);
 }

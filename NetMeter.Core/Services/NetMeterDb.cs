@@ -181,6 +181,18 @@ public sealed class NetMeterDb : IDisposable
                     rule_count INTEGER NOT NULL DEFAULT 0,
                     last_updated_utc TEXT
                 );
+                CREATE TABLE IF NOT EXISTS lan_devices (
+                    mac TEXT PRIMARY KEY,
+                    custom_name TEXT NOT NULL DEFAULT '',
+                    trusted INTEGER NOT NULL DEFAULT 0
+                );
+                CREATE TABLE IF NOT EXISTS geo_blocked_countries (
+                    code TEXT PRIMARY KEY
+                );
+                CREATE TABLE IF NOT EXISTS automation_rules (
+                    id TEXT PRIMARY KEY,
+                    json TEXT NOT NULL
+                );
                 """;
             cmd.ExecuteNonQuery();
             EnsureColumnNames(conn);

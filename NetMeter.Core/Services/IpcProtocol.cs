@@ -20,6 +20,9 @@ public sealed record ShieldListUpdateResult(bool Ok, int AddedDomains, string Me
 public sealed record DnsApplyResult(bool Ok, string Message);
 public sealed record AddCustomFilterUrlCmd(string Name, string Url, string Category);
 public sealed record ToggleCustomFilterUrlCmd(string Id, bool Enabled);
+public sealed record SetLanTrustCmd(string Mac, string CustomName, bool Trusted);
+public sealed record SetCountryBlockedCmd(string Code, bool Blocked);
+public sealed record ConfigureAutopilotCmd(bool GamingAutopilot, bool SsidAutoProfile, bool VpnKillSwitch);
 
 public sealed record BackendSnapshot(
     double DownBps,

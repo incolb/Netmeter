@@ -16,10 +16,13 @@ public partial class AppWindow : Window
     private readonly AppSettings _settings = ((App)Application.Current).Settings;
     private readonly DispatcherTimer _statusTimer = new() { Interval = TimeSpan.FromSeconds(1) };
 
+    private HomePage? _home;
     private StatsPage? _stats;
     private LivePage? _live;
     private ConnectionsPage? _connections;
     private ShieldPage? _shield;
+    private RadarPage? _radar;
+    private SecurityPage? _security;
     private AppsPage? _apps;
     private SpeedPage? _speed;
     private LimiterPage? _limiter;
@@ -142,10 +145,13 @@ public partial class AppWindow : Window
     {
         FrameworkElement view = page switch
         {
+            DashboardPage.Home => _home ??= new HomePage(),
             DashboardPage.Apps => _apps ??= new AppsPage(),
             DashboardPage.Live => _live ??= new LivePage(),
             DashboardPage.Connections => _connections ??= new ConnectionsPage(),
             DashboardPage.Shield => _shield ??= new ShieldPage(),
+            DashboardPage.Radar => _radar ??= new RadarPage(),
+            DashboardPage.Security => _security ??= new SecurityPage(),
             DashboardPage.Speed => _speed ??= new SpeedPage(),
             DashboardPage.Limiter => _limiter ??= new LimiterPage(),
             DashboardPage.Settings => _settingsPage ??= new SettingsPage(),
@@ -157,10 +163,13 @@ public partial class AppWindow : Window
 
         switch (page)
         {
+            case DashboardPage.Home: NavHome.IsChecked = true; break;
             case DashboardPage.Apps: NavApps.IsChecked = true; break;
             case DashboardPage.Live: NavLive.IsChecked = true; break;
             case DashboardPage.Connections: NavConnections.IsChecked = true; break;
             case DashboardPage.Shield: NavShield.IsChecked = true; break;
+            case DashboardPage.Radar: NavRadar.IsChecked = true; break;
+            case DashboardPage.Security: NavSecurity.IsChecked = true; break;
             case DashboardPage.Speed: NavSpeed.IsChecked = true; break;
             case DashboardPage.Limiter: NavLimiter.IsChecked = true; break;
             case DashboardPage.Settings: NavSettings.IsChecked = true; break;
@@ -188,10 +197,13 @@ public partial class AppWindow : Window
 
     private void OnNavChecked(object sender, RoutedEventArgs e)
     {
-        if (ReferenceEquals(sender, NavApps)) Navigate(DashboardPage.Apps);
+        if (ReferenceEquals(sender, NavHome)) Navigate(DashboardPage.Home);
+        else if (ReferenceEquals(sender, NavApps)) Navigate(DashboardPage.Apps);
         else if (ReferenceEquals(sender, NavLive)) Navigate(DashboardPage.Live);
         else if (ReferenceEquals(sender, NavConnections)) Navigate(DashboardPage.Connections);
         else if (ReferenceEquals(sender, NavShield)) Navigate(DashboardPage.Shield);
+        else if (ReferenceEquals(sender, NavRadar)) Navigate(DashboardPage.Radar);
+        else if (ReferenceEquals(sender, NavSecurity)) Navigate(DashboardPage.Security);
         else if (ReferenceEquals(sender, NavSpeed)) Navigate(DashboardPage.Speed);
         else if (ReferenceEquals(sender, NavLimiter)) Navigate(DashboardPage.Limiter);
         else if (ReferenceEquals(sender, NavSettings)) Navigate(DashboardPage.Settings);

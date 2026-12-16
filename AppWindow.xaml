@@ -74,6 +74,10 @@
 
                     <ScrollViewer VerticalScrollBarVisibility="Auto">
                         <StackPanel>
+                            <RadioButton x:Name="NavHome" Style="{StaticResource NavButton}" GroupName="nav"
+                                         Tag="&#xE80F;" Checked="OnNavChecked"
+                                         ToolTip="{Binding [nav_home], Source={x:Static svc:Loc.Instance}}"
+                                         Content="{Binding [nav_home], Source={x:Static svc:Loc.Instance}}" />
                             <RadioButton x:Name="NavStats" Style="{StaticResource NavButton}" GroupName="nav"
                                          Tag="&#xE81C;" Checked="OnNavChecked"
                                          ToolTip="{Binding [nav_stats], Source={x:Static svc:Loc.Instance}}"
@@ -94,6 +98,14 @@
                                          Tag="&#xEA18;" Checked="OnNavChecked"
                                          ToolTip="{Binding [nav_shield], Source={x:Static svc:Loc.Instance}}"
                                          Content="{Binding [nav_shield], Source={x:Static svc:Loc.Instance}}" />
+                            <RadioButton x:Name="NavRadar" Style="{StaticResource NavButton}" GroupName="nav"
+                                         Tag="&#xE704;" Checked="OnNavChecked"
+                                         ToolTip="{Binding [nav_radar], Source={x:Static svc:Loc.Instance}}"
+                                         Content="{Binding [nav_radar], Source={x:Static svc:Loc.Instance}}" />
+                            <RadioButton x:Name="NavSecurity" Style="{StaticResource NavButton}" GroupName="nav"
+                                         Tag="&#xE909;" Checked="OnNavChecked"
+                                         ToolTip="{Binding [nav_security], Source={x:Static svc:Loc.Instance}}"
+                                         Content="{Binding [nav_security], Source={x:Static svc:Loc.Instance}}" />
                             <RadioButton x:Name="NavSpeed" Style="{StaticResource NavButton}" GroupName="nav"
                                          Tag="&#xE774;" Checked="OnNavChecked"
                                          ToolTip="{Binding [nav_speed], Source={x:Static svc:Loc.Instance}}"

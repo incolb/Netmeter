@@ -834,4 +834,114 @@ public sealed class CoreTests : IDisposable
         Assert.True(pipe.InspectedCount >= 1);
         Assert.True(pipe.RepliedCount >= 1);
     }
+
+    [Fact]
+    public void NetMeter40_LanRadar_GeoFirewall_NightWatch_And_Automation_Work()
+    {
+        using var db = NewDb("netmeter40.db");
+
+        // 1. LAN Radar: OUI vendor lookup & SQLite trust persistence
+        Assert.Equal("AA:BB:CC:DD:EE:FF", LanRadarService.NormalizeMac("aa-bb-cc-dd-ee-ff"));
+        Assert.Equal("Apple", LanRadarService.LookupVendor("3C:15:C2:11:22:33"));
+        Assert.Equal("TP-Link", LanRadarService.LookupVendor("50:C7:BF:00:01:02"));
+
+        var lan = new LanRadarService(db);
+        lan.Load();
+        lan.SetDeviceTrust("3c-15-c2-11-22-33", "My MacBook", true);
+        var lan2 = new LanRadarService(db);
+        lan2.Load();
+        // Reloaded successfully without throwing and persisted into SQLite
+        int savedLan = db.Query(conn =>
+        {
+            using var cmd = conn.CreateCommand();
+            cmd.CommandText = "SELECT COUNT(*) FROM lan_devices WHERE mac = '3C:15:C2:11:22:33' AND trusted = 1;";
+            return Convert.ToInt32(cmd.ExecuteScalar());
+        });
+        Assert.Equal(1, savedLan);
+
+        // 2. GeoFirewall + PacketPipeline plugin
+        var geo = new GeoFirewallService(db);
+        geo.Load();
+        geo.SetCountryBlocked("DE", true);
+        Assert.True(geo.HasBlockedCountries);
+        Assert.True(geo.IsIpBlocked("155.133.226.1")); // Valve DE prefix
+        Assert.False(geo.IsIpBlocked("192.168.1.1"));  // Private LAN never blocked
+        Assert.False(geo.IsIpBlocked("1.1.1.1"));      // US not blocked
+
+        var geo2 = new GeoFirewallService(db);
+        geo2.Load();
+        Assert.Contains("DE", geo2.GetBlockedCountries());
+
+        // PacketPipeline with GeoFirewallPacketInspector drops UDP packet to blocked country
+        var pipe = new PacketPipeline();
+        pipe.Register(new GeoFirewallPacketInspector(geo));
+        byte[] udpPkt = new byte[28];
+        udpPkt[0] = 0x45; udpPkt[3] = 28; udpPkt[8] = 64; udpPkt[9] = TlsSniParser.ProtoUdp;
+        udpPkt[12] = 192; udpPkt[13] = 168; udpPkt[14] = 1; udpPkt[15] = 5;
+        udpPkt[16] = 155; udpPkt[17] = 133; udpPkt[18] = 226; udpPkt[19] = 1; // DE
+        udpPkt[20] = 0x10; udpPkt[22] = 0x01; udpPkt[23] = 0xBB; udpPkt[25] = 8;
+        Assert.True(TlsSniParser.TryParsePacket(udpPkt, out var parsedUdp));
+        var ctx = new PacketContext
+        {
+            RawPacket = udpPkt,
+            Parsed = parsedUdp,
+            Payload = ReadOnlySpan<byte>.Empty,
+            Outbound = true,
+            App = "testapp"
+        };
+        Assert.Equal(PacketActionKind.Drop, pipe.Execute(in ctx).Kind);
+        geo.SetCountryBlocked("DE", false);
+        Assert.Equal(PacketActionKind.Pass, pipe.Execute(in ctx).Kind);
+
+        // 3. Night Watch AnomalyDetectorService
+        var watch = new AnomalyDetectorService();
+        var t0 = new DateTime(2026, 12, 17, 2, 30, 0); // 02:30 (night)
+        // Seed initial known apps
+        watch.Evaluate(new[] { ("chrome", (string?)"C:\\Program Files\\chrome.exe", 1000.0, 100.0) }, Array.Empty<ActiveConnection>(), t0);
+        // Trigger TempExe, NightUpload, NewApp & SuspiciousPort
+        watch.Evaluate(
+            new[]
+            {
+                ("suspicious_tool", (string?)"C:\\Users\\user\\AppData\\Local\\Temp\\dropper.exe", 8000.0, 4_000_000.0)
+            },
+            new[]
+            {
+                new ActiveConnection("TCP", "suspicious_tool", 999, "192.168.1.5", 50000, "45.33.32.156", 4444, "ESTABLISHED")
+            },
+            t0.AddSeconds(5));
+        var anomalies = watch.Recent(20);
+        Assert.Contains(anomalies, a => a.Kind == "TempExe" && a.Severity == "Critical");
+        Assert.Contains(anomalies, a => a.Kind == "NightUpload" && a.Severity == "Medium");
+        Assert.Contains(anomalies, a => a.Kind == "SuspiciousPort" && a.Severity == "Critical");
+        Assert.Contains(anomalies, a => a.Kind == "NewApp");
+
+        // 4. AutomationEngine (IF -> THEN + Autopilot + VPN Kill Switch)
+        var auto = new AutomationEngine(db);
+        auto.Load();
+        auto.ConfigureAutopilot(gamingAutopilot: true, ssidAutoProfile: true, vpnKillSwitch: true);
+        auto.Upsert(new AutomationRule
+        {
+            Id = "plan80",
+            Name = "Plan >= 80%",
+            Trigger = AutomationTrigger.DataPlanPercent,
+            Threshold = 80,
+            Action = AutomationAction.ProfileStrict,
+            Enabled = true
+        });
+
+        var auto2 = new AutomationEngine(db);
+        auto2.Load();
+        Assert.True(auto2.GetStatus().VpnKillSwitchEnabled);
+        Assert.Single(auto2.Rules);
+
+        var nowUtc = new DateTime(2026, 12, 17, 10, 0, 0, DateTimeKind.Utc);
+        // Step A: VPN connected, plan 50% -> nothing fires
+        var f1 = auto2.Evaluate(100_000, 50, new VpnStatusInfo(true, "WireGuard", "10.0.0.2", false, "HomeWiFi"), nowUtc);
+        Assert.Empty(f1);
+
+        // Step B: VPN drops + plan hits 85% -> both VPN Kill Switch & DataPlanPercent fire!
+        var f2 = auto2.Evaluate(100_000, 85, new VpnStatusInfo(false, "", "", false, "HomeWiFi"), nowUtc.AddSeconds(10));
+        Assert.Contains(f2, x => x.Action == AutomationAction.EnableKillSwitch);
+        Assert.Contains(f2, x => x.Action == AutomationAction.ProfileStrict && x.Rule.Id == "plan80");
+    }
 }

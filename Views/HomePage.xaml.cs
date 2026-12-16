@@ -1,0 +1,261 @@
+using System.Net.Http;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Threading;
+using TrafficMonitor.Services;
+using TrafficMonitor.Services.Net;
+
+namespace TrafficMonitor.Views;
+
+public partial class HomePage : UserControl
+{
+    private readonly App _app = (App)Application.Current;
+    private readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromSeconds(1) };
+    private readonly HttpClient _http = new() { Timeout = TimeSpan.FromSeconds(6) };
+
+    private DateTime? _focusEndUtc;
+    private int _focusTotalSec;
+    private bool _focusPriorSocial;
+    private int _ticks;
+    private bool _syncing;
+
+    public HomePage()
+    {
+        InitializeComponent();
+        FocusRing.SetState(100, "25:00", "FOCUS", Color.FromRgb(0x8B, 0x5C, 0xF6), Color.FromRgb(0x38, 0xBD, 0xF8));
+
+        _timer.Tick += (_, _) => TickUi();
+        Loaded += (_, _) =>
+        {
+            ApplyGraphColors();
+            TickUi();
+            _ = RefreshSlowAsync();
+            _timer.Start();
+        };
+        Unloaded += (_, _) => _timer.Stop();
+    }
+
+    private void ApplyGraphColors()
+    {
+        var (dHex, uHex) = ThemeManager.EffectiveSpeedColors(_app.Settings);
+        MiniGraph.SetColors(
+            ColorUtil.Parse(dHex, Color.FromRgb(0x38, 0xBD, 0xF8)),
+            ColorUtil.Parse(uHex, Color.FromRgb(0xFB, 0x92, 0x3C)));
+    }
+
+    private void TickUi()
+    {
+        var unit = _app.Settings.SpeedUnit;
+        var (dArr, uArr) = _app.History.Last(60);
+        MiniGraph.Smooth = _app.Settings.SmoothGraphs;
+        MiniGraph.SetSeries(dArr, uArr, 60);
+
+        double curD = dArr.Length > 0 ? dArr[^1] : 0;
+        double curU = uArr.Length > 0 ? uArr[^1] : 0;
+        HomeDownText.Text = "↓ " + Format.Speed(curD, unit);
+        HomeUpText.Text = "↑ " + Format.Speed(curU, unit);
+
+        var snap = _app.LatestSnapshot;
+        bool online = snap?.IsOnline ?? true;
+        bool shieldOn = snap?.Shield?.Enabled ?? true;
+        double uptime = snap?.TodayUptimePercent ?? 100;
+
+        // Tarmoq Salomatligi (0-100)
+        int score = online ? 70 : 15;
+        score += (int)Math.Round(Math.Clamp(uptime, 0, 100) * 0.20);
+        if (shieldOn) score += 10;
+        score = Math.Clamp(score, 0, 100);
+
+        Color c1 = score >= 85 ? Color.FromRgb(0x10, 0xB9, 0x81) : score >= 55 ? Color.FromRgb(0xFB, 0xBF, 0x24) : Color.FromRgb(0xF4, 0x3F, 0x5E);
+        Color c2 = score >= 85 ? Color.FromRgb(0x38, 0xBD, 0xF8) : Color.FromRgb(0xFB, 0x92, 0x3C);
+        HealthRing.SetState(score, score.ToString(), "HEALTH", c1, c2);
+        HealthSummaryText.Text = $"{(online ? Loc.T("uptime_online") : Loc.T("uptime_offline"))} • Uptime {uptime:0.0}% • Shield {(shieldOn ? "ON" : "OFF")}";
+
+        // Bugun vs Kecha + Oy oxiri prognozi
+        DateTime today = DateTime.Today;
+        var (td, tu) = _app.Store.Range(today, today);
+        var (yd, yu) = _app.Store.Range(today.AddDays(-1), today.AddDays(-1));
+        long todayTot = td + tu, yestTot = yd + yu;
+        if (yestTot > 0)
+        {
+            double pct = (todayTot - yestTot) * 100.0 / yestTot;
+            TodayVsYestText.Text = $"{(pct >= 0 ? "+" : "")}{pct:0}% vs {Loc.T("home_yesterday")}";
+        }
+        else
+        {
+            TodayVsYestText.Text = Format.Volume(todayTot, _app.Settings.StatsUnit);
+        }
+
+        var (bf, bt) = _app.Settings.BillingPeriodRange(DateTime.Now);
+        var (bd, bu) = _app.Store.Range(bf, bt);
+        long monthTot = bd + bu;
+        int daysElapsed = Math.Max(1, (today - bf).Days + 1);
+        int totalDays = Math.Max(1, (bt - bf).Days + 1);
+        long projected = (long)((double)monthTot / daysElapsed * totalDays);
+        if (_app.Settings.DataPlanEnabled && _app.Settings.PlanLimitBytes > 0)
+        {
+            ForecastText.Text = $"{Loc.T("home_forecast")}: ~{Format.Volume(projected, StatsUnit.GB)} / {Format.Volume(_app.Settings.PlanLimitBytes, StatsUnit.GB)}";
+        }
+        else
+        {
+            ForecastText.Text = $"{Loc.T("today")}: {Format.Volume(todayTot, _app.Settings.StatsUnit)}  •  {Loc.T("home_forecast")}: ~{Format.Volume(projected, StatsUnit.GB)}";
+        }
+
+        HomeShieldVal.Text = (snap?.Shield?.BlockedToday ?? 0).ToString("N0");
+        var topApps = _app.Hub.Rows.OrderByDescending(r => r.DownBps + r.UpBps).Take(4).ToList();
+        HomeTopAppsText.Text = topApps.Count > 0
+            ? $"{Loc.T("fly_top_apps")}: " + string.Join("  ·  ", topApps.Select(a => $"{a.Display} ({Format.Speed(a.DownBps + a.UpBps, unit)})"))
+            : Loc.T("empty");
+
+        UpdateFocusTick();
+
+        if (++_ticks % 6 == 0) _ = RefreshSlowAsync();
+    }
+
+    private async Task RefreshSlowAsync()
+    {
+        try
+        {
+            var auto = await Task.Run(() => _app.Backend.GetAutopilotStatus()).ConfigureAwait(false);
+            var lan = await Task.Run(() => _app.Backend.GetLanDevices()).ConfigureAwait(false);
+            var anom = await Task.Run(() => _app.Backend.GetAnomalies()).ConfigureAwait(false);
+            await Dispatcher.InvokeAsync(() =>
+            {
+                _syncing = true;
+                try
+                {
+                    VpnKsToggle.IsChecked = auto.VpnKillSwitchEnabled;
+                    bool vpnOn = auto.Vpn.IsConnected;
+                    VpnDot.Fill = new SolidColorBrush(vpnOn ? Color.FromRgb(0x10, 0xB9, 0x81) : Color.FromRgb(0x64, 0x74, 0x8B));
+                    VpnStatusText.Text = vpnOn ? $"🔒 {auto.Vpn.AdapterName}" : Loc.T("home_vpn_off");
+                    VpnDetailText.Text = vpnOn
+                        ? $"VPN IP: {auto.Vpn.VpnIp}"
+                        : (string.IsNullOrEmpty(auto.Vpn.WifiSsid) ? "Direct LAN / Ethernet" : $"Wi-Fi: {auto.Vpn.WifiSsid}");
+
+                    HomeLanVal.Text = lan.Count > 0 ? $"{lan.Count}" : "Scan";
+                    HomeWatchVal.Text = anom.Count.ToString();
+                }
+                finally { _syncing = false; }
+            });
+        }
+        catch { }
+    }
+
+    // ---- Focus / Pomodoro Detox ----
+
+    private void StartFocus(int minutes)
+    {
+        _focusTotalSec = minutes * 60;
+        _focusEndUtc = DateTime.UtcNow.AddMinutes(minutes);
+        FocusStopBtn.Visibility = Visibility.Visible;
+        _ = Task.Run(() =>
+        {
+            var cfg = _app.Backend.GetShieldSnapshot().Config.Clone();
+            _focusPriorSocial = cfg.BlockSocial;
+            cfg.Enabled = true;
+            cfg.BlockSocial = true;
+            _app.Backend.UpdateShieldConfig(cfg);
+        });
+        UpdateFocusTick();
+    }
+
+    private void StopFocus()
+    {
+        _focusEndUtc = null;
+        FocusStopBtn.Visibility = Visibility.Collapsed;
+        FocusRing.SetState(100, "25:00", "FOCUS", Color.FromRgb(0x8B, 0x5C, 0xF6), Color.FromRgb(0x38, 0xBD, 0xF8));
+        _ = Task.Run(() =>
+        {
+            var cfg = _app.Backend.GetShieldSnapshot().Config.Clone();
+            cfg.BlockSocial = _focusPriorSocial;
+            _app.Backend.UpdateShieldConfig(cfg);
+        });
+    }
+
+    private void UpdateFocusTick()
+    {
+        if (!_focusEndUtc.HasValue) return;
+        double rem = (_focusEndUtc.Value - DateTime.UtcNow).TotalSeconds;
+        if (rem <= 0)
+        {
+            StopFocus();
+            FocusHintText.Text = "✓ " + Loc.T("home_focus_done");
+            return;
+        }
+        var ts = TimeSpan.FromSeconds(rem);
+        double pct = rem * 100.0 / Math.Max(1, _focusTotalSec);
+        FocusRing.SetState(pct, $"{(int)ts.TotalMinutes:00}:{ts.Seconds:00}", "DETOX", Color.FromRgb(0xF4, 0x3F, 0x5E), Color.FromRgb(0xFB, 0x92, 0x3C));
+    }
+
+    private void OnFocus25Click(object sender, RoutedEventArgs e) => StartFocus(25);
+    private void OnFocus50Click(object sender, RoutedEventArgs e) => StartFocus(50);
+    private void OnFocusStopClick(object sender, RoutedEventArgs e) => StopFocus();
+
+    // ---- Tezkor rejimlar ----
+
+    private void OnQuickGamingClick(object sender, RoutedEventArgs e)
+    {
+        _app.Settings.ActiveProfile = LimiterProfile.Gaming;
+        _app.Settings.Commit();
+        _ = Task.Run(() => _app.Backend.ApplyProfile(LimiterProfile.Gaming));
+    }
+
+    private void OnQuickWorkClick(object sender, RoutedEventArgs e)
+    {
+        _app.Settings.ActiveProfile = LimiterProfile.Work;
+        _app.Settings.Commit();
+        _ = Task.Run(() => _app.Backend.ApplyProfile(LimiterProfile.Work));
+    }
+
+    private void OnQuickTerminatorClick(object sender, RoutedEventArgs e)
+    {
+        _ = Task.Run(() =>
+        {
+            var cfg = _app.Backend.GetShieldSnapshot().Config.Clone();
+            cfg.ApplyLevel(ProtectionLevel.Terminator);
+            _app.Backend.UpdateShieldConfig(cfg);
+        });
+    }
+
+    private void OnQuickKillSwitchClick(object sender, RoutedEventArgs e)
+    {
+        _app.Settings.KillSwitch = !_app.Settings.KillSwitch;
+        _app.Settings.Commit();
+        _ = Task.Run(() => _app.Backend.SetKillSwitch(_app.Settings.KillSwitch));
+    }
+
+    private void OnVpnKsToggleClick(object sender, RoutedEventArgs e)
+    {
+        if (_syncing) return;
+        bool ks = VpnKsToggle.IsChecked == true;
+        _ = Task.Run(() =>
+        {
+            var st = _app.Backend.GetAutopilotStatus();
+            _app.Backend.ConfigureAutopilot(st.GamingAutopilotEnabled, st.SsidAutoProfileEnabled, ks);
+        });
+    }
+
+    private async void OnDnsLeakTestClick(object sender, RoutedEventArgs e)
+    {
+        LeakTestBtn.IsEnabled = false;
+        LeakResultText.Text = "...";
+        try
+        {
+            string json = await _http.GetStringAsync("http://ip-api.com/json/?fields=query,country,isp");
+            using var doc = System.Text.Json.JsonDocument.Parse(json);
+            var r = doc.RootElement;
+            string ip = r.TryGetProperty("query", out var q) ? q.GetString() ?? "" : "";
+            string cc = r.TryGetProperty("country", out var c) ? c.GetString() ?? "" : "";
+            string isp = r.TryGetProperty("isp", out var i) ? i.GetString() ?? "" : "";
+            LeakResultText.Text = $"IP: {ip} • {cc} ({isp})";
+        }
+        catch { LeakResultText.Text = "Check failed (offline)"; }
+        finally { LeakTestBtn.IsEnabled = true; }
+    }
+
+    private void OnGoShieldClick(object sender, MouseButtonEventArgs e) => (Window.GetWindow(this) as AppWindow)?.Navigate(DashboardPage.Shield);
+    private void OnGoRadarClick(object sender, MouseButtonEventArgs e) => (Window.GetWindow(this) as AppWindow)?.Navigate(DashboardPage.Radar);
+    private void OnGoSecurityClick(object sender, MouseButtonEventArgs e) => (Window.GetWindow(this) as AppWindow)?.Navigate(DashboardPage.Security);
+}

@@ -23,7 +23,7 @@ public partial class WidgetWindow : Window
 
     private System.Windows.Forms.NotifyIcon? _tray;
     private System.Windows.Forms.ContextMenuStrip? _menu;
-    private System.Windows.Forms.ToolStripItem? _miApps, _miSpeed, _miLimiter, _miStats, _miLive, _miConnections, _miKillSwitch, _miSettings, _miToggle, _miExit;
+    private System.Windows.Forms.ToolStripItem? _miHome, _miApps, _miSpeed, _miLimiter, _miStats, _miLive, _miConnections, _miKillSwitch, _miHudMode, _miSettings, _miToggle, _miExit;
 
     private IntPtr _hwnd = IntPtr.Zero;
     private int _tick;
@@ -88,9 +88,18 @@ public partial class WidgetWindow : Window
     private void OnSourceInitialized(object? sender, EventArgs e)
     {
         _hwnd = new WindowInteropHelper(this).Handle;
-        // Alt-Tab'da ko'rinmasin va bosilganda fokusni olmasin
+        ApplyWindowExStyle();
+    }
+
+    private void ApplyWindowExStyle()
+    {
+        if (_hwnd == IntPtr.Zero) return;
+        // Alt-Tab'da ko'rinmasin, fokusni olmasin; Gaming HUD yoqilgan bo'lsa click-through (WS_EX_TRANSPARENT)
         int ex = Native.GetWindowLong(_hwnd, Native.GWL_EXSTYLE);
-        Native.SetWindowLong(_hwnd, Native.GWL_EXSTYLE, ex | Native.WS_EX_TOOLWINDOW | Native.WS_EX_NOACTIVATE);
+        ex |= Native.WS_EX_TOOLWINDOW | Native.WS_EX_NOACTIVATE;
+        if (_settings.WidgetClickThroughHud) ex |= Native.WS_EX_TRANSPARENT;
+        else ex &= ~Native.WS_EX_TRANSPARENT;
+        Native.SetWindowLong(_hwnd, Native.GWL_EXSTYLE, ex);
     }
 
     private void OnLoaded(object sender, RoutedEventArgs e)
@@ -117,7 +126,8 @@ public partial class WidgetWindow : Window
         UpdateGrips();
 
         if (_flyCard != null) TextElement.SetFontFamily(_flyCard, FontResolver.Get(CurrentFont()));
-        if (!_holdOpacity) Opacity = _settings.WidgetOpacity;
+        if (!_holdOpacity) Opacity = _settings.WidgetClickThroughHud ? Math.Min(_settings.WidgetOpacity, 0.82) : _settings.WidgetOpacity;
+        ApplyWindowExStyle();
 
         var (downHex, upHex) = ThemeManager.EffectiveSpeedColors(_settings);
         Color down = ColorUtil.Parse(downHex, Color.FromRgb(0x38, 0xBD, 0xF8));
@@ -258,7 +268,8 @@ public partial class WidgetWindow : Window
         catch (EntryPointNotFoundException) { }
 
         _fsTicks = fullscreen ? _fsTicks + 1 : 0;
-        bool wantVisible = !_userHidden && _fsTicks < 2;
+        // Gaming Click-Through HUD yoqilgan bo'lsa, to'liq ekranli o'yinlarda ham ko'rinib turadi
+        bool wantVisible = !_userHidden && (_settings.WidgetClickThroughHud || _fsTicks < 2);
 
         if (wantVisible && !IsVisible)
         {
@@ -602,6 +613,7 @@ public partial class WidgetWindow : Window
     private void BuildTray()
     {
         _menu = new System.Windows.Forms.ContextMenuStrip();
+        _miHome = _menu.Items.Add("", null, (_, _) => ((App)Application.Current).OpenDashboard(DashboardPage.Home));
         _miStats = _menu.Items.Add("", null, (_, _) => ((App)Application.Current).OpenDashboard(DashboardPage.Stats));
         _miApps = _menu.Items.Add("", null, (_, _) => ((App)Application.Current).OpenDashboard(DashboardPage.Apps));
         _miLive = _menu.Items.Add("", null, (_, _) => ((App)Application.Current).OpenDashboard(DashboardPage.Live));
@@ -611,6 +623,7 @@ public partial class WidgetWindow : Window
         _miSettings = _menu.Items.Add("", null, (_, _) => ((App)Application.Current).OpenDashboard(DashboardPage.Settings));
         _menu.Items.Add(new System.Windows.Forms.ToolStripSeparator());
         _miKillSwitch = _menu.Items.Add("", null, (_, _) => ToggleKillSwitch());
+        _miHudMode = _menu.Items.Add("", null, (_, _) => ToggleHudMode());
         _miPin = _menu.Items.Add("", null, (_, _) => TogglePinMode());
         _miToggle = _menu.Items.Add("", null, (_, _) => ToggleVisible());
         _menu.Items.Add(new System.Windows.Forms.ToolStripSeparator());
@@ -633,13 +646,14 @@ public partial class WidgetWindow : Window
             Visible = true
         };
         TrayTheme.Apply(_menu, _settings);
-        _tray.DoubleClick += (_, _) => ((App)Application.Current).OpenDashboard(DashboardPage.Stats);
+        _tray.DoubleClick += (_, _) => ((App)Application.Current).OpenDashboard(DashboardPage.Home);
         UpdateMenuText();
     }
 
     private void UpdateMenuText()
     {
         if (_miStats is null) return;
+        _miHome!.Text = Loc.T("nav_home");
         _miStats.Text = Loc.T("nav_stats");
         _miApps!.Text = Loc.T("nav_apps");
         _miLive!.Text = Loc.T("nav_live");
@@ -647,10 +661,20 @@ public partial class WidgetWindow : Window
         _miSpeed!.Text = Loc.T("nav_speed");
         _miLimiter!.Text = Loc.T("nav_limiter");
         _miKillSwitch!.Text = Loc.T("tray_kill_switch") + (_settings.KillSwitch ? " ✓" : "");
+        _miHudMode!.Text = Loc.T("tray_hud_mode") + (_settings.WidgetClickThroughHud ? " ✓" : "");
         _miPin!.Text = Loc.T(_settings.Pin == PinMode.Embedded ? "tray_pin_overlay" : "tray_pin_embed");
         _miSettings!.Text = Loc.T("nav_settings");
         _miToggle!.Text = Loc.T("tray_toggle");
         _miExit!.Text = Loc.T("tray_exit");
+    }
+
+    private void ToggleHudMode()
+    {
+        _settings.WidgetClickThroughHud = !_settings.WidgetClickThroughHud;
+        if (_settings.WidgetClickThroughHud) CloseFlyout();
+        _settings.Commit();
+        ApplyWindowExStyle();
+        UpdateMenuText();
     }
 
     private void ToggleKillSwitch()

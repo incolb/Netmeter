@@ -1,0 +1,225 @@
+using System.Diagnostics;
+using System.IO;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using Microsoft.Win32;
+using TrafficMonitor.Services;
+using TrafficMonitor.Services.Net;
+
+namespace TrafficMonitor.Views;
+
+public partial class RadarPage : UserControl
+{
+    private readonly App _app = (App)Application.Current;
+    private LanDeviceInfo? _selected;
+    private WebHubStatus? _webStatus;
+    private bool _syncing;
+
+    public RadarPage()
+    {
+        InitializeComponent();
+        LanMap.DeviceSelected += SelectDevice;
+        DeviceLabelBox.TextChanged += (_, _) =>
+            DeviceLabelPh.Visibility = string.IsNullOrEmpty(DeviceLabelBox.Text) ? Visibility.Visible : Visibility.Collapsed;
+
+        Loaded += (_, _) =>
+        {
+            _ = LoadInitialAsync();
+        };
+    }
+
+    private async Task LoadInitialAsync()
+    {
+        var devs = await Task.Run(() => _app.Backend.GetLanDevices());
+        if (devs.Count == 0) devs = await Task.Run(() => _app.Backend.ScanLanDevices());
+        ApplyDevices(devs);
+        await RefreshWebHubAsync();
+    }
+
+    private void OnTabChanged(object sender, RoutedEventArgs e)
+    {
+        if (PanelLan == null) return;
+        PanelLan.Visibility = TabLan.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
+        PanelAirDrop.Visibility = TabAirDrop.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
+        PanelRemote.Visibility = TabRemote.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
+        if (TabAirDrop.IsChecked == true || TabRemote.IsChecked == true)
+            _ = EnsureWebHubOnIfRequestedAsync();
+    }
+
+    private async Task EnsureWebHubOnIfRequestedAsync()
+    {
+        await RefreshWebHubAsync();
+    }
+
+    private void ApplyDevices(List<LanDeviceInfo> devs)
+    {
+        LanMap.SetDevices(devs);
+        LanList.ItemsSource = devs;
+        int unknown = devs.Count(d => !d.Trusted);
+        LanSummaryText.Text = $"{devs.Count} {Loc.T("radar_found")} • {(unknown > 0 ? $"⚠ {unknown} {Loc.T("radar_unknown")}" : "✓ " + Loc.T("radar_all_trusted"))}";
+        if (_selected == null && devs.Count > 0) SelectDevice(devs[0]);
+    }
+
+    private void SelectDevice(LanDeviceInfo dev)
+    {
+        _selected = dev;
+        SelNameText.Text = dev.DisplayName;
+        SelIpMacText.Text = $"IP: {dev.Ip}  •  MAC: {dev.Mac}  •  {dev.Vendor}" + (dev.PingMs >= 0 ? $"  •  {dev.PingMs} ms" : "");
+        DeviceLabelBox.Text = dev.CustomName;
+        DeviceActionOut.Text = dev.Trusted ? "✓ Trusted" : "⚠ Unknown / Unverified device";
+    }
+
+    private void OnDeviceRowClick(object sender, MouseButtonEventArgs e)
+    {
+        if (sender is FrameworkElement { DataContext: LanDeviceInfo dev }) SelectDevice(dev);
+    }
+
+    private async void OnScanLanClick(object sender, RoutedEventArgs e)
+    {
+        ScanLanBtn.IsEnabled = false;
+        LanSummaryText.Text = Loc.T("radar_scanning");
+        try
+        {
+            var devs = await Task.Run(() => _app.Backend.ScanLanDevices());
+            ApplyDevices(devs);
+        }
+        finally { ScanLanBtn.IsEnabled = true; }
+    }
+
+    private async void OnTrustDeviceClick(object sender, RoutedEventArgs e)
+    {
+        if (_selected == null) return;
+        string name = (DeviceLabelBox.Text ?? "").Trim();
+        await Task.Run(() => _app.Backend.SetLanDeviceTrust(_selected.Mac, name, true));
+        var devs = await Task.Run(() => _app.Backend.GetLanDevices());
+        ApplyDevices(devs);
+        DeviceActionOut.Text = "✓ " + Loc.T("radar_trusted_ok");
+    }
+
+    private async void OnWolClick(object sender, RoutedEventArgs e)
+    {
+        if (_selected == null) return;
+        bool ok = await Task.Run(() => _app.Backend.SendWakeOnLan(_selected.Mac));
+        DeviceActionOut.Text = ok ? $"⚡ Wake-on-LAN sent → {_selected.Mac}" : "⚠ Invalid MAC";
+    }
+
+    private async void OnPortScanClick(object sender, RoutedEventArgs e)
+    {
+        if (_selected == null) return;
+        PortScanBtn.IsEnabled = false;
+        DeviceActionOut.Text = "Scanning ports...";
+        try
+        {
+            var open = await LanRadarService.QuickPortScanAsync(_selected.Ip);
+            DeviceActionOut.Text = open.Count > 0
+                ? $"Open TCP ports: {string.Join(", ", open)}"
+                : "No common TCP ports open (22,53,80,443,445,3389,5900,8080)";
+        }
+        finally { PortScanBtn.IsEnabled = true; }
+    }
+
+    private async void OnScanWifiClick(object sender, RoutedEventArgs e)
+    {
+        ScanWifiBtn.IsEnabled = false;
+        WifiRecText.Text = "...";
+        try
+        {
+            var summary = await Task.Run(() => _app.Backend.ScanWifiChannels());
+            WifiList.ItemsSource = summary.Networks;
+            WifiRecText.Text = string.IsNullOrEmpty(summary.CurrentSsid)
+                ? $"Recommended: {summary.RecommendedChannel} ({summary.Networks.Count} AP)"
+                : $"Current: {summary.CurrentSsid} (Ch {summary.CurrentChannel})  •  Recommended: {summary.RecommendedChannel}";
+        }
+        finally { ScanWifiBtn.IsEnabled = true; }
+    }
+
+    // ---- LAN AirDrop & Phone Web Remote ----
+
+    private async Task RefreshWebHubAsync()
+    {
+        var st = await Task.Run(() => _app.Backend.GetWebHubStatus());
+        ApplyWebHub(st);
+    }
+
+    private void ApplyWebHub(WebHubStatus st)
+    {
+        _webStatus = st;
+        _syncing = true;
+        try
+        {
+            WebHubToggle.IsChecked = st.Running;
+            SharedFilesList.ItemsSource = st.SharedFiles;
+            if (st.Running)
+            {
+                AirDropQr.SetPayload(st.AirDropUrl);
+                AirDropUrlText.Text = st.AirDropUrl;
+                RemoteQr.SetPayload(st.RemoteUrl);
+                RemoteUrlText.Text = st.RemoteUrl;
+            }
+            else
+            {
+                AirDropQr.SetPayload("");
+                AirDropUrlText.Text = Loc.T("remote_off_hint");
+                RemoteQr.SetPayload("");
+                RemoteUrlText.Text = string.IsNullOrEmpty(st.LastError) ? Loc.T("remote_off_hint") : st.LastError;
+            }
+        }
+        finally { _syncing = false; }
+    }
+
+    private async void OnWebHubToggleClick(object sender, RoutedEventArgs e)
+    {
+        if (_syncing) return;
+        bool run = WebHubToggle.IsChecked == true;
+        var st = await Task.Run(() => _app.Backend.SetWebHubRunning(run));
+        ApplyWebHub(st);
+    }
+
+    private void OnDropZoneDragOver(object sender, DragEventArgs e)
+    {
+        e.Effects = e.Data.GetDataPresent(DataFormats.FileDrop) ? DragDropEffects.Copy : DragDropEffects.None;
+        e.Handled = true;
+    }
+
+    private async void OnDropZoneDrop(object sender, DragEventArgs e)
+    {
+        if (e.Data.GetData(DataFormats.FileDrop) is string[] files)
+        {
+            WebHubStatus? st = null;
+            foreach (string f in files)
+                st = await Task.Run(() => _app.Backend.AddWebHubSharedFile(f));
+            if (st != null) ApplyWebHub(st);
+        }
+    }
+
+    private async void OnBrowseDropFileClick(object sender, MouseButtonEventArgs e)
+    {
+        var dlg = new OpenFileDialog { Multiselect = true };
+        if (dlg.ShowDialog() != true) return;
+        WebHubStatus? st = null;
+        foreach (string f in dlg.FileNames)
+            st = await Task.Run(() => _app.Backend.AddWebHubSharedFile(f));
+        if (st != null) ApplyWebHub(st);
+    }
+
+    private async void OnRemoveSharedFileClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button { Tag: string id }) return;
+        var st = await Task.Run(() => _app.Backend.RemoveWebHubSharedFile(id));
+        ApplyWebHub(st);
+    }
+
+    private void OnOpenDownloadsClick(object sender, RoutedEventArgs e)
+    {
+        string dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads", "NetMeter-AirDrop");
+        Directory.CreateDirectory(dir);
+        try { Process.Start(new ProcessStartInfo("explorer.exe", $"\"{dir}\"") { UseShellExecute = true }); } catch { }
+    }
+
+    private void OnCopyRemoteUrlClick(object sender, RoutedEventArgs e)
+    {
+        if (_webStatus != null && !string.IsNullOrEmpty(_webStatus.RemoteUrl))
+            try { Clipboard.SetText(_webStatus.RemoteUrl); } catch { }
+    }
+}

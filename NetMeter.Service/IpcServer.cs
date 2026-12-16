@@ -226,6 +226,57 @@ public sealed class IpcServer : IDisposable
                     var tf = Deserialize<ToggleCustomFilterUrlCmd>(req.Payload);
                     if (tf != null) _backend.ToggleCustomFilterUrl(tf.Id, tf.Enabled);
                     return new IpcResponse(true);
+                case "lan_scan":
+                    return Ok(_backend.ScanLanDevices());
+                case "lan_get":
+                    return Ok(_backend.GetLanDevices());
+                case "lan_trust":
+                    var lt = Deserialize<SetLanTrustCmd>(req.Payload);
+                    if (lt != null) _backend.SetLanDeviceTrust(lt.Mac, lt.CustomName, lt.Trusted);
+                    return new IpcResponse(true);
+                case "lan_wol":
+                    var wolMac = Deserialize<string>(req.Payload);
+                    return Ok(!string.IsNullOrEmpty(wolMac) && _backend.SendWakeOnLan(wolMac));
+                case "wifi_scan":
+                    return Ok(_backend.ScanWifiChannels());
+                case "geo_map":
+                    return Ok(_backend.GetGeoMapPoints());
+                case "geo_block":
+                    var gb = Deserialize<SetCountryBlockedCmd>(req.Payload);
+                    if (gb != null) _backend.SetCountryBlocked(gb.Code, gb.Blocked);
+                    return new IpcResponse(true);
+                case "anomalies_get":
+                    return Ok(_backend.GetAnomalies());
+                case "anomalies_clear":
+                    _backend.ClearAnomalies();
+                    return new IpcResponse(true);
+                case "auto_rules":
+                    return Ok(_backend.GetAutomationRules());
+                case "auto_upsert":
+                    var ar = Deserialize<AutomationRule>(req.Payload);
+                    if (ar != null) _backend.UpsertAutomationRule(ar);
+                    return new IpcResponse(true);
+                case "auto_remove":
+                    var arid = Deserialize<string>(req.Payload);
+                    if (arid != null) _backend.RemoveAutomationRule(arid);
+                    return new IpcResponse(true);
+                case "autopilot_get":
+                    return Ok(_backend.GetAutopilotStatus());
+                case "autopilot_set":
+                    var ap = Deserialize<ConfigureAutopilotCmd>(req.Payload);
+                    if (ap != null) _backend.ConfigureAutopilot(ap.GamingAutopilot, ap.SsidAutoProfile, ap.VpnKillSwitch);
+                    return new IpcResponse(true);
+                case "webhub_status":
+                    return Ok(_backend.GetWebHubStatus());
+                case "webhub_run":
+                    bool wr = Deserialize<bool>(req.Payload);
+                    return Ok(_backend.SetWebHubRunning(wr));
+                case "webhub_add_file":
+                    var wfp = Deserialize<string>(req.Payload);
+                    return Ok(_backend.AddWebHubSharedFile(wfp ?? ""));
+                case "webhub_remove_file":
+                    var wfid = Deserialize<string>(req.Payload);
+                    return Ok(_backend.RemoveWebHubSharedFile(wfid ?? ""));
                 default:
                     return new IpcResponse(false, Error: $"Unknown method: {req.Method}");
             }

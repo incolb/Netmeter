@@ -65,11 +65,13 @@
                                    Text="{Binding [limiter_kill_switch], Source={x:Static svc:Loc.Instance}}" />
                         <CheckBox x:Name="KillSwitchToggle" Style="{StaticResource Toggle}" Click="OnKillSwitchClick" />
                     </StackPanel>
-                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,14,0">
                         <TextBlock Style="{StaticResource Label}" Margin="0,0,8,0" VerticalAlignment="Center"
                                    Text="{Binding [limiter_ask], Source={x:Static svc:Loc.Instance}}" />
                         <CheckBox x:Name="AskToggle" Style="{StaticResource Toggle}" Click="OnAskClick" />
                     </StackPanel>
+                    <Button Style="{StaticResource PillButton}" Padding="10,4" FontSize="11.5" Click="OnOpenAutopilot"
+                            Content="⚡ Autopilot" />
                 </WrapPanel>
             </Border>
 
@@ -255,6 +257,16 @@
                             <v:GraphControl x:Name="AppMiniGraph" Height="64" Capacity="40" ShowGrid="True" />
                         </StackPanel>
                     </Border>
+
+                    <!-- Tezkor Ustuvorlik Yo'laklari (Priority Lanes) -->
+                    <TextBlock Style="{StaticResource Label}" Margin="0,12,0,6"
+                               Text="{Binding [limiter_priority], Source={x:Static svc:Loc.Instance}}" />
+                    <UniformGrid Columns="4" Margin="0,0,0,4">
+                        <Button Content="Kritik" Tag="0" Style="{StaticResource PillButton}" Padding="6,5" FontSize="11" Margin="0,0,4,0" Click="OnPriorityLaneClick" />
+                        <Button Content="Yuqori" Tag="10485760" Style="{StaticResource PillButton}" Padding="6,5" FontSize="11" Margin="0,0,4,0" Click="OnPriorityLaneClick" />
+                        <Button Content="Oddiy" Tag="2097152" Style="{StaticResource PillButton}" Padding="6,5" FontSize="11" Margin="0,0,4,0" Click="OnPriorityLaneClick" />
+                        <Button Content="Fon" Tag="262144" Style="{StaticResource PillButton}" Padding="6,5" FontSize="11" Click="OnPriorityLaneClick" />
+                    </UniformGrid>
 
                     <TextBlock Style="{StaticResource Label}" Margin="0,14,0,8"
                                Text="{Binding [col_period], Source={x:Static svc:Loc.Instance}}" />

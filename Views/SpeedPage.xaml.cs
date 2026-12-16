@@ -525,7 +525,7 @@ public partial class SpeedPage : UserControl
                 var orange = new SolidColorBrush(Color.FromRgb(0xFB, 0x92, 0x3C));
                 var emerald = new SolidColorBrush(Color.FromRgb(0x34, 0xD3, 0x99));
 
-                dc.DrawText(new FormattedText("NetMeter 3.0  •  Speed Test", CultureInfo.CurrentUICulture, FlowDirection.LeftToRight, tfBold, 20, white, 1.0), new Point(32, 26));
+                dc.DrawText(new FormattedText("NetMeter 4.0  •  Speed Test", CultureInfo.CurrentUICulture, FlowDirection.LeftToRight, tfBold, 20, white, 1.0), new Point(32, 26));
                 dc.DrawText(new FormattedText(DateTime.Now.ToString("yyyy-MM-dd HH:mm"), CultureInfo.CurrentUICulture, FlowDirection.LeftToRight, tfSemi, 13, muted, 1.0), new Point(w - 165, 31));
 
                 // 4 ta metrika kartasi
@@ -575,5 +575,109 @@ public partial class SpeedPage : UserControl
             ContentScroll.Effect = null;
             _blur = null;
         });
+    }
+
+    // ---------- 1-Click Network Doctor, Visual Traceroute & Game Server Radar ----------
+
+    private sealed record DoctorStepVm(string Stage, string Detail, string StatusIcon, Brush AccentBrush, Brush BorderBrush);
+    private sealed record GameServerVm(string Game, string Region, string PingLabel, Brush PingBrush, Brush BorderBrush, bool IsBest);
+
+    private CancellationTokenSource? _diagCts;
+
+    private async void OnRunTraceroute(object sender, RoutedEventArgs e)
+    {
+        string target = (TraceTargetBox.Text ?? "").Trim();
+        if (string.IsNullOrEmpty(target)) target = "1.1.1.1";
+
+        _diagCts?.Cancel();
+        _diagCts = new CancellationTokenSource(TimeSpan.FromSeconds(22));
+        TraceBtn.IsEnabled = false;
+        DiagSummaryText.Visibility = Visibility.Visible;
+        DiagSummaryText.Text = $"Traceroute -> {target} ...";
+        TraceView.SetHops(new List<TracerouteHop>());
+
+        try
+        {
+            var hops = await DiagnosticsService.RunTracerouteAsync(target, 14, _diagCts.Token);
+            TraceView.SetHops(hops);
+            DiagSummaryText.Text = $"Traceroute -> {target}: {hops.Count} hop";
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception ex) { DiagSummaryText.Text = ex.Message; }
+        finally { TraceBtn.IsEnabled = true; }
+    }
+
+    private async void OnRunDoctor(object sender, RoutedEventArgs e)
+    {
+        DoctorBtn.IsEnabled = false;
+        DiagSummaryText.Visibility = Visibility.Visible;
+        DiagSummaryText.Text = Loc.T("speed_doctor_running");
+        try
+        {
+            var steps = await DiagnosticsService.RunNetworkDoctorAsync(CancellationToken.None);
+            var okBrush = new SolidColorBrush(Color.FromRgb(0x10, 0xB9, 0x81));
+            var errBrush = new SolidColorBrush(Color.FromRgb(0xF8, 0x71, 0x71));
+            var okBorder = new SolidColorBrush(Color.FromArgb(0x66, 0x10, 0xB9, 0x81));
+            var errBorder = new SolidColorBrush(Color.FromArgb(0x88, 0xF8, 0x71, 0x71));
+
+            DoctorStepsList.ItemsSource = steps.Select(st => new DoctorStepVm(
+                st.Step,
+                st.Detail,
+                st.Ok ? (st.LatencyMs > 0 ? $"{st.LatencyMs} ms" : "OK") : "!",
+                st.Ok ? okBrush : errBrush,
+                st.Ok ? okBorder : errBorder)).ToList();
+
+            bool allOk = steps.All(s => s.Ok);
+            var failed = steps.FirstOrDefault(s => !s.Ok);
+            DiagSummaryText.Text = allOk
+                ? "✓ Adapter -> Router -> DNS -> Internet (100% OK)"
+                : $"! {failed?.Step}: {failed?.Detail}";
+            DiagSummaryText.Foreground = allOk ? okBrush : errBrush;
+        }
+        finally { DoctorBtn.IsEnabled = true; }
+    }
+
+    private async void OnRepairNet(object sender, RoutedEventArgs e)
+    {
+        RepairBtn.IsEnabled = false;
+        DiagSummaryText.Visibility = Visibility.Visible;
+        DiagSummaryText.Text = "DNS Flush...";
+        try
+        {
+            string msg = await Task.Run(DiagnosticsService.RepairNetworkQuick);
+            DiagSummaryText.Text = msg;
+            DiagSummaryText.Foreground = new SolidColorBrush(Color.FromRgb(0x10, 0xB9, 0x81));
+        }
+        finally { RepairBtn.IsEnabled = true; }
+    }
+
+    private async void OnScanGameServers(object sender, RoutedEventArgs e)
+    {
+        GameScanBtn.IsEnabled = false;
+        GameServersHint.Text = Loc.T("radar_scanning");
+        try
+        {
+            var results = await DiagnosticsService.ScanGameServersAsync(CancellationToken.None);
+            GameServersList.ItemsSource = results.Select(r =>
+            {
+                bool ok = r.PingMs > 0;
+                Color c = !ok ? Color.FromRgb(0x94, 0xA3, 0xB8)
+                    : r.PingMs < 60 ? Color.FromRgb(0x10, 0xB9, 0x81)
+                    : r.PingMs < 110 ? Color.FromRgb(0xF5, 0x9E, 0x0B)
+                    : Color.FromRgb(0xF8, 0x71, 0x71);
+                var border = r.IsBest
+                    ? new SolidColorBrush(Color.FromArgb(0x99, 0x10, 0xB9, 0x81))
+                    : (Brush)FindResource("CardBorder");
+                return new GameServerVm(
+                    r.Game,
+                    r.Region,
+                    ok ? $"{r.PingMs} ms" : "—",
+                    new SolidColorBrush(c),
+                    border,
+                    r.IsBest);
+            }).ToList();
+            GameServersHint.Visibility = Visibility.Collapsed;
+        }
+        finally { GameScanBtn.IsEnabled = true; }
     }
 }

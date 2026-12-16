@@ -1,6 +1,6 @@
-# NetMeter 3.3.0 — Loyiha Holati
+# NetMeter 4.0.0 — Loyiha Holati
 
-- **Arxitektura:** `NetMeter.sln` (4 ta loyiha: `NetMeter.Core`, `NetMeter.Service`, `NetMeter`, `NetMeter.Tests`), `Version=3.3.0`.
+- **Arxitektura:** `NetMeter.sln` (4 ta loyiha: `NetMeter.Core`, `NetMeter.Service`, `NetMeter`, `NetMeter.Tests`), `Version=4.0.0`.
 - **Ma'lumotlar bazasi:** SQLite WAL (`NetMeterDb`) + `AppPaths.MigrateLegacyData()` (`%ProgramData%\NetMeter`, `AuthenticatedUserSid` Modify ACL) + `ImportLegacyJsonIfEmpty()` + `EnsureColumnNames()`.
 - **NetLimiter 2.1 (Ravon va Aniq):**
   - `WinDivertEngine`: 5-tuple bog'lanish, big-endian port konvertatsiyasi (`HostPort`), oldindan ochiq ulanishlarni ham `ActiveConnectionsService` orqali darhol tutish.
@@ -65,4 +65,19 @@
     - Hardcode `.mp4` pre-roll videolarni `16x` tezlatib `ended` hodisasi beradi, "Пропустить через N сек" / "Skip" tugmalarini blokdan ochib avtomatik bosadi, YouTube `adPlacements` ni kesadi va MDH video-ad tarmoqlarini (`videonow`, `buzzoola`, `nativeroll`, `viqeo`, `uniontraff`, `adspyglass`, `exosrv`, `*/vast*`, `*/preroll*`) yadro darajasida bloklaydi.
   - **Soddalashtirilgan `ShieldPage` (Umumiy | Kengaytirilgan):** 4 ta aniq 1-klik **Himoya Darajasi** (`Asosiy` / `Kuchli` / `Terminator` / `Oila (Anti-Porn)`); barcha murakkab sozlamalar `Kengaytirilgan` qismiga tartibli ko'chirildi.
   - **Modulli & Optimallashtirilgan Backend (`PacketPipeline` + `IPacketInspector` + Lock-Free `_cfgSnap`):** har bir paket lock olmasdan tekshiriladi; kelajakdagi yirik modullar (GeoIP xarita, LAN Radar, Anomaly Detektor, QoS) `IPacketInspector` plagin sifatida to'g'ridan-to'g'ri ulanadi; 90 kunlik DB tozalash va 6 soatlik fon scheduler qo'shildi.
-- **Testlar:** `dotnet test -c Release` — 18/18 o'tdi (0 xato, 0 ogohlantirish).
+- **NetMeter 4.0.0 — 14 ta Vizual, Interaktiv & Kiber-Boshqaruv Yangiligi:**
+  1. **Bento "Boshqaruv Markazi" (`HomePage` + `HealthRingControl`):** 0–100 Tarmoq salomatligi halqasi, 1-klik Rejimlar, jonli grafik, Kechagiga nisbatan `%` va oylik prognoz.
+  2. **LAN Radar & Wi-Fi Kanal Analizatori (`LanRadarService` + `LanTopologyControl` + `RadarPage`):** interaktiv yulduzli LAN xaritasi, MAC OUI vendor aniqlash, Ishonchli qurilmalar (`lan_devices`), begona qurilma ogohlantirishi, Wake-on-LAN (`UDP:9`), TCP port skaneri va Wi-Fi eng bo'sh kanal tavsiyasi.
+  3. **Gaming/Call Autopilot & SSID Hotspot Auto-Profile (`AutomationEngine` + `SecurityPage` + `LimiterPage`):** o'yin/Zoom/Discord ishga tushganda avtomatik `Gaming` profili + 1-klik Ustuvorlik yo'laklari (`Kritik / Yuqori / Oddiy / Fon`).
+  4. **Vizual Multi-Hop Traceroute & 1-Klik "Network Doctor" (`DiagnosticsService` + `TracerouteControl` + `SpeedPage`):** `Adapter -> Router -> DNS -> Internet` diagnostikasi, `DNS Flush` va tugunli traceroute zanjiri.
+  5. **Gaming Click-Through HUD (`WidgetWindow` + `WS_EX_TRANSPARENT`):** to'liq ekranli o'yin ustida ham o'q uzishga xalaqit bermaydigan shaffof tezlik HUD.
+  6. **Telefon Masofaviy Boshqaruv Paneli (`LocalWebHubService` + `QrCodeControl` + `RadarPage`):** tokenli `HttpListener` dark-glass web paneli + sof C# ISO/IEC 18004 QR kodi.
+  7. **Global Kiber-Xarita & GeoFirewall (`GeoFirewallService` + `GeoFirewallPacketInspector` + `WorldMapControl` + `SecurityPage`):** jonli Bezier yoylari bilan dunyo xaritasi va davlatni bosib yadro darajasida bloklash (`geo_blocked_countries`).
+  8. **"Night Watch" Anomaliya Detektori (`AnomalyDetectorService` + `SecurityPage`):** shubhali portlar, Temp/Public `.exe`, tungi yuqori upload va yangi ilovalarni aniqlash + 1 klikda bloklash.
+  9. **Vizual `IF -> THEN` Avtomatlashtirish (`AutomationEngine` + `automation_rules` + `SecurityPage`):** yuklab olish tugashi, tarif `%`, VPN uzilishi, hotspot shartlariga ko'ra profil/Kill Switch/Sleep/Shutdown.
+  10. **24s "Time-Travel" Slayderi (`StatsPage`):** har bir daqiqadagi tarixiy `↓ / ↑` tezlikni ko'rish.
+  11. **O'yin Serverlari Ping Radari (`DiagnosticsService.ScanGameServersAsync` + `SpeedPage`):** CS2, Dota 2, Valorant, PUBG, Telegram va Cloudflare bo'ylab `★ BEST` serverni topish.
+  12. **VPN Guard + Avto VPN Kill Switch + DNS/IP Leak Test (`HomePage` + `DiagnosticsService`):** VPN adapter nazorati va uzilganda avtomatik Kill Switch.
+  13. **Fokus & Pomodoro "Digital Detox" Taymeri (`HomePage`):** 25/45/60 daqiqa davomida DNS Shield orqali ijtimoiy tarmoqlarni avtomatik bloklash.
+  14. **LAN AirDrop (`LocalWebHubService` + `RadarPage`):** Kompyuter ↔ Telefon o'rtasida Drag & Drop + QR kod orqali kabelsiz fayl almashish.
+- **Testlar:** `dotnet test -c Release` — 19/19 o'tdi (0 xato, 0 ogohlantirish).

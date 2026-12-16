@@ -68,6 +68,23 @@ public partial class LimiterPage : UserControl
 
     private void OnRestartAdmin(object sender, RoutedEventArgs e) => _app.RestartAsAdmin();
 
+    private void OnOpenAutopilot(object sender, RoutedEventArgs e) => _app.OpenDashboard(DashboardPage.Security);
+
+    private async void OnPriorityLaneClick(object sender, RoutedEventArgs e)
+    {
+        var row = Selected;
+        if (row == null || sender is not FrameworkElement { Tag: string s } || !long.TryParse(s, out long bps)) return;
+        var rule = FindRule(row.Name) ?? new LimitRule { App = row.Name };
+        rule.ExePath = row.Path ?? rule.ExePath ?? "";
+        rule.DownloadCapBps = bps;
+        rule.UploadCapBps = bps > 0 ? Math.Max(65536, bps / 2) : 0;
+        rule.Enabled = true;
+        await Task.Run(() => _app.Backend.UpsertRule(rule));
+        await _app.RefreshSnapshotAsync();
+        OnSelectionChanged(RowsList, null!);
+        Status(Loc.T("limiter_saved"));
+    }
+
     private LimitRule? FindRule(string app)
     {
         var snap = _app.LatestSnapshot;

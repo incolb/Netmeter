@@ -233,6 +233,7 @@ public partial class StatsPage : UserControl
         Sync(BuildRows(store, unit, today));
         EmptyText.Visibility = _rows.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
         UpdateChart(store);
+        UpdateTimeTravel();
     }
 
     private void RefreshPlanAndUptime(UsageStore store, DateTime today)
@@ -460,5 +461,19 @@ public partial class StatsPage : UserControl
         }
         while (_rows.Count > src.Count)
             _rows.RemoveAt(_rows.Count - 1);
+    }
+
+    private void OnTimeTravelChanged(object sender, RoutedPropertyChangedEventArgs<double> e) => UpdateTimeTravel();
+
+    private void UpdateTimeTravel()
+    {
+        if (TimeTravelSlider == null || ScrubberTimeText == null || ScrubberSpeedText == null) return;
+        int idx = Math.Clamp((int)Math.Round(TimeTravelSlider.Value), 0, MinuteHistory.Capacity - 1);
+        var (downArr, upArr) = _app.Minutes.Last(MinuteHistory.Capacity, DateTime.UtcNow);
+        double d = idx < downArr.Length ? downArr[idx] : 0;
+        double u = idx < upArr.Length ? upArr[idx] : 0;
+        var dt = DateTime.Now.AddMinutes(-(MinuteHistory.Capacity - 1 - idx));
+        ScrubberTimeText.Text = dt.ToString("dd.MM HH:mm", CultureInfo.InvariantCulture);
+        ScrubberSpeedText.Text = $"↓ {Format.Speed(d, _app.Settings.SpeedUnit)}  ·  ↑ {Format.Speed(u, _app.Settings.SpeedUnit)}";
     }
 }

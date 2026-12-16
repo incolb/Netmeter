@@ -37,7 +37,7 @@ public sealed class WinDivertEngine : IDisposable
     public string? Error { get; private set; }
     public PacketPipeline Pipeline => _pipeline;
 
-    public WinDivertEngine(PacketShaper shaper, DnsMap dns, DnsShieldEngine? shield = null)
+    public WinDivertEngine(PacketShaper shaper, DnsMap dns, DnsShieldEngine? shield = null, GeoFirewallService? geo = null)
     {
         _shaper = shaper;
         _dns = dns;
@@ -47,6 +47,8 @@ public sealed class WinDivertEngine : IDisposable
             _pipeline.Register(new DnsShieldPacketInspector(_shield));
             _pipeline.Register(new WebAdTerminatorInspector(_shield, _dns));
         }
+        if (geo != null)
+            _pipeline.Register(new GeoFirewallPacketInspector(geo));
     }
 
     public bool Start()
