@@ -112,7 +112,60 @@ public static class UpdateChecker
         }
     }
 
-    /// <summary>GitHub Releases API orqali yangi versiyani tekshiradi va tarmoq/HTTP xatolarini aniq ajratadi.</summary>
+    /// <summary>
+    /// GitHub API rate-limit (403/429) bo'lganda https://github.com/{repo}/releases/latest redirect manzilidan
+    /// (.../releases/tag/vX.Y.Z) versiyani va standart reliz fayllari havolalarini ajratib oladi.
+    /// </summary>
+    public static UpdateInfo? ParseRedirectLocation(string? location, string repo, string currentVersion)
+    {
+        if (string.IsNullOrWhiteSpace(location) || string.IsNullOrWhiteSpace(repo)) return null;
+        const string marker = "/releases/tag/";
+        int idx = location.IndexOf(marker, StringComparison.OrdinalIgnoreCase);
+        if (idx < 0) return null;
+
+        string tag = location[(idx + marker.Length)..].Trim().TrimEnd('/');
+        int q = tag.IndexOfAny(['?', '#']);
+        if (q >= 0) tag = tag[..q];
+        if (!IsNewer(currentVersion, tag)) return null;
+
+        string cleanRepo = repo.Trim().Trim('/');
+        string tagUrl = $"https://github.com/{cleanRepo}/releases/tag/{tag}";
+        string dlBase = $"https://github.com/{cleanRepo}/releases/download/{tag}";
+        return new UpdateInfo(
+            tag.TrimStart('v', 'V'),
+            tagUrl,
+            "",
+            $"{dlBase}/NetMeter-Installer.exe",
+            $"{dlBase}/NetMeter-Update.zip",
+            $"{dlBase}/SHA256.txt");
+    }
+
+    private static async Task<UpdateCheckResult> CheckViaRedirectAsync(string repo, string currentVersion, CancellationToken ct)
+    {
+        try
+        {
+            using var handler = new HttpClientHandler { AllowAutoRedirect = false };
+            using var client = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(12) };
+            using var req = new HttpRequestMessage(HttpMethod.Get, $"https://github.com/{repo.Trim()}/releases/latest");
+            req.Headers.UserAgent.ParseAdd(UserAgent);
+            using var resp = await client.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
+            int code = (int)resp.StatusCode;
+            if (code is >= 300 and < 400 && resp.Headers.Location != null)
+            {
+                string loc = resp.Headers.Location.IsAbsoluteUri
+                    ? resp.Headers.Location.AbsoluteUri
+                    : $"https://github.com{resp.Headers.Location}";
+                return new UpdateCheckResult(true, ParseRedirectLocation(loc, repo, currentVersion));
+            }
+            return new UpdateCheckResult(false, Error: $"HTTP {code} ({resp.ReasonPhrase})");
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or OperationCanceledException)
+        {
+            return new UpdateCheckResult(false, Error: ex.Message);
+        }
+    }
+
+    /// <summary>GitHub Releases API orqali yangi versiyani tekshiradi; API rate-limit bo'lsa redirect orqali davom etadi.</summary>
     public static async Task<UpdateCheckResult> CheckDetailedAsync(string repo, string currentVersion, HttpClient? http = null, CancellationToken ct = default)
     {
         if (string.IsNullOrWhiteSpace(repo) || !repo.Contains('/'))
@@ -125,6 +178,8 @@ public static class UpdateChecker
             using var req = new HttpRequestMessage(HttpMethod.Get, $"https://api.github.com/repos/{repo.Trim()}/releases/latest");
             req.Headers.UserAgent.ParseAdd(UserAgent);
             using var resp = await http.SendAsync(req, ct).ConfigureAwait(false);
+            if ((int)resp.StatusCode is 403 or 429 && own)
+                return await CheckViaRedirectAsync(repo, currentVersion, ct).ConfigureAwait(false);
             if (!resp.IsSuccessStatusCode)
                 return new UpdateCheckResult(false, Error: $"HTTP {(int)resp.StatusCode} ({resp.ReasonPhrase})");
 

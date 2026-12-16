@@ -365,6 +365,13 @@ public sealed class CoreTests : IDisposable
         var badRepo = await UpdateChecker.CheckDetailedAsync("invalid_repo_without_slash", "2.1.0");
         Assert.False(badRepo.Ok);
         Assert.NotNull(badRepo.Error);
+
+        var redir = UpdateChecker.ParseRedirectLocation("https://github.com/incolb/Netmeter/releases/tag/v2.1.1", "incolb/Netmeter", "2.1.0");
+        Assert.NotNull(redir);
+        Assert.Equal("2.1.1", redir!.Version);
+        Assert.Equal("https://github.com/incolb/Netmeter/releases/download/v2.1.1/NetMeter-Update.zip", redir.UpdateZipUrl);
+        Assert.Equal("https://github.com/incolb/Netmeter/releases/download/v2.1.1/SHA256.txt", redir.Sha256Url);
+        Assert.Null(UpdateChecker.ParseRedirectLocation("https://github.com/incolb/Netmeter/releases/tag/v2.1.1", "incolb/Netmeter", "2.1.1"));
     }
 
     [Fact]
