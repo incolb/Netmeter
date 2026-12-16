@@ -226,12 +226,14 @@ public sealed class IndicatorView : Border
             Background = Frozen(bg1);
         }
 
-        if (style == WidgetStyle.Neumorphism)
+        if (style == WidgetStyle.Neumorphism || style == WidgetStyle.LiquidGlass || style == WidgetStyle.Glass)
         {
             Color tl = ParseColor(look.Border, Colors.White);
-            Color br = ParseColor(look.ShadowColor, Colors.Gray);
+            Color br = style == WidgetStyle.Neumorphism
+                ? ParseColor(look.ShadowColor, Colors.Gray)
+                : Color.FromArgb((byte)(tl.A * 0.45), tl.R, tl.G, tl.B);
             var bevel = new LinearGradientBrush { StartPoint = new Point(0, 0), EndPoint = new Point(1, 1) };
-            bevel.GradientStops.Add(new GradientStop(Color.FromArgb(230, tl.R, tl.G, tl.B), 0.0));
+            bevel.GradientStops.Add(new GradientStop(Color.FromArgb(235, tl.R, tl.G, tl.B), 0.0));
             bevel.GradientStops.Add(new GradientStop(Color.FromArgb(140, br.R, br.G, br.B), 1.0));
             bevel.Freeze();
             BorderBrush = bevel;

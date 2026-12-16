@@ -7,9 +7,12 @@ namespace TrafficMonitor.Views;
 
 public sealed record ChartPoint(string Label, double Value);
 
+public enum StatsChartMode { Line, Bars }
+
 /// <summary>
-/// Statistika chizig'i: har bir nuqta bitta kun, hafta yoki oy. Nuqta ustiga olib borilsa yoki bosilsa, yonidagi panel uning ma'lumotini ko'rsatadi.
-/// Nuqtalardan pastga nuqtali yo'naltiruvchi chiziqlar tushadi; chiziq silliq yoki burchakli (sozlamadan).
+/// Infografik statistika grafigi:
+/// - Line rejimi: silliq to'lqinli chiziq, vertikal gradient to'ldirish va faol nuqta ustida uchib turuvchi qiymat nishonchasi (callout pill).
+/// - Bars rejimi: shtrixli fon yo'lakli yumaloq ustunlar (2- va 6-skreenshot uslubida) va faol ustun ajratilishi.
 /// </summary>
 public sealed class StatsChart : FrameworkElement
 {
@@ -18,6 +21,8 @@ public sealed class StatsChart : FrameworkElement
 
     public int SelectedIndex { get; private set; } = -1;
     public bool Smooth { get; set; } = true;
+    public StatsChartMode Mode { get; set; } = StatsChartMode.Line;
+    public Func<double, string>? ValueFormatter { get; set; }
 
     /// <summary>Panel ko'rsatishi kerak bo'lgan nuqta o'zgardi (sichqoncha ustida, yoki bosilgan nuqta).</summary>
     public event Action<int>? ActiveChanged;
@@ -49,9 +54,18 @@ public sealed class StatsChart : FrameworkElement
         Raise();
     }
 
-    private const double PadL = 18, PadR = 18, PadT = 16, PadB = 28;
+    private const double PadL = 22, PadR = 22, PadT = 28, PadB = 28;
 
-    private double X(int i, double w) => _pts.Count == 1 ? w / 2 : PadL + (w - PadL - PadR) * i / (_pts.Count - 1.0);
+    private double X(int i, double w)
+    {
+        if (_pts.Count == 1) return w / 2;
+        if (Mode == StatsChartMode.Bars)
+        {
+            double slot = (w - PadL - PadR) / _pts.Count;
+            return PadL + slot * (i + 0.5);
+        }
+        return PadL + (w - PadL - PadR) * i / (_pts.Count - 1.0);
+    }
 
     private int Nearest(double x)
     {
@@ -76,14 +90,35 @@ public sealed class StatsChart : FrameworkElement
 
     private void Raise() => ActiveChanged?.Invoke(ActiveIndex);
 
+    private static DrawingBrush CreateHatchBrush(Brush strokeBrush)
+    {
+        var g = new GeometryGroup();
+        g.Children.Add(new LineGeometry(new Point(0, 8), new Point(8, 0)));
+        g.Children.Add(new LineGeometry(new Point(-4, 4), new Point(4, -4)));
+        g.Children.Add(new LineGeometry(new Point(4, 12), new Point(12, 4)));
+        var pen = new Pen(strokeBrush, 1.2);
+        var drawing = new GeometryDrawing(null, pen, g);
+        drawing.Freeze();
+        var brush = new DrawingBrush(drawing)
+        {
+            TileMode = TileMode.Tile,
+            Viewport = new Rect(0, 0, 8, 8),
+            ViewportUnits = BrushMappingMode.Absolute
+        };
+        brush.Freeze();
+        return brush;
+    }
+
     protected override void OnRender(DrawingContext dc)
     {
         double w = ActualWidth, h = ActualHeight;
-        dc.DrawRectangle(Background, null, new Rect(0, 0, w, h)); // butun maydon sichqonchaga javob bersin
+        dc.DrawRectangle(Background, null, new Rect(0, 0, w, h));
         if (w < 60 || h < 60 || _pts.Count == 0) return;
 
         Brush accent = TryFindResource("Accent") as Brush ?? Brushes.DeepSkyBlue;
+        Brush accentText = TryFindResource("AccentText") as Brush ?? Brushes.White;
         Brush rowLine = TryFindResource("RowLine") as Brush ?? Brushes.Gray;
+        Brush segBg = TryFindResource("SegBg") as Brush ?? Brushes.DarkGray;
         Brush text2 = TryFindResource("TextSecondary") as Brush ?? Brushes.Gray;
         Brush card = TryFindResource("Card") as Brush ?? Brushes.Black;
 
@@ -96,70 +131,146 @@ public sealed class StatsChart : FrameworkElement
         for (int i = 0; i <= 3; i++)
         {
             double y = baseY - (baseY - top) * i / 3.0;
+            dc.PushOpacity(0.6);
             dc.DrawLine(gridPen, new Point(PadL - 6, y), new Point(w - PadR + 6, y));
-        }
-
-        var pts = new Point[_pts.Count];
-        for (int i = 0; i < pts.Length; i++) pts[i] = new Point(X(i, w), Y(_pts[i].Value));
-
-        // Soya (to'ldirish) va chiziq
-        if (pts.Length > 1)
-        {
-            var area = new StreamGeometry();
-            using (var ctx = area.Open())
-            {
-                ctx.BeginFigure(new Point(pts[0].X, baseY), true, true);
-                ctx.LineTo(pts[0], false, false);
-                CurveDrawing.Append(ctx, pts, Smooth, top, baseY, false);
-                ctx.LineTo(new Point(pts[^1].X, baseY), false, false);
-            }
-            area.Freeze();
-            dc.PushOpacity(0.16);
-            dc.DrawGeometry(accent, null, area);
             dc.Pop();
-
-            var line = new StreamGeometry();
-            using (var ctx = line.Open())
-            {
-                ctx.BeginFigure(pts[0], false, false);
-                CurveDrawing.Append(ctx, pts, Smooth, top, baseY, true);
-            }
-            line.Freeze();
-            dc.DrawGeometry(null, new Pen(accent, 2.6) { LineJoin = PenLineJoin.Round, StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round }, line);
         }
 
-        // Nuqtalardan pastga nuqtali yo'naltiruvchi chiziqlar
-        var guide = new Pen(accent, 1.2) { DashStyle = DashStyles.Dot };
         int active = ActiveIndex;
-        for (int i = 0; i < pts.Length; i++)
-        {
-            dc.PushOpacity(i == active ? 0.9 : 0.4);
-            dc.DrawLine(guide, new Point(pts[i].X, pts[i].Y + 6), new Point(pts[i].X, baseY));
-            dc.Pop();
-        }
+        double pd = VisualTreeHelper.GetDpi(this).PixelsPerDip;
+        Point activeAnchor = default;
 
-        // Nuqtalar: faol nuqta kattaroq va halqali
-        for (int i = 0; i < pts.Length; i++)
+        if (Mode == StatsChartMode.Bars)
         {
-            bool on = i == active;
-            if (on)
+            double slot = (w - PadL - PadR) / Math.Max(1, _pts.Count);
+            double barW = Math.Clamp(slot * 0.62, 10, 44);
+            double r = Math.Min(8, barW / 3.2);
+            double trackH = Math.Max(10, baseY - top);
+            var hatch = CreateHatchBrush(rowLine);
+
+            for (int i = 0; i < _pts.Count; i++)
             {
-                dc.PushOpacity(0.25);
-                dc.DrawEllipse(accent, null, pts[i], 11, 11);
+                double cx = X(i, w);
+                double left = cx - barW / 2;
+                bool on = i == active;
+
+                // Shtrixli fon yo'lagi (6-skreenshot "Tasks progress" + 2-skreenshot "Orders")
+                var trackRect = new Rect(left, top, barW, trackH);
+                dc.PushOpacity(on ? 0.85 : 0.45);
+                dc.DrawRoundedRectangle(segBg, null, trackRect, r, r);
+                dc.DrawRoundedRectangle(hatch, null, trackRect, r, r);
+                dc.Pop();
+
+                double yVal = Y(_pts[i].Value);
+                double valH = Math.Max(0, baseY - yVal);
+                if (valH > 1)
+                {
+                    double clampedH = Math.Max(r * 1.4, valH);
+                    double barTop = Math.Max(top, baseY - clampedH);
+                    var barRect = new Rect(left, barTop, barW, baseY - barTop);
+                    double ratio = _pts[i].Value / max;
+                    dc.PushOpacity(on ? 1.0 : 0.36 + 0.42 * ratio);
+                    dc.DrawRoundedRectangle(accent, null, barRect, r, r);
+                    dc.Pop();
+                    if (on) activeAnchor = new Point(cx, barTop);
+                }
+                else if (on)
+                {
+                    activeAnchor = new Point(cx, baseY - 6);
+                }
+            }
+        }
+        else
+        {
+            var pts = new Point[_pts.Count];
+            for (int i = 0; i < pts.Length; i++) pts[i] = new Point(X(i, w), Y(_pts[i].Value));
+
+            if (pts.Length > 1)
+            {
+                var area = new StreamGeometry();
+                using (var ctx = area.Open())
+                {
+                    ctx.BeginFigure(new Point(pts[0].X, baseY), true, true);
+                    ctx.LineTo(pts[0], false, false);
+                    CurveDrawing.Append(ctx, pts, Smooth, top, baseY, false);
+                    ctx.LineTo(new Point(pts[^1].X, baseY), false, false);
+                }
+                area.Freeze();
+
+                // Silliq vertikal gradient to'ldirish (2- va 6-skreenshot uslubida)
+                Color acColor = accent is SolidColorBrush sb ? sb.Color : Colors.DeepSkyBlue;
+                var fillGrad = new LinearGradientBrush(
+                    Color.FromArgb(66, acColor.R, acColor.G, acColor.B),
+                    Color.FromArgb(4, acColor.R, acColor.G, acColor.B),
+                    90);
+                fillGrad.Freeze();
+                dc.DrawGeometry(fillGrad, null, area);
+
+                var line = new StreamGeometry();
+                using (var ctx = line.Open())
+                {
+                    ctx.BeginFigure(pts[0], false, false);
+                    CurveDrawing.Append(ctx, pts, Smooth, top, baseY, true);
+                }
+                line.Freeze();
+                dc.DrawGeometry(null, new Pen(accent, 2.6) { LineJoin = PenLineJoin.Round, StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round }, line);
+            }
+
+            // Nuqtalardan pastga nuqtali yo'naltiruvchi chiziqlar
+            var guide = new Pen(accent, 1.2) { DashStyle = DashStyles.Dot };
+            for (int i = 0; i < pts.Length; i++)
+            {
+                dc.PushOpacity(i == active ? 0.85 : 0.28);
+                dc.DrawLine(guide, new Point(pts[i].X, pts[i].Y + 6), new Point(pts[i].X, baseY));
                 dc.Pop();
             }
-            dc.DrawEllipse(accent, on ? new Pen(card, 2) : null, pts[i], on ? 6.5 : 4.5, on ? 6.5 : 4.5);
+
+            // Nuqtalar: faol nuqta halqali va nurli
+            for (int i = 0; i < pts.Length; i++)
+            {
+                bool on = i == active;
+                if (on)
+                {
+                    dc.PushOpacity(0.24);
+                    dc.DrawEllipse(accent, null, pts[i], 11, 11);
+                    dc.Pop();
+                    dc.DrawEllipse(card, new Pen(accent, 2.8), pts[i], 5.8, 5.8);
+                    activeAnchor = pts[i];
+                }
+                else
+                {
+                    dc.DrawEllipse(accent, null, pts[i], 3.8, 3.8);
+                }
+            }
         }
 
-        // Pastki yozuvlar: nuqtalar zich bo'lsa, ba'zilari tashlab ketiladi
-        double pxPerPoint = pts.Length > 1 ? (w - PadL - PadR) / (pts.Length - 1) : w;
-        int step = Math.Max(1, (int)Math.Ceiling(48 / Math.Max(1, pxPerPoint)));
-        double pd = VisualTreeHelper.GetDpi(this).PixelsPerDip;
-        for (int i = pts.Length - 1; i >= 0; i -= step)
+        // Faol nuqta / ustun ustida uchib turuvchi qiymat nishonchasi (6-skreenshot "16th Nov" callout pill)
+        if (active >= 0 && active < _pts.Count)
         {
+            string badgeStr = ValueFormatter != null
+                ? $"{_pts[active].Label} · {ValueFormatter(_pts[active].Value)}"
+                : _pts[active].Label;
+            var badgeText = new FormattedText(badgeStr, CultureInfo.CurrentUICulture, FlowDirection.LeftToRight,
+                new Typeface(new FontFamily("Segoe UI"), FontStyles.Normal, FontWeights.SemiBold, FontStretches.Normal),
+                11, accentText, pd);
+            double bw = badgeText.Width + 16;
+            double bh = badgeText.Height + 6;
+            double bx = Math.Clamp(activeAnchor.X - bw / 2, 4, Math.Max(4, w - bw - 4));
+            double by = Math.Max(2, activeAnchor.Y - bh - 10);
+            dc.DrawRoundedRectangle(accent, null, new Rect(bx, by, bw, bh), bh / 2, bh / 2);
+            dc.DrawText(badgeText, new Point(bx + 8, by + 3));
+        }
+
+        // Pastki yozuvlar
+        double pxPerPoint = _pts.Count > 1 ? (w - PadL - PadR) / (_pts.Count - 1) : w;
+        int step = Math.Max(1, (int)Math.Ceiling(48 / Math.Max(1, pxPerPoint)));
+        for (int i = _pts.Count - 1; i >= 0; i -= step)
+        {
+            bool on = i == active;
             var t = new FormattedText(_pts[i].Label, CultureInfo.CurrentUICulture, FlowDirection.LeftToRight,
-                new Typeface("Segoe UI"), 11, i == active ? accent : text2, pd);
-            double x = Math.Clamp(pts[i].X - t.Width / 2, 0, w - t.Width);
+                new Typeface(new FontFamily("Segoe UI"), FontStyles.Normal, on ? FontWeights.Bold : FontWeights.Normal, FontStretches.Normal),
+                11, on ? accent : text2, pd);
+            double x = Math.Clamp(X(i, w) - t.Width / 2, 0, w - t.Width);
             dc.DrawText(t, new Point(x, baseY + 8));
         }
     }

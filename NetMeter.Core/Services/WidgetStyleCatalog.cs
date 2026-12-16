@@ -16,6 +16,7 @@ public static class WidgetStyleCatalog
     public static string DisplayName(WidgetStyle s) => s switch
     {
         WidgetStyle.Glass => "Glass",
+        WidgetStyle.LiquidGlass => "Liquid Glass",
         WidgetStyle.Solid => "Solid",
         WidgetStyle.Transparent => "Transparent",
         WidgetStyle.Pill => "Pill",
@@ -40,8 +41,11 @@ public static class WidgetStyleCatalog
     public static WidgetLook Get(WidgetStyle style, bool night) => style switch
     {
         WidgetStyle.Glass => night
-            ? L("#A61B2030", "#38FFFFFF", 1, 10, 8, 3, blur: 14, shadowOp: 0.35)
-            : L("#B8FFFFFF", "#33000000", 1, 10, 8, 3, blur: 14, shadowOp: 0.18, shadowColor: "#4B5563"),
+            ? L("#B01B2236", "#58FFFFFF", 1.25, 12, 9, 3, blur: 18, shadowOp: 0.40)
+            : L("#C8FFFFFF", "#80FFFFFF", 1.25, 12, 9, 3, blur: 18, shadowOp: 0.20, shadowColor: "#4B5563"),
+        WidgetStyle.LiquidGlass => night
+            ? L("#B8121622", "#88FFFFFF", 1.4, 16, 11, 4, bg2: "#A0242B3D", angle: 135, blur: 20, shadowOp: 0.48, shadowColor: "#000000")
+            : L("#D8F5F7FA", "#FFFFFFFF", 1.4, 16, 11, 4, bg2: "#C0D7DDE8", angle: 135, blur: 18, shadowOp: 0.22, shadowColor: "#545E70"),
         WidgetStyle.Solid => night
             ? L("#FF14171F", "#FF2A2F3A", 1, 6, 8, 3)
             : L("#FFF4F6FA", "#FFD5DAE3", 1, 6, 8, 3),

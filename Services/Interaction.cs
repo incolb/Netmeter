@@ -68,27 +68,31 @@ public static class Interaction
 
     // ---------- tugmalar ----------
 
+    private static bool SkipScale(FrameworkElement fe) =>
+        fe is GridViewColumnHeader ||
+        (fe is Button b && b.Style != null && ReferenceEquals(b.Style, Application.Current?.TryFindResource("SectionHeader")));
+
     private static void OnDown(object sender, MouseButtonEventArgs e)
     {
-        if (!Motion.Enabled || sender is not FrameworkElement fe || !fe.IsEnabled) return;
+        if (!Motion.Enabled || sender is not FrameworkElement fe || !fe.IsEnabled || SkipScale(fe)) return;
         ScaleTo(fe, 0.955, 90, Out);
     }
 
     private static void OnUp(object sender, MouseButtonEventArgs e)
     {
-        if (!Motion.Enabled || sender is not FrameworkElement fe) return;
+        if (!Motion.Enabled || sender is not FrameworkElement fe || SkipScale(fe)) return;
         ScaleTo(fe, fe.IsMouseOver ? 1.03 : 1.0, 260, Bounce);
     }
 
     private static void OnEnter(object sender, MouseEventArgs e)
     {
-        if (!Motion.Enabled || sender is not FrameworkElement fe || !fe.IsEnabled) return;
+        if (!Motion.Enabled || sender is not FrameworkElement fe || !fe.IsEnabled || SkipScale(fe)) return;
         ScaleTo(fe, 1.03, 140, Out);
     }
 
     private static void OnLeave(object sender, MouseEventArgs e)
     {
-        if (!Motion.Enabled || sender is not FrameworkElement fe) return;
+        if (!Motion.Enabled || sender is not FrameworkElement fe || SkipScale(fe)) return;
         ScaleTo(fe, 1.0, 180, Out);
     }
 

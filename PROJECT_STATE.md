@@ -1,6 +1,6 @@
-# NetMeter 2.2.0 — Loyiha Holati
+# NetMeter 2.3.0 — Loyiha Holati
 
-- **Arxitektura:** `NetMeter.sln` (4 ta loyiha: `NetMeter.Core`, `NetMeter.Service`, `NetMeter`, `NetMeter.Tests`), `Version=2.2.0`.
+- **Arxitektura:** `NetMeter.sln` (4 ta loyiha: `NetMeter.Core`, `NetMeter.Service`, `NetMeter`, `NetMeter.Tests`), `Version=2.3.0`.
 - **Ma'lumotlar bazasi:** SQLite WAL (`NetMeterDb`) + `AppPaths.MigrateLegacyData()` (`%ProgramData%\NetMeter`, `AuthenticatedUserSid` Modify ACL) + `ImportLegacyJsonIfEmpty()` + `EnsureColumnNames()`.
 - **NetLimiter 2.1 (Ravon va Aniq):**
   - `WinDivertEngine`: 5-tuple bog'lanish, big-endian port konvertatsiyasi (`HostPort`), oldindan ochiq ulanishlarni ham `ActiveConnectionsService` orqali darhol tutish.
@@ -23,4 +23,8 @@
 - **Yangi UI/UX uslublari (Neumorphism & Monochrome UI):**
   - `UiStyle.Neumorphism` & `WidgetStyle.Neumorphism`: yagona sirt (`#E8EEF5` / `#242933`), 315° ikki yo‘nalishli bevel (`CardBorder`/`InsetBorder`), bo‘rtma (`RaisedEffect`) va bosilganda ichkariga kiruvchi (`IsPressed`) taktil tugmalar.
   - `UiStyle.Monochrome` & `WidgetStyle.Monochrome`: sof oq-qora-kulrang kontrast (`#09090B`/`#121215`/`#FAFAFA` Tungi; `#F4F4F5`/`#FFFFFF`/`#18181B` Kunduzgi), inversiyali tanlangan menyu/tugmalar, kontrastli `ToggleThumbOn`/`ToggleThumbOff`, grafik va indikator uchun avtomatik monoxrom ranglar.
+- **Liquid Glass, infografika va tugma effektlari:**
+  - `UiStyle.LiquidGlass` / `WidgetStyle.LiquidGlass` + kuchaytirilgan `UiStyle.Glass`: organik yorug‘lik sinuvchi GPU `DrawingBrush` fon, diagonal jiloli shisha kartochkalar (`BuildGlassCard`) va yaltiroq shisha qirra (`BuildGlassRim`).
+  - Tugma/Toggle effektlari: faol `Toggle` yo‘lagida nur (`ToggleGlowEffect`), 3D soyali tugmacha (`ThumbShadow`), tugmalarda shisha jilosi (`GlassSheen`), hover nurli ajratish (`ButtonHoverEffect`) va bosilganda ichkariga kirish.
+  - Infografika statistika (`StatsPage`): har bir xulosa kartochkasida yuklab olish ulushi chizig‘i, 4-kartada konsentrik 3 halqali `RadialRingsControl`, `StatsChart` da **Chiziq / Ustun** (`Line` / `Bars`, shtrixli fon yo‘lakli yumaloq ustunlar + uchib turuvchi qiymat nishonchasi).
 - **Testlar:** `dotnet test -c Release` — 13/13 o'tdi (0 xato, 0 ogohlantirish).

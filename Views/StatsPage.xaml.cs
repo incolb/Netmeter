@@ -17,6 +17,7 @@ public partial class StatsPage : UserControl
     private readonly ObservableCollection<StatRow> _rows = new();
     private readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromSeconds(2) };
     private Period _period = Period.Days;
+    private StatsChartMode _chartMode = StatsChartMode.Line;
     private bool _loading;
     private int _reloadBusy;
     private int _ticks;
@@ -28,6 +29,7 @@ public partial class StatsPage : UserControl
 
         _loading = true;
         TabDays.IsChecked = true;
+        ModeLine.IsChecked = true;
         _loading = false;
 
         Chart.ActiveChanged += OnChartActive;
@@ -94,6 +96,13 @@ public partial class StatsPage : UserControl
         Refresh();
     }
 
+    private void OnChartModeChecked(object sender, RoutedEventArgs e)
+    {
+        if (_loading) return;
+        _chartMode = (string)((RadioButton)sender).Tag == "Bars" ? StatsChartMode.Bars : StatsChartMode.Line;
+        Refresh();
+    }
+
     private void Refresh()
     {
         var unit = _app.Settings.StatsUnit;
@@ -109,9 +118,30 @@ public partial class StatsPage : UserControl
         DateTime weekStart = today.AddDays(-(((int)today.DayOfWeek + 6) % 7)); // dushanba
         DateTime monthStart = new(today.Year, today.Month, 1);
 
-        SetSummary(TodayTotal, TodayDetail, store.Range(today, today), unit);
-        SetSummary(WeekTotal, WeekDetail, store.Range(weekStart, today), unit);
-        SetSummary(MonthTotal, MonthDetail, store.Range(monthStart, today), unit);
+        var vToday = store.Range(today, today);
+        var vWeek = store.Range(weekStart, today);
+        var vMonth = store.Range(monthStart, today);
+
+        SetSummary(TodayTotal, TodayDetail, TodayShareText, TodayShareBar, vToday, unit);
+        SetSummary(WeekTotal, WeekDetail, WeekShareText, WeekShareBar, vWeek, unit);
+        SetSummary(MonthTotal, MonthDetail, MonthShareText, MonthShareBar, vMonth, unit);
+
+        // Konsentrik 3 halqa: Oy / Hafta / Bugun yuklab olish ulushi va davr nisbati
+        long mTot = vMonth.Down + vMonth.Up;
+        long wTot = vWeek.Down + vWeek.Up;
+        long tTot = vToday.Down + vToday.Up;
+        double dlShare = mTot > 0 ? (double)vMonth.Down / mTot : 0;
+        double weekOfMonth = mTot > 0 ? Math.Clamp((double)wTot / mTot, 0.05, 1.0) : 0;
+        double todayOfWeek = wTot > 0 ? Math.Clamp((double)tTot / wTot, 0.05, 1.0) : 0;
+        MixRings.SetData(
+            new[]
+            {
+                new RadialRing("Month", dlShare),
+                new RadialRing("Week", weekOfMonth),
+                new RadialRing("Today", todayOfWeek)
+            },
+            mTot > 0 ? $"{Math.Round(dlShare * 100):0}%" : "0%",
+            "▼ DL");
 
         Sync(BuildRows(store, unit, today));
         EmptyText.Visibility = _rows.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
@@ -159,13 +189,17 @@ public partial class StatsPage : UserControl
             return (label, title, sub, r);
         }).ToList();
 
-        // Qayta chizishni faqat ma'lumot, uslub, mavzu yoki rejim o'zgarganda (hover holati saqlansin)
-        int sig = HashCode.Combine(_period, _app.Settings.SmoothGraphs, _app.Settings.Style, _app.Settings.Theme,
+        // Qayta chizishni faqat ma'lumot, uslub, mavzu, grafik turi yoki birlik o'zgarganda (hover holati saqlansin)
+        int sig = HashCode.Combine(_period, _chartMode, _app.Settings.SmoothGraphs, _app.Settings.StatsUnit,
+            _app.Settings.Style, _app.Settings.Theme,
             string.Join("|", _chartRows.Select(c => c.Label + ":" + c.Row.Total)));
         if (sig == _chartSignature) return;
         _chartSignature = sig;
 
+        var unit = _app.Settings.StatsUnit;
         Chart.Smooth = _app.Settings.SmoothGraphs;
+        Chart.Mode = _chartMode;
+        Chart.ValueFormatter = v => Format.Volume((long)v, unit);
         bool periodChanged = _chartPeriod != _period; // davr almashsa, oxirgi nuqta tanlanadi
         _chartPeriod = _period;
         int keep = !periodChanged && Chart.SelectedIndex >= 0 && Chart.SelectedIndex < _chartRows.Count ? Chart.SelectedIndex : -1;
@@ -188,10 +222,14 @@ public partial class StatsPage : UserControl
         InfoUp.Text = "▲ " + Format.Volume(c.Row.Up, unit);
     }
 
-    private static void SetSummary(TextBlock total, TextBlock detail, (long Down, long Up) v, StatsUnit unit)
+    private static void SetSummary(TextBlock total, TextBlock detail, TextBlock shareText, ProgressBar shareBar, (long Down, long Up) v, StatsUnit unit)
     {
-        total.Text = Format.Volume(v.Down + v.Up, unit);
-        detail.Text = $"▼ {Format.Volume(v.Down, unit)}    ▲ {Format.Volume(v.Up, unit)}";
+        long sum = v.Down + v.Up;
+        total.Text = Format.Volume(sum, unit);
+        detail.Text = $"▼ {Format.Volume(v.Down, unit)}  ▲ {Format.Volume(v.Up, unit)}";
+        double ratio = sum > 0 ? (double)v.Down / sum : 0;
+        shareBar.Value = ratio;
+        shareText.Text = sum > 0 ? $"▼ {Math.Round(ratio * 100):0}%" : "—";
     }
 
     private List<StatRow> BuildRows(UsageStore store, StatsUnit unit, DateTime today)

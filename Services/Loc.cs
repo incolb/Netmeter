@@ -367,5 +367,10 @@ public sealed class Loc : INotifyPropertyChanged
         ["upd_available"] = new[] { "Yangi versiya mavjud", "Доступна новая версия", "New version available" },
         ["upd_applying"] = new[] { "Yangilanish yuklanmoqda va qo'llanmoqda...", "Загрузка и применение обновления...", "Downloading and applying live update..." },
         ["upd_error"] = new[] { "Yangilanishni tekshirib bo'lmadi", "Не удалось проверить обновления", "Update check failed" },
+
+        // ---- 2.3: Infografika ----
+        ["chart_line"] = new[] { "Chiziq", "Линия", "Line" },
+        ["chart_bars"] = new[] { "Ustun", "Столбцы", "Bars" },
+        ["stats_mix"] = new[] { "Trafik nisbati", "Доля трафика", "Traffic mix" },
     };
 }

@@ -434,6 +434,17 @@ public sealed class CoreTests : IDisposable
         Assert.Equal("#18181B", monoLight.SegSelected);
         Assert.Equal("#FFFFFF", monoLight.SegSelectedText);
 
+        var liquidLight = StyleCatalog.Get(UiStyle.LiquidGlass, AppTheme.Light);
+        Assert.True(liquidLight.IsGlass);
+        Assert.True(liquidLight.IsLiquidGlass);
+        Assert.NotNull(liquidLight.HighlightColor);
+        Assert.True(liquidLight.HasShadow);
+
+        var glassDark = StyleCatalog.Get(UiStyle.Glass, AppTheme.Dark);
+        Assert.True(glassDark.IsGlass);
+        Assert.False(glassDark.IsLiquidGlass);
+        Assert.NotNull(glassDark.HighlightColor);
+
         foreach (WidgetStyle ws in Enum.GetValues<WidgetStyle>())
         {
             Assert.False(string.IsNullOrWhiteSpace(WidgetStyleCatalog.DisplayName(ws)));

@@ -15,7 +15,9 @@ public sealed record StyleTokens(
     string? AccentText = null,
     double ShadowDirection = 270,
     bool IsNeumorphic = false,
-    bool IsMonochrome = false)
+    bool IsMonochrome = false,
+    bool IsGlass = false,
+    bool IsLiquidGlass = false)
 {
     public bool HasGradient => Bg1 != Bg2 || BgMid != null;
     public bool HasShadow => ShadowOpacity > 0 && ShadowBlur > 0;
@@ -52,6 +54,7 @@ public static class StyleCatalog
         UiStyle.Spotify => "Spotify",
         UiStyle.Windows11 => "Windows 11",
         UiStyle.Glass => "Glassmorphism",
+        UiStyle.LiquidGlass => "Liquid Glass",
         UiStyle.Soft => "Organic / Soft UI",
         UiStyle.Neumorphism => "Neumorphism",
         UiStyle.Monochrome => "Monochrome UI",
@@ -64,11 +67,12 @@ public static class StyleCatalog
     // c: Bg1, BgMid, Bg2, Sidebar, Card, CardBorder, Text, Text2, Accent, Hover, RowLine, SegBg, SegSel, SegSelText, ToggleOff, Scroll, WidgetBg
     private static StyleTokens Mk(string[] c, double cardR, double ctlR, double inR, double border,
         double blur = 0, double depth = 0, double shadowOp = 0, string shadowColor = "#000000", int angle = 135,
-        string? highlight = null, string? accentText = null, double shadowDir = 270, bool neu = false, bool mono = false) =>
+        string? highlight = null, string? accentText = null, double shadowDir = 270,
+        bool neu = false, bool mono = false, bool glass = false, bool liquid = false) =>
         new(c[0], c[1].Length == 0 ? null : c[1], c[2], angle,
             c[3], c[4], c[5], c[6], c[7], c[8], c[9], c[10], c[11], c[12], c[13], c[14], c[15], c[16],
             cardR, ctlR, inR, border, blur, depth, shadowOp, shadowColor,
-            highlight, accentText, shadowDir, neu, mono);
+            highlight, accentText, shadowDir, neu, mono, glass, liquid);
 
     public static StyleTokens Get(UiStyle style, AppTheme theme)
     {
@@ -92,8 +96,21 @@ public static class StyleCatalog
 
             case UiStyle.Glass:
                 return d
-                    ? Mk(new[] { "#2B1055", "", "#0B3B5A", "#1AFFFFFF", "#26FFFFFF", "#40FFFFFF", "#FFFFFF", "#C7CEE8", "#7DD3FC", "#33FFFFFF", "#26FFFFFF", "#26000000", "#40FFFFFF", "#FFFFFF", "#59FFFFFF", "#66FFFFFF", "#99202040" }, 18, 12, 10, 1, 24, 6, 0.35)
-                    : Mk(new[] { "#C9E4FF", "", "#F3D4FF", "#66FFFFFF", "#8CFFFFFF", "#B3FFFFFF", "#1B2340", "#4B5575", "#6366F1", "#66FFFFFF", "#55FFFFFF", "#55FFFFFF", "#CCFFFFFF", "#1B2340", "#80A0A0C0", "#80808FB0", "#CCFFFFFF" }, 18, 12, 10, 1, 24, 6, 0.18, "#5B6B9A");
+                    ? Mk(new[] { "#1C1042", "#0D2B4F", "#09182E", "#22FFFFFF", "#2BFFFFFF", "#58FFFFFF", "#FFFFFF", "#C8D3ED", "#7DD3FC", "#38FFFFFF", "#28FFFFFF", "#33071022", "#4CFFFFFF", "#FFFFFF", "#55FFFFFF", "#66FFFFFF", "#AA17203A" },
+                        20, 14, 11, 1.25, blur: 28, depth: 8, shadowOp: 0.42, shadowColor: "#040814", angle: 135,
+                        highlight: "#99FFFFFF", accentText: "#09182E", glass: true)
+                    : Mk(new[] { "#C4E2FF", "#EAD7FF", "#D2F0FF", "#78FFFFFF", "#98FFFFFF", "#D8FFFFFF", "#151F38", "#485575", "#4F6EF7", "#7AFFFFFF", "#5CFFFFFF", "#66FFFFFF", "#DDFFFFFF", "#151F38", "#88A2AEC8", "#887A8BA8", "#D8FFFFFF" },
+                        20, 14, 11, 1.25, blur: 28, depth: 8, shadowOp: 0.22, shadowColor: "#4E6294", angle: 135,
+                        highlight: "#F5FFFFFF", accentText: "#FFFFFF", glass: true);
+
+            case UiStyle.LiquidGlass:
+                return d
+                    ? Mk(new[] { "#0B0E16", "#161B29", "#0D111A", "#26FFFFFF", "#24FFFFFF", "#66FFFFFF", "#FAFAFA", "#B8C0D0", "#F4F6FA", "#34FFFFFF", "#26FFFFFF", "#400A0D14", "#F4F6FA", "#0B0E16", "#45FFFFFF", "#66FFFFFF", "#B8121622" },
+                        22, 16, 12, 1.35, blur: 32, depth: 10, shadowOp: 0.50, shadowColor: "#000000", angle: 140,
+                        highlight: "#CCFFFFFF", accentText: "#0B0E16", glass: true, liquid: true)
+                    : Mk(new[] { "#D6DAE2", "#E8EBF0", "#BCC3CF", "#CCFFFFFF", "#A8FFFFFF", "#EBFFFFFF", "#111318", "#505766", "#14161C", "#88FFFFFF", "#66FFFFFF", "#70FFFFFF", "#14161C", "#FFFFFF", "#8896A0B0", "#88768090", "#E0F2F4F8" },
+                        22, 16, 12, 1.35, blur: 30, depth: 8, shadowOp: 0.22, shadowColor: "#545E70", angle: 140,
+                        highlight: "#FFFFFFFF", accentText: "#FFFFFF", glass: true, liquid: true);
 
             case UiStyle.Soft:
                 return d
