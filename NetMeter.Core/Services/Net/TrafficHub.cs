@@ -54,6 +54,12 @@ public sealed class AppLiveRow : INotifyPropertyChanged
         UpBps = (_upBps * 0.4 + u * 0.6) < 1 ? 0 : _upBps * 0.4 + u * 0.6;
     }
 
+    public void SetRatesDirect(double downBps, double upBps)
+    {
+        DownBps = downBps < 1 ? 0 : downBps;
+        UpBps = upBps < 1 ? 0 : upBps;
+    }
+
     public event PropertyChangedEventHandler? PropertyChanged;
 
     private void Set<T>(ref T field, T value, params string[] names)
@@ -218,5 +224,34 @@ public sealed class TrafficHub
     public void ResetToday()
     {
         foreach (var row in Rows) { row.TodayDown = 0; row.TodayUp = 0; }
+    }
+
+    /// <summary>RemotePipeBackend (NetMeter.Service) dan olingan jonli holat bilan jadvalni sinxronlaydi (UI oqimida).</summary>
+    public void SyncFromSnapshot(BackendSnapshot snap)
+    {
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var a in snap.Apps)
+        {
+            var row = GetRow(a.Name, a.Path);
+            row.SetRatesDirect(a.DownBps, a.UpBps);
+            row.TodayDown = a.TodayDown;
+            row.TodayUp = a.TodayUp;
+            row.LimitText = a.LimitText;
+            row.Blocked = a.Blocked;
+            seen.Add(a.Name);
+        }
+
+        foreach (var row in Rows)
+        {
+            if (!seen.Contains(row.Name))
+            {
+                row.SetRatesDirect(0, 0);
+                row.LimitText = "";
+                row.Blocked = false;
+            }
+        }
+
+        _tick++;
+        if (ResortEvery > 0 && _tick % ResortEvery == 0) Resort();
     }
 }

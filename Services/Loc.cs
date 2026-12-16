@@ -341,5 +341,22 @@ public sealed class Loc : INotifyPropertyChanged
         ["conn_refresh"] = new[] { "Yangilash", "Обновить", "Refresh" },
         ["conn_export"] = new[] { "CSV eksport", "Экспорт CSV", "Export CSV" },
         ["conn_close"] = new[] { "Ulanishni yopish", "Закрыть соединение", "Close Connection" },
+
+        // ---- 2.1: NetLimiter 2.1 + Live Update ----
+        ["limiter_profile"] = new[] { "Profil", "Профиль", "Profile" },
+        ["limiter_kill_switch"] = new[] { "Kill Switch", "Kill Switch", "Kill Switch" },
+        ["limiter_ask"] = new[] { "So'rab ulash", "Спрашивать", "Ask-to-Connect" },
+        ["limiter_engine_wd"] = new[] { "Dvigatel: WinDivert 2.2 (faol, ravon)", "Движок: WinDivert 2.2 (активен, плавный)", "Engine: WinDivert 2.2 (active, smooth)" },
+        ["limiter_engine_fallback"] = new[] { "Dvigatel: Zaxira rejim (WinDivert o'chiq)", "Движок: Резервный режим (WinDivert выкл.)", "Engine: Fallback mode (WinDivert off)" },
+        ["set_updates"] = new[] { "Yangilanishlar (Live Update)", "Обновления (Live Update)", "Updates (Live Update)" },
+        ["set_auto_update"] = new[] { "Avtomatik yangilanish (GitHub)", "Автоматическое обновление (GitHub)", "Automatic updates (GitHub)" },
+        ["set_auto_update_hint"] = new[] { "Yangi versiya chiqqanda dasturni o'chirmasdan, ishlab turgan holatda avtomatik yangilaydi.", "При выходе новой версии обновляет программу на лету без удаления и переустановки.", "Updates the app in-place without uninstall/reinstall when a new release is pushed." },
+        ["set_check_update"] = new[] { "Yangilanishni tekshirish", "Проверить обновления", "Check for updates" },
+        ["set_apply_update"] = new[] { "Hozir yangilash", "Обновить сейчас", "Update now" },
+        ["upd_checking"] = new[] { "Tekshirilmoqda...", "Проверка...", "Checking..." },
+        ["upd_uptodate"] = new[] { "Eng oxirgi versiya o'rnatilgan", "Установлена последняя версия", "You are up to date" },
+        ["upd_available"] = new[] { "Yangi versiya mavjud", "Доступна новая версия", "New version available" },
+        ["upd_applying"] = new[] { "Yangilanish yuklanmoqda va qo'llanmoqda...", "Загрузка и применение обновления...", "Downloading and applying live update..." },
+        ["upd_error"] = new[] { "Yangilanishni tekshirib bo'lmadi", "Не удалось проверить обновления", "Update check failed" },
     };
 }

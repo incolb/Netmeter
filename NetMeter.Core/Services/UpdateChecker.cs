@@ -1,14 +1,31 @@
 using System.Diagnostics;
 using System.IO;
+using System.IO.Compression;
 using System.Net.Http;
 using System.Reflection;
+using System.Text;
 using System.Text.Json;
 
 namespace TrafficMonitor.Services;
 
-public sealed record UpdateInfo(string Version, string Url, string Notes, string? DownloadUrl = null);
+public sealed record UpdateInfo(
+    string Version,
+    string Url,
+    string Notes,
+    string? DownloadUrl = null,
+    string? UpdateZipUrl = null);
 
-/// <summary>GitHub Releases orqali yangi versiyani tekshiradi, installerni yuklaydi va avtomatik yangilaydi (SemVer).</summary>
+public sealed record UpdateStatusDto(
+    string State,
+    string CurrentVersion,
+    string? AvailableVersion = null,
+    string? Notes = null,
+    string? Error = null);
+
+/// <summary>
+/// GitHub Releases orqali yangi versiyani tekshiradi va ilovani o'chirib qayta o'rnatmasdan
+/// (in-place hot-swap: NetMeter-Update.zip -> stage -> robocopy -> restart) yangilaydi.
+/// </summary>
 public static class UpdateChecker
 {
     public static string CurrentVersion
@@ -17,7 +34,7 @@ public static class UpdateChecker
         {
             var asm = Assembly.GetEntryAssembly() ?? Assembly.GetExecutingAssembly();
             var v = asm.GetName().Version;
-            return v == null ? "2.0.0" : $"{v.Major}.{v.Minor}.{Math.Max(0, v.Build)}";
+            return v == null ? "2.1.0" : $"{v.Major}.{v.Minor}.{Math.Max(0, v.Build)}";
         }
     }
 
@@ -49,7 +66,9 @@ public static class UpdateChecker
             string body = root.TryGetProperty("body", out var b) ? b.GetString() ?? "" : "";
             if (!IsNewer(currentVersion, tag)) return null;
 
-            string? downloadUrl = null;
+            string? installerUrl = null;
+            string? updateZipUrl = null;
+
             if (root.TryGetProperty("assets", out var assets) && assets.ValueKind == JsonValueKind.Array)
             {
                 foreach (var a in assets.EnumerateArray())
@@ -57,16 +76,22 @@ public static class UpdateChecker
                     string name = a.TryGetProperty("name", out var n) ? n.GetString() ?? "" : "";
                     string dl = a.TryGetProperty("browser_download_url", out var d) ? d.GetString() ?? "" : "";
                     if (string.IsNullOrWhiteSpace(dl)) continue;
-                    if (name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
+
+                    if (name.EndsWith(".zip", StringComparison.OrdinalIgnoreCase) &&
+                        name.Contains("Update", StringComparison.OrdinalIgnoreCase))
                     {
-                        downloadUrl = dl;
+                        updateZipUrl = dl;
+                    }
+                    else if (name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
+                    {
+                        installerUrl = dl;
                         if (name.Contains("Installer", StringComparison.OrdinalIgnoreCase))
-                            break;
+                            installerUrl = dl;
                     }
                 }
             }
 
-            return new UpdateInfo(tag.TrimStart('v', 'V'), url, body, downloadUrl);
+            return new UpdateInfo(tag.TrimStart('v', 'V'), url, body, installerUrl, updateZipUrl);
         }
         catch (JsonException)
         {
@@ -82,7 +107,7 @@ public static class UpdateChecker
         try
         {
             using var req = new HttpRequestMessage(HttpMethod.Get, $"https://api.github.com/repos/{repo.Trim()}/releases/latest");
-            req.Headers.UserAgent.ParseAdd("NetMeter/2.0");
+            req.Headers.UserAgent.ParseAdd("NetMeter/2.1");
             using var resp = await http.SendAsync(req, ct).ConfigureAwait(false);
             if (!resp.IsSuccessStatusCode) return null;
             string json = await resp.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
@@ -98,7 +123,7 @@ public static class UpdateChecker
         }
     }
 
-    /// <summary>Installer faylini atomar tarzda yuklab oladi (.tmp -> yakuniy fayl).</summary>
+    /// <summary>Faylni atomar tarzda yuklab oladi (.tmp -> yakuniy fayl).</summary>
     public static async Task<bool> DownloadInstallerAsync(string downloadUrl, string destPath, HttpClient? http = null, CancellationToken ct = default)
     {
         if (string.IsNullOrWhiteSpace(downloadUrl)) return false;
@@ -111,7 +136,7 @@ public static class UpdateChecker
             if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
 
             using var req = new HttpRequestMessage(HttpMethod.Get, downloadUrl);
-            req.Headers.UserAgent.ParseAdd("NetMeter/2.0");
+            req.Headers.UserAgent.ParseAdd("NetMeter/2.1");
             using var resp = await http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
             if (!resp.IsSuccessStatusCode) return false;
 
@@ -121,7 +146,7 @@ public static class UpdateChecker
                 await src.CopyToAsync(dst, ct).ConfigureAwait(false);
             }
 
-            if (new FileInfo(tmp).Length < 1024 * 1024) // noto'g'ri/bo'sh HTML javobdan himoya
+            if (new FileInfo(tmp).Length < 512 * 1024)
             {
                 try { File.Delete(tmp); } catch { }
                 return false;
@@ -142,7 +167,67 @@ public static class UpdateChecker
         }
     }
 
-    /// <summary>Installerni alohida detach jarayonda silent rejimda ishga tushiradi (xizmat to'xtaganda ham davom etadi).</summary>
+    /// <summary>
+    /// In-place live update: ilovani o'chirib qayta o'rnatmasdan (uninstall/reinstall siz),
+    /// ZIP ni fonda staging papkasiga ochadi va 1-2 soniyalik hot-swap skripti bilan fayllarni yangilab qayta ishga tushiradi.
+    /// </summary>
+    public static bool LaunchInPlaceZipUpdate(string zipPath, string installDir, bool fromService)
+    {
+        if (!File.Exists(zipPath) || string.IsNullOrWhiteSpace(installDir)) return false;
+        try
+        {
+            string updatesDir = Path.GetDirectoryName(zipPath) ?? Path.Combine(AppPaths.DataDir, "updates");
+            string stageDir = Path.Combine(updatesDir, "stage_" + DateTime.UtcNow.Ticks);
+            Directory.CreateDirectory(stageDir);
+            ZipFile.ExtractToDirectory(zipPath, stageDir, overwriteFiles: true);
+
+            // Xavfsizlik: ZIP ichida NetMeter.exe borligini tekshiramiz
+            if (!File.Exists(Path.Combine(stageDir, "NetMeter.exe")))
+            {
+                try { Directory.Delete(stageDir, true); } catch { }
+                return false;
+            }
+
+            string scriptPath = Path.Combine(updatesDir, "apply-live-update.ps1");
+            string uiRestart = fromService
+                ? "schtasks.exe /Run /TN \"NetMeter\" 2>$null | Out-Null"
+                : $"Start-Process -FilePath '{Path.Combine(installDir, "NetMeter.exe").Replace("'", "''")}' -ArgumentList '--autostart'";
+
+            string script = $$"""
+                $ErrorActionPreference = 'SilentlyContinue'
+                $uiWasRunning = [bool](Get-Process -Name NetMeter -ErrorAction SilentlyContinue)
+                sc.exe stop NetMeter | Out-Null
+                sc.exe stop WinDivert | Out-Null
+                Start-Sleep -Milliseconds 600
+                taskkill.exe /F /IM NetMeter.exe 2>$null | Out-Null
+                taskkill.exe /F /IM NetMeter.Service.exe 2>$null | Out-Null
+                Start-Sleep -Milliseconds 400
+                robocopy '{{stageDir.Replace("'", "''")}}' '{{installDir.Replace("'", "''")}}' /E /R:6 /W:1 /NFL /NDL /NJH /NJS /NP | Out-Null
+                sc.exe start NetMeter | Out-Null
+                Start-Sleep -Milliseconds 500
+                if ($uiWasRunning) { {{uiRestart}} }
+                Remove-Item '{{stageDir.Replace("'", "''")}}' -Recurse -Force -ErrorAction SilentlyContinue
+                Remove-Item '{{zipPath.Replace("'", "''")}}' -Force -ErrorAction SilentlyContinue
+                """;
+            File.WriteAllText(scriptPath, script, Encoding.UTF8);
+
+            Process.Start(new ProcessStartInfo
+            {
+                FileName = "powershell.exe",
+                Arguments = $"-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File \"{scriptPath}\"",
+                CreateNoWindow = true,
+                UseShellExecute = false,
+                WindowStyle = ProcessWindowStyle.Hidden
+            });
+            return true;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    /// <summary>Zaxira usul (NetMeter-Update.zip bo'lmagan eski relizlar uchun): silent installer.</summary>
     public static bool LaunchInstallerSilent(string installerPath)
     {
         if (!File.Exists(installerPath)) return false;

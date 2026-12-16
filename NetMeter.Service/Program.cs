@@ -1,4 +1,3 @@
-using System.IO;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using TrafficMonitor.Services;
@@ -17,7 +16,7 @@ public sealed class NetMeterWorker : BackgroundService
         NetMeterDb.Default.Initialize();
         NetMeterDb.Default.ImportLegacyJsonIfEmpty(AppPaths.DataDir);
 
-        _backend = new LocalBackend(startLoops: true);
+        _backend = new LocalBackend(startLoops: true, fromService: true);
         _ipc = new IpcServer(_backend);
         _ipc.Start();
 
@@ -43,20 +42,15 @@ public sealed class NetMeterWorker : BackgroundService
             try
             {
                 var settings = AppSettings.Load();
-                if (settings.AutoCheckUpdates && !string.IsNullOrWhiteSpace(settings.UpdateRepo))
+                if (settings.AutoCheckUpdates && _backend != null)
                 {
-                    var info = await UpdateChecker.CheckAsync(settings.UpdateRepo, UpdateChecker.CurrentVersion, ct: ct).ConfigureAwait(false);
-                    if (info != null &&
-                        !string.IsNullOrWhiteSpace(info.DownloadUrl) &&
-                        !string.Equals(_lastAttemptedUpdateVersion, info.Version, StringComparison.OrdinalIgnoreCase))
+                    var st = _backend.CheckUpdateNow();
+                    if (st.State == "Available" &&
+                        !string.IsNullOrWhiteSpace(st.AvailableVersion) &&
+                        !string.Equals(_lastAttemptedUpdateVersion, st.AvailableVersion, StringComparison.OrdinalIgnoreCase))
                     {
-                        _lastAttemptedUpdateVersion = info.Version;
-                        string updatesDir = Path.Combine(AppPaths.DataDir, "updates");
-                        string installerPath = Path.Combine(updatesDir, $"NetMeter-{info.Version}-Installer.exe");
-                        if (await UpdateChecker.DownloadInstallerAsync(info.DownloadUrl, installerPath, ct: ct).ConfigureAwait(false))
-                        {
-                            UpdateChecker.LaunchInstallerSilent(installerPath);
-                        }
+                        _lastAttemptedUpdateVersion = st.AvailableVersion;
+                        _backend.ApplyUpdateNow();
                     }
                 }
             }

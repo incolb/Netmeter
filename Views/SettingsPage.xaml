@@ -322,6 +322,25 @@
                             <TextBlock x:Name="AdminText" Style="{StaticResource Hint}" Margin="0,4,12,0" TextWrapping="Wrap" />
                         </StackPanel>
                     </DockPanel>
+                    <DockPanel Margin="0,20,0,0">
+                        <CheckBox x:Name="AutoUpdateToggle" DockPanel.Dock="Right" Style="{StaticResource Toggle}"
+                                  VerticalAlignment="Center" Click="OnToggleClick" />
+                        <StackPanel>
+                            <TextBlock Style="{StaticResource Label}" Margin="0"
+                                       Text="{Binding [set_auto_update], Source={x:Static svc:Loc.Instance}}" />
+                            <TextBlock Style="{StaticResource Hint}" Margin="0,4,12,0" TextWrapping="Wrap"
+                                       Text="{Binding [set_auto_update_hint], Source={x:Static svc:Loc.Instance}}" />
+                        </StackPanel>
+                    </DockPanel>
+                    <WrapPanel Margin="0,12,0,0">
+                        <Button x:Name="CheckUpdateBtn" Style="{StaticResource PillButton}" Margin="0,0,10,8"
+                                Click="OnCheckUpdate"
+                                Content="{Binding [set_check_update], Source={x:Static svc:Loc.Instance}}" />
+                        <Button x:Name="ApplyUpdateBtn" Style="{StaticResource PillButton}" Margin="0,0,10,8"
+                                Click="OnApplyUpdate" Visibility="Collapsed"
+                                Content="{Binding [set_apply_update], Source={x:Static svc:Loc.Instance}}" />
+                    </WrapPanel>
+                    <TextBlock x:Name="UpdateStatusText" Style="{StaticResource Hint}" Margin="0,2,0,0" TextWrapping="Wrap" />
                     <TextBlock Style="{StaticResource Label}" Margin="0,20,0,4"
                                Text="{Binding [set_about], Source={x:Static svc:Loc.Instance}}" />
                     <TextBlock x:Name="AboutText" Style="{StaticResource Hint}" Margin="0" />

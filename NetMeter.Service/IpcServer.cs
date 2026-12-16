@@ -164,6 +164,10 @@ public sealed class IpcServer : IDisposable
                 case "clear_limits":
                     _backend.ClearAllLimitsFromSystem();
                     return new IpcResponse(true);
+                case "check_update":
+                    return Ok(_backend.CheckUpdateNow());
+                case "apply_update":
+                    return Ok(_backend.ApplyUpdateNow());
                 default:
                     return new IpcResponse(false, Error: $"Unknown method: {req.Method}");
             }

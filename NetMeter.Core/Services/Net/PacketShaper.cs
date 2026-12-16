@@ -1,10 +1,11 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
-using Microsoft.Data.Sqlite;
 
 namespace TrafficMonitor.Services.Net;
 
 public enum PacketVerdict { Allow, Drop, Pending }
+
+public readonly record struct PacketDecision(PacketVerdict Verdict, int DelayMs = 0);
 
 [JsonConverter(typeof(JsonStringEnumConverter))]
 public enum FilterDirection { Both, Inbound, Outbound }
@@ -28,8 +29,10 @@ public sealed class NetworkFilterRule
 public sealed record AskPendingItem(string App, string RemoteIp, int RemotePort, DateTime FirstSeenUtc);
 
 /// <summary>
-/// NetLimiter 2.0 paket nazoratchisi: token-bucket Download/Upload tezlik cheklovi,
-/// Network Kill Switch (tizim jarayonlarini himoya qilgan holda), Ask-to-Connect va maxsus filtrlar.
+/// NetLimiter 2.1 paket nazoratchisi:
+/// - Smooth token-bucket Download/Upload tezlik cheklovi (qisqa pacing + nazoratli drop).
+/// - Blocklist (ManualBlock / kvota oshganda) paket darajasida darhol bloklash.
+/// - Network Kill Switch (tizim jarayonlarini himoya qilgan holda), Ask-to-Connect va maxsus filtrlar.
 /// </summary>
 public sealed class PacketShaper
 {
@@ -51,6 +54,7 @@ public sealed class PacketShaper
     private readonly NetMeterDb? _db;
     private readonly object _lock = new();
     private readonly Dictionary<string, Bucket> _buckets = new(StringComparer.OrdinalIgnoreCase);
+    private readonly HashSet<string> _blockedApps = new(StringComparer.OrdinalIgnoreCase);
     private readonly List<NetworkFilterRule> _filters = new();
     private readonly Dictionary<string, bool> _askDecisions = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, AskPendingItem> _pending = new(StringComparer.OrdinalIgnoreCase);
@@ -65,7 +69,7 @@ public sealed class PacketShaper
         get
         {
             lock (_lock)
-                return KillSwitch || AskToConnect || _buckets.Count > 0 || _filters.Any(f => f.Enabled);
+                return KillSwitch || AskToConnect || _buckets.Count > 0 || _blockedApps.Count > 0 || _filters.Any(f => f.Enabled);
         }
     }
 
@@ -104,6 +108,17 @@ public sealed class PacketShaper
         }
     }
 
+    public void SetBlockedApps(IEnumerable<string> apps)
+    {
+        lock (_lock)
+        {
+            _blockedApps.Clear();
+            foreach (var a in apps)
+                if (!string.IsNullOrWhiteSpace(a) && !ProtectedProcesses.Contains(a))
+                    _blockedApps.Add(a);
+        }
+    }
+
     public void UpdateCaps(IReadOnlyDictionary<string, (double DownBps, double UpBps)> caps)
     {
         lock (_lock)
@@ -114,16 +129,23 @@ public sealed class PacketShaper
             foreach (var (app, (dn, up)) in caps)
             {
                 if (dn <= 0 && up <= 0) { _buckets.Remove(app); continue; }
+                double burstDown = BurstFor(dn);
+                double burstUp = BurstFor(up);
                 if (!_buckets.TryGetValue(app, out var b))
                 {
-                    b = new Bucket { DownTokens = Math.Max(4096, dn), UpTokens = Math.Max(4096, up), LastSec = -1 };
+                    b = new Bucket { DownTokens = burstDown, UpTokens = burstUp, LastSec = -1 };
                     _buckets[app] = b;
                 }
                 b.DownRateBps = Math.Max(0, dn);
                 b.UpRateBps = Math.Max(0, up);
+                b.DownTokens = Math.Min(b.DownTokens, burstDown);
+                b.UpTokens = Math.Min(b.UpTokens, burstUp);
             }
         }
     }
+
+    private static double BurstFor(double rateBps) =>
+        rateBps <= 0 ? 0 : Math.Clamp(rateBps * 0.25, 4096, 262_144);
 
     public List<NetworkFilterRule> Filters
     {
@@ -189,13 +211,23 @@ public sealed class PacketShaper
         }
     }
 
-    public PacketVerdict Evaluate(string app, string? remoteIp, int remotePort, string protocol, bool outbound, int packetBytes, double nowSec)
+    public PacketVerdict Evaluate(string app, string? remoteIp, int remotePort, string protocol, bool outbound, int packetBytes, double nowSec) =>
+        EvaluatePaced(app, remoteIp, remotePort, protocol, outbound, packetBytes, nowSec).Verdict;
+
+    /// <summary>
+    /// Silliq token-bucket qarori: ozgina kamomadda 1–20 ms pacing (DelayMs) beradi, keskin oshganda Drop qiladi.
+    /// Bu TCP oynasini keskin uzmasdan ravon tezlik cheklovini ta'minlaydi.
+    /// </summary>
+    public PacketDecision EvaluatePaced(string app, string? remoteIp, int remotePort, string protocol, bool outbound, int packetBytes, double nowSec)
     {
-        if (ProtectedProcesses.Contains(app)) return PacketVerdict.Allow;
+        if (ProtectedProcesses.Contains(app)) return new(PacketVerdict.Allow, 0);
 
         lock (_lock)
         {
-            if (KillSwitch) return PacketVerdict.Drop;
+            if (KillSwitch) return new(PacketVerdict.Drop, 0);
+
+            if (!string.IsNullOrEmpty(app) && _blockedApps.Contains(app))
+                return new(PacketVerdict.Drop, 0);
 
             // Maxsus filtrlar
             foreach (var f in _filters)
@@ -210,7 +242,7 @@ public sealed class PacketShaper
                 if (!string.IsNullOrEmpty(f.RemoteHost) &&
                     (remoteIp == null || !remoteIp.Contains(f.RemoteHost, StringComparison.OrdinalIgnoreCase))) continue;
 
-                return f.Action == FilterAction.Block ? PacketVerdict.Drop : PacketVerdict.Allow;
+                return new(f.Action == FilterAction.Block ? PacketVerdict.Drop : PacketVerdict.Allow, 0);
             }
 
             // Ask-to-Connect
@@ -218,41 +250,55 @@ public sealed class PacketShaper
             {
                 if (_askDecisions.TryGetValue(app, out bool allowed))
                 {
-                    if (!allowed) return PacketVerdict.Drop;
+                    if (!allowed) return new(PacketVerdict.Drop, 0);
                 }
                 else
                 {
                     if (!_pending.ContainsKey(app))
                         _pending[app] = new AskPendingItem(app, remoteIp ?? "", remotePort, DateTime.UtcNow);
-                    return PacketVerdict.Pending;
+                    return new(PacketVerdict.Pending, 0);
                 }
             }
 
-            // Token-bucket tezlik cheklovi
-            if (_buckets.TryGetValue(app, out var b))
+            // Smooth token-bucket tezlik cheklovi
+            if (!string.IsNullOrEmpty(app) && _buckets.TryGetValue(app, out var b))
             {
                 if (b.LastSec < 0) b.LastSec = nowSec;
                 double dt = Math.Max(0, nowSec - b.LastSec);
                 b.LastSec = nowSec;
 
                 if (b.DownRateBps > 0)
-                    b.DownTokens = Math.Min(Math.Max(8192, b.DownRateBps), b.DownTokens + dt * b.DownRateBps);
+                    b.DownTokens = Math.Min(BurstFor(b.DownRateBps), b.DownTokens + dt * b.DownRateBps);
                 if (b.UpRateBps > 0)
-                    b.UpTokens = Math.Min(Math.Max(8192, b.UpRateBps), b.UpTokens + dt * b.UpRateBps);
+                    b.UpTokens = Math.Min(BurstFor(b.UpRateBps), b.UpTokens + dt * b.UpRateBps);
 
                 if (!outbound && b.DownRateBps > 0)
-                {
-                    if (b.DownTokens < packetBytes) return PacketVerdict.Drop;
-                    b.DownTokens -= packetBytes;
-                }
+                    return ConsumeTokens(ref b.DownTokens, b.DownRateBps, packetBytes);
                 if (outbound && b.UpRateBps > 0)
-                {
-                    if (b.UpTokens < packetBytes) return PacketVerdict.Drop;
-                    b.UpTokens -= packetBytes;
-                }
+                    return ConsumeTokens(ref b.UpTokens, b.UpRateBps, packetBytes);
             }
 
-            return PacketVerdict.Allow;
+            return new(PacketVerdict.Allow, 0);
         }
+    }
+
+    private static PacketDecision ConsumeTokens(ref double tokens, double rateBps, int bytes)
+    {
+        if (tokens >= bytes)
+        {
+            tokens -= bytes;
+            return new(PacketVerdict.Allow, 0);
+        }
+
+        double deficit = bytes - tokens;
+        double waitMs = (deficit / rateBps) * 1000.0;
+        // Kichik kechikish (<= 20 ms) bo'lsa paketni tashlamasdan silliq pacing qilamiz
+        if (waitMs <= 20.0 && tokens >= -BurstFor(rateBps) * 0.25)
+        {
+            tokens -= bytes;
+            return new(PacketVerdict.Allow, Math.Clamp((int)Math.Ceiling(waitMs), 1, 20));
+        }
+
+        return new(PacketVerdict.Drop, 0);
     }
 }

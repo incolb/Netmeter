@@ -274,6 +274,8 @@ public partial class SettingsPage : UserControl
             ServiceToggle.IsChecked = S.UseIconService;
             ServiceToggle.IsEnabled = S.LoadSiteIcons;
             StartupToggle.IsChecked = Autostart.IsEnabled();
+            AutoUpdateToggle.IsChecked = S.AutoCheckUpdates;
+            RenderUpdateStatus(_app.LatestSnapshot?.Update);
         }
         finally
         {
@@ -332,6 +334,7 @@ public partial class SettingsPage : UserControl
         else if (ReferenceEquals(box, GlowToggle)) S.GlowEnabled = on;
         else if (ReferenceEquals(box, IconsToggle)) S.LoadSiteIcons = on;
         else if (ReferenceEquals(box, ServiceToggle)) S.UseIconService = on;
+        else if (ReferenceEquals(box, AutoUpdateToggle)) S.AutoCheckUpdates = on;
         else return;
         S.Commit();
     }
@@ -449,10 +452,60 @@ public partial class SettingsPage : UserControl
 
     private async void OnClearLimits(object sender, RoutedEventArgs e)
     {
-        // Firewall/QoS qoidalarini tizimdan olib tashlash (netsh/PowerShell): fonda
-        await Task.Run(() => _app.Hub.Limits.ClearAllFromSystem());
-        _app.SyncThrottler();
-        _app.Hub.ApplyRuleChanged(DateTime.Now);
+        await Task.Run(() => _app.Backend.ClearAllLimitsFromSystem());
+        await _app.RefreshSnapshotAsync();
+    }
+
+    private void RenderUpdateStatus(UpdateStatusDto? st)
+    {
+        if (st == null || st.State == "Idle")
+        {
+            UpdateStatusText.Text = "";
+            ApplyUpdateBtn.Visibility = Visibility.Collapsed;
+            return;
+        }
+
+        UpdateStatusText.Text = st.State switch
+        {
+            "Checking" => Loc.T("upd_checking"),
+            "UpToDate" => $"{Loc.T("upd_uptodate")} (v{st.CurrentVersion})",
+            "Available" => $"{Loc.T("upd_available")}: v{st.AvailableVersion}",
+            "Downloading" or "Applying" => $"{Loc.T("upd_applying")} (v{st.AvailableVersion})",
+            _ => $"{Loc.T("upd_error")}: {st.Error}"
+        };
+        ApplyUpdateBtn.Visibility = st.State == "Available" ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private async void OnCheckUpdate(object sender, RoutedEventArgs e)
+    {
+        CheckUpdateBtn.IsEnabled = false;
+        UpdateStatusText.Text = Loc.T("upd_checking");
+        try
+        {
+            var st = await Task.Run(() => _app.Backend.CheckUpdateNow());
+            RenderUpdateStatus(st);
+        }
+        finally
+        {
+            CheckUpdateBtn.IsEnabled = true;
+        }
+    }
+
+    private async void OnApplyUpdate(object sender, RoutedEventArgs e)
+    {
+        ApplyUpdateBtn.IsEnabled = false;
+        CheckUpdateBtn.IsEnabled = false;
+        UpdateStatusText.Text = Loc.T("upd_applying");
+        try
+        {
+            bool ok = await Task.Run(() => _app.Backend.ApplyUpdateNow());
+            if (!ok) RenderUpdateStatus(_app.LatestSnapshot?.Update ?? new UpdateStatusDto("Error", UpdateChecker.CurrentVersion, Error: "Update failed"));
+        }
+        finally
+        {
+            ApplyUpdateBtn.IsEnabled = true;
+            CheckUpdateBtn.IsEnabled = true;
+        }
     }
 
     private void OnOpenData(object sender, RoutedEventArgs e)

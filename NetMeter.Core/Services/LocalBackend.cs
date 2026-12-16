@@ -1,9 +1,12 @@
+using System.Collections.Concurrent;
+using System.IO;
 using TrafficMonitor.Services.Net;
 
 namespace TrafficMonitor.Services;
 
 /// <summary>
 /// Lokal (in-process) trafik dvigateli: xizmat ichida (LocalSystem) yoki xizmat o'chiq bo'lganda UI da ishlaydi.
+/// Real-vaqt ilova tezliklari, smooth WinDivert 2.2 shaper va in-place live update ni boshqaradi.
 /// </summary>
 public sealed class LocalBackend : ITrafficBackend
 {
@@ -19,11 +22,17 @@ public sealed class LocalBackend : ITrafficBackend
     private readonly DownloadThrottler _throttler;
     private readonly UptimeMonitor _uptime;
     private readonly AlertEngine _alerts;
+    private readonly ConcurrentDictionary<string, (double DownBps, double UpBps)> _liveRates = new(StringComparer.OrdinalIgnoreCase);
 
     private AppSettings _settings;
     private CancellationTokenSource? _cts;
     private double _lastDownBps, _lastUpBps;
     private int _ticks;
+    private readonly bool _fromService;
+
+    private readonly object _updateLock = new();
+    private UpdateStatusDto _updateStatus = new("Idle", UpdateChecker.CurrentVersion);
+    private UpdateInfo? _latestUpdateInfo;
 
     public bool IsRemote => false;
     public UsageStore Usage => _usage;
@@ -36,10 +45,11 @@ public sealed class LocalBackend : ITrafficBackend
     public UptimeMonitor Uptime => _uptime;
     public AlertEngine Alerts => _alerts;
 
-    public LocalBackend(bool startLoops = true, NetMeterDb? db = null, AppSettings? settings = null)
+    public LocalBackend(bool startLoops = true, NetMeterDb? db = null, AppSettings? settings = null, bool fromService = false)
     {
         _db = db ?? NetMeterDb.Default;
         _settings = settings ?? AppSettings.Load();
+        _fromService = fromService;
 
         _usage = new UsageStore(_db);
         _usage.Load();
@@ -87,13 +97,26 @@ public sealed class LocalBackend : ITrafficBackend
     {
         if (_cts != null) return;
         _etw.Start();
-        if (_settings.UseWinDivert) _winDivert.Start();
+        if (_settings.UseWinDivert)
+        {
+            _winDivert.Start();
+            _limits.SkipQosCaps = _winDivert.IsRunning;
+        }
+        SyncShaperNow(DateTime.Now);
         _uptime.Start();
 
         _cts = new CancellationTokenSource();
         var ct = _cts.Token;
         Task.Run(() => LoopAsync(ct), ct);
         Task.Run(() => ThrottleLoopAsync(ct), ct);
+    }
+
+    private void SyncShaperNow(DateTime now)
+    {
+        _limits.SkipQosCaps = _winDivert.IsRunning;
+        _shaper.UpdateCaps(_limits.ShaperCaps(now));
+        _shaper.SetBlockedApps(_limits.BlockedApps(now));
+        _throttler.SetCaps(_winDivert.IsRunning ? new Dictionary<string, double>() : _limits.DownloadCaps(now), DateTime.UtcNow);
     }
 
     private async Task LoopAsync(CancellationToken ct)
@@ -116,7 +139,6 @@ public sealed class LocalBackend : ITrafficBackend
         {
             try
             {
-                // WinDivert faol bo'lmasa DownloadThrottler zaxira sifatida ishlaydi
                 if (!_winDivert.IsRunning)
                     _throttler.Step(DateTime.UtcNow);
                 await Task.Delay(100, ct).ConfigureAwait(false);
@@ -136,11 +158,37 @@ public sealed class LocalBackend : ITrafficBackend
         _minutes.Add(now.ToUniversalTime(), sample.DownBps, sample.UpBps);
 
         var drain = _etw.Aggregator.Drain();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
         foreach (var a in drain.Apps)
         {
+            seen.Add(a.App);
             if (a.Path != null) _appUsage.SetPath(a.App, a.Path);
             _appUsage.Add(now, a.App, null, a.Down, a.Up);
+
+            _liveRates.AddOrUpdate(a.App,
+                (a.Down, a.Up),
+                (_, prev) =>
+                {
+                    double d = prev.DownBps * 0.4 + a.Down * 0.6;
+                    double u = prev.UpBps * 0.4 + a.Up * 0.6;
+                    return (d < 1 ? 0 : d, u < 1 ? 0 : u);
+                });
         }
+
+        // Trafik to'xtagan ilovalarning tezligini silliq 0 ga tushiramiz
+        foreach (var k in _liveRates.Keys.ToList())
+        {
+            if (seen.Contains(k)) continue;
+            if (_liveRates.TryGetValue(k, out var prev))
+            {
+                double d = prev.DownBps * 0.4;
+                double u = prev.UpBps * 0.4;
+                if (d < 1 && u < 1) _liveRates.TryRemove(k, out _);
+                else _liveRates[k] = (d < 1 ? 0 : d, u < 1 ? 0 : u);
+            }
+        }
+
         foreach (var s in drain.Sites)
             _appUsage.Add(now, s.App, s.Site, s.Down, s.Up);
 
@@ -148,8 +196,7 @@ public sealed class LocalBackend : ITrafficBackend
         if (_ticks % 5 == 0)
         {
             _limits.Evaluate(now);
-            _shaper.UpdateCaps(_limits.ShaperCaps(now));
-            _throttler.SetCaps(_winDivert.IsRunning ? new Dictionary<string, double>() : _limits.DownloadCaps(now), DateTime.UtcNow);
+            SyncShaperNow(now);
         }
 
         if (_ticks % 10 == 0)
@@ -173,19 +220,37 @@ public sealed class LocalBackend : ITrafficBackend
         var rules = _limits.Rules;
         var ruleMap = rules.ToDictionary(r => r.App, StringComparer.OrdinalIgnoreCase);
 
-        var appRows = apps.Select(a =>
+        var seenNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var appRows = new List<AppRowDto>(apps.Count + rules.Count);
+
+        foreach (var a in apps)
         {
+            seenNames.Add(a.Name);
+            _liveRates.TryGetValue(a.Name, out var rate);
             ruleMap.TryGetValue(a.Name, out var r);
-            bool blocked = r != null && r.BlockedPeriodKey != null;
-            return new AppRowDto(a.Name, _appUsage.GetPath(a.Name), 0, 0, a.Down, a.Up, "", blocked);
-        }).ToList();
+            bool blocked = r != null && (r.BlockedPeriodKey != null || (r.Enabled && r.ManualBlock));
+            string limitText = r == null ? "" : TrafficHub.DescribeLimit(r, _limits.Used(r, now), now);
+            appRows.Add(new AppRowDto(a.Name, _appUsage.GetPath(a.Name) ?? r?.ExePath, rate.DownBps, rate.UpBps, a.Down, a.Up, limitText, blocked));
+        }
+
+        foreach (var r in rules)
+        {
+            if (!seenNames.Add(r.App)) continue;
+            _liveRates.TryGetValue(r.App, out var rate);
+            bool blocked = r.BlockedPeriodKey != null || (r.Enabled && r.ManualBlock);
+            string limitText = TrafficHub.DescribeLimit(r, _limits.Used(r, now), now);
+            appRows.Add(new AppRowDto(r.App, r.ExePath ?? _appUsage.GetPath(r.App), rate.DownBps, rate.UpBps, 0, 0, limitText, blocked));
+        }
+
+        UpdateStatusDto upd;
+        lock (_updateLock) upd = _updateStatus;
 
         return new BackendSnapshot(
             _lastDownBps, _lastUpBps, td, tu,
             _etw.IsRunning, _winDivert.IsRunning, EtwNetworkMonitor.IsElevated, _etw.Error ?? _winDivert.Error,
             _shaper.KillSwitch, _shaper.AskToConnect, _settings.ActiveProfile,
             _uptime.IsOnline, _uptime.TodayUptimePercent(now),
-            appRows, rules, _shaper.Filters, _shaper.PendingApps, _alerts.Recent(30));
+            appRows, rules, _shaper.Filters, _shaper.PendingApps, _alerts.Recent(30), upd);
     }
 
     public List<ActiveConnection> GetConnections() => ActiveConnectionsService.GetActiveConnections();
@@ -194,24 +259,34 @@ public sealed class LocalBackend : ITrafficBackend
     public void UpsertRule(LimitRule rule)
     {
         var now = DateTime.Now;
+        _limits.SkipQosCaps = _winDivert.IsRunning;
         _limits.Upsert(rule, now);
-        _shaper.UpdateCaps(_limits.ShaperCaps(now));
+        _limits.Evaluate(now);
+        SyncShaperNow(now);
     }
 
     public void RemoveRule(string app)
     {
+        var now = DateTime.Now;
         _limits.Remove(app);
-        _shaper.UpdateCaps(_limits.ShaperCaps(DateTime.Now));
+        SyncShaperNow(now);
     }
 
-    public void ManualUnblock(string app) => _limits.ManualUnblock(app, DateTime.Now);
+    public void ManualUnblock(string app)
+    {
+        var now = DateTime.Now;
+        _limits.ManualUnblock(app, now);
+        SyncShaperNow(now);
+    }
 
     public void ApplyProfile(LimiterProfile profile)
     {
         _settings.ActiveProfile = profile;
         var now = DateTime.Now;
+        _limits.SkipQosCaps = _winDivert.IsRunning;
         _limits.ApplyProfile(profile, now);
-        _shaper.UpdateCaps(_limits.ShaperCaps(now));
+        _limits.Evaluate(now);
+        SyncShaperNow(now);
     }
 
     public void SetKillSwitch(bool enabled)
@@ -241,9 +316,89 @@ public sealed class LocalBackend : ITrafficBackend
         _shaper.AskToConnect = settings.AskToConnect;
         if (settings.UseWinDivert && !_winDivert.IsRunning) _winDivert.Start();
         else if (!settings.UseWinDivert && _winDivert.IsRunning) _winDivert.Stop();
+        SyncShaperNow(DateTime.Now);
     }
 
-    public void ClearAllLimitsFromSystem() => _limits.ClearAllFromSystem();
+    public void ClearAllLimitsFromSystem()
+    {
+        _limits.ClearAllFromSystem();
+        SyncShaperNow(DateTime.Now);
+    }
+
+    public UpdateStatusDto CheckUpdateNow()
+    {
+        lock (_updateLock)
+            _updateStatus = new UpdateStatusDto("Checking", UpdateChecker.CurrentVersion);
+
+        try
+        {
+            string repo = string.IsNullOrWhiteSpace(_settings.UpdateRepo) ? "incolb/Netmeter" : _settings.UpdateRepo;
+            var info = UpdateChecker.CheckAsync(repo, UpdateChecker.CurrentVersion).GetAwaiter().GetResult();
+            lock (_updateLock)
+            {
+                _latestUpdateInfo = info;
+                _updateStatus = info == null
+                    ? new UpdateStatusDto("UpToDate", UpdateChecker.CurrentVersion)
+                    : new UpdateStatusDto("Available", UpdateChecker.CurrentVersion, info.Version, info.Notes);
+                return _updateStatus;
+            }
+        }
+        catch (Exception ex)
+        {
+            lock (_updateLock)
+            {
+                _updateStatus = new UpdateStatusDto("Error", UpdateChecker.CurrentVersion, Error: ex.Message);
+                return _updateStatus;
+            }
+        }
+    }
+
+    public bool ApplyUpdateNow()
+    {
+        UpdateInfo? info;
+        lock (_updateLock) info = _latestUpdateInfo;
+        if (info == null)
+        {
+            CheckUpdateNow();
+            lock (_updateLock) info = _latestUpdateInfo;
+        }
+        if (info == null) return false;
+
+        lock (_updateLock)
+            _updateStatus = new UpdateStatusDto("Downloading", UpdateChecker.CurrentVersion, info.Version, info.Notes);
+
+        string updatesDir = Path.Combine(AppPaths.DataDir, "updates");
+        string installDir = AppContext.BaseDirectory.TrimEnd('\\', '/');
+
+        // 1. In-place live update (appni o'chirib qayta o'rnatmasdan)
+        if (!string.IsNullOrWhiteSpace(info.UpdateZipUrl))
+        {
+            string zipPath = Path.Combine(updatesDir, $"NetMeter-{info.Version}-Update.zip");
+            if (UpdateChecker.DownloadInstallerAsync(info.UpdateZipUrl, zipPath).GetAwaiter().GetResult())
+            {
+                lock (_updateLock)
+                    _updateStatus = new UpdateStatusDto("Applying", UpdateChecker.CurrentVersion, info.Version, info.Notes);
+                if (UpdateChecker.LaunchInPlaceZipUpdate(zipPath, installDir, _fromService))
+                    return true;
+            }
+        }
+
+        // 2. Zaxira: silent installer (agar relizda faqat .exe bo'lsa)
+        if (!string.IsNullOrWhiteSpace(info.DownloadUrl))
+        {
+            string exePath = Path.Combine(updatesDir, $"NetMeter-{info.Version}-Installer.exe");
+            if (UpdateChecker.DownloadInstallerAsync(info.DownloadUrl, exePath).GetAwaiter().GetResult())
+            {
+                lock (_updateLock)
+                    _updateStatus = new UpdateStatusDto("Applying", UpdateChecker.CurrentVersion, info.Version, info.Notes);
+                return UpdateChecker.LaunchInstallerSilent(exePath);
+            }
+        }
+
+        lock (_updateLock)
+            _updateStatus = new UpdateStatusDto("Error", UpdateChecker.CurrentVersion, info.Version, Error: "Download failed");
+        return false;
+    }
 
     public void Dispose()
     {

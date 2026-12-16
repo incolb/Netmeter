@@ -22,6 +22,7 @@ public partial class LimiterPage : UserControl
     private RateUnit _upUnit = RateUnit.KBps;
     private TimerUnit _timerUnit = TimerUnit.Minutes;
     private readonly System.Collections.ObjectModel.ObservableCollection<AppLiveRow> _blocked = new();
+    private bool _syncingControls;
 
     public LimiterPage()
     {
@@ -56,6 +57,14 @@ public partial class LimiterPage : UserControl
 
     private void OnRestartAdmin(object sender, RoutedEventArgs e) => _app.RestartAsAdmin();
 
+    private LimitRule? FindRule(string app)
+    {
+        var snap = _app.LatestSnapshot;
+        if (snap != null)
+            return snap.Rules.FirstOrDefault(r => string.Equals(r.App, app, StringComparison.OrdinalIgnoreCase));
+        return _app.Hub.Limits.Find(app);
+    }
+
     private void RefreshState()
     {
         var status = _app.MonitorStatus;
@@ -65,10 +74,63 @@ public partial class LimiterPage : UserControl
             : Loc.T("admin_needed_text");
         EmptyText.Visibility = _app.Hub.Rows.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
 
+        var snap = _app.LatestSnapshot;
+        bool wd = snap?.WinDivertActive == true;
+        EngineStatusText.Text = Loc.T(wd ? "limiter_engine_wd" : "limiter_engine_fallback");
+
+        _syncingControls = true;
+        try
+        {
+            var prof = snap?.ActiveProfile ?? _app.Settings.ActiveProfile;
+            ProfNormal.IsChecked = prof == LimiterProfile.Normal;
+            ProfGaming.IsChecked = prof == LimiterProfile.Gaming;
+            ProfWork.IsChecked = prof == LimiterProfile.Work;
+            ProfStrict.IsChecked = prof == LimiterProfile.Strict;
+            KillSwitchToggle.IsChecked = snap?.KillSwitch ?? _app.Settings.KillSwitch;
+            AskToggle.IsChecked = snap?.AskToConnect ?? _app.Settings.AskToConnect;
+        }
+        finally
+        {
+            _syncingControls = false;
+        }
+
         var row = Selected;
         UnblockBtn.Visibility = row is { Blocked: true } ? Visibility.Visible : Visibility.Collapsed;
         BlockBtn.Visibility = row is { Blocked: false } ? Visibility.Visible : Visibility.Collapsed;
         SyncBlocklist();
+    }
+
+    private async void OnProfileChecked(object sender, RoutedEventArgs e)
+    {
+        if (_syncingControls || sender is not RadioButton { Tag: string tag }) return;
+        if (!Enum.TryParse<LimiterProfile>(tag, out var profile)) return;
+        _app.Settings.ActiveProfile = profile;
+        _app.Settings.Commit();
+        await Task.Run(() => _app.Backend.ApplyProfile(profile));
+        await _app.RefreshSnapshotAsync();
+        RefreshState();
+    }
+
+    private async void OnKillSwitchClick(object sender, RoutedEventArgs e)
+    {
+        if (_syncingControls) return;
+        bool on = KillSwitchToggle.IsChecked == true;
+        _app.Settings.KillSwitch = on;
+        _app.Settings.Commit();
+        await Task.Run(() => _app.Backend.SetKillSwitch(on));
+        await _app.RefreshSnapshotAsync();
+        RefreshState();
+    }
+
+    private async void OnAskClick(object sender, RoutedEventArgs e)
+    {
+        if (_syncingControls) return;
+        bool on = AskToggle.IsChecked == true;
+        _app.Settings.AskToConnect = on;
+        _app.Settings.Commit();
+        await Task.Run(() => _app.Backend.SetAskToConnect(on));
+        await _app.RefreshSnapshotAsync();
+        RefreshState();
     }
 
     // ---------- Tanlash ----------
@@ -82,7 +144,7 @@ public partial class LimiterPage : UserControl
         StatusText.Text = "";
         if (row == null) return;
 
-        var rule = _app.Hub.Limits.Find(row.Name);
+        var rule = FindRule(row.Name);
         PDay.IsChecked = rule == null || rule.Period == LimitPeriod.Day;
         PWeek.IsChecked = rule?.Period == LimitPeriod.Week;
         PMonth.IsChecked = rule?.Period == LimitPeriod.Month;
@@ -138,8 +200,8 @@ public partial class LimiterPage : UserControl
     private async void OnUnblockRow(object sender, RoutedEventArgs e)
     {
         if ((sender as FrameworkElement)?.DataContext is not AppLiveRow row) return;
-        await Task.Run(() => _app.Hub.Limits.ManualUnblock(row.Name, DateTime.Now));
-        _app.Hub.ApplyRuleChanged(DateTime.Now);
+        await Task.Run(() => _app.Backend.ManualUnblock(row.Name));
+        await _app.RefreshSnapshotAsync();
         RefreshState();
     }
 
@@ -150,7 +212,7 @@ public partial class LimiterPage : UserControl
         if (row == null) return;
         if (string.IsNullOrEmpty(row.Path)) { Status(Loc.T("limiter_no_path")); return; }
 
-        var rule = _app.Hub.Limits.Find(row.Name) ?? new LimitRule { App = row.Name };
+        var rule = FindRule(row.Name) ?? new LimitRule { App = row.Name };
         rule.ExePath = row.Path;
         rule.ManualBlock = true;
         rule.Enabled = true;
@@ -158,13 +220,8 @@ public partial class LimiterPage : UserControl
         BlockBtn.IsEnabled = false;
         try
         {
-            await Task.Run(() =>
-            {
-                _app.Hub.Limits.Upsert(rule, DateTime.Now);
-                _app.Hub.Limits.Evaluate(DateTime.Now); // darhol bloklansin
-            });
-            _app.SyncThrottler();
-            _app.Hub.ApplyRuleChanged(DateTime.Now);
+            await Task.Run(() => _app.Backend.UpsertRule(rule));
+            await _app.RefreshSnapshotAsync();
             Status(Loc.T("limiter_saved"));
         }
         finally
@@ -250,7 +307,7 @@ public partial class LimiterPage : UserControl
         if (string.IsNullOrEmpty(row.Path)) { Status(Loc.T("limiter_no_path")); return; }
         if (!TryReadInputs(out long quota, out double downBps, out double upBps, out int timerMin)) { Status(Loc.T("limiter_invalid")); return; }
 
-        if (quota == 0 && downBps == 0 && upBps == 0 && _app.Hub.Limits.Find(row.Name)?.ManualBlock != true)
+        if (quota == 0 && downBps == 0 && upBps == 0 && FindRule(row.Name)?.ManualBlock != true)
         {
             await RemoveAsync(row);
             return;
@@ -258,23 +315,22 @@ public partial class LimiterPage : UserControl
 
         var period = PWeek.IsChecked == true ? LimitPeriod.Week : PMonth.IsChecked == true ? LimitPeriod.Month : LimitPeriod.Day;
         DateTime now = DateTime.Now;
-        var existing = _app.Hub.Limits.Find(row.Name);
+        var existing = FindRule(row.Name);
         var rule = new LimitRule
         {
             App = row.Name, ExePath = row.Path, Period = period, QuotaBytes = quota,
             DownloadCapBps = downBps, UploadCapBps = upBps, Enabled = true,
-            ManualBlock = existing?.ManualBlock ?? false, // Blocklist holati "Apply" bilan yo'qolmasin
+            ManualBlock = existing?.ManualBlock ?? false,
             ExpiresAt = timerMin > 0 ? now.AddMinutes(timerMin) : null
         };
 
         ApplyBtn.IsEnabled = false;
         try
         {
-            // netsh / PowerShell bir necha soniya olishi mumkin: interfeysni qotirmaslik uchun fonda
-            await Task.Run(() => _app.Hub.Limits.Upsert(rule, now));
-            _app.SyncThrottler();
-            _app.Hub.ApplyRuleChanged(DateTime.Now);
-            Status(Loc.T("limiter_saved") + (downBps > 0 ? "\n" + Loc.T("limiter_down_note") : ""));
+            await Task.Run(() => _app.Backend.UpsertRule(rule));
+            await _app.RefreshSnapshotAsync();
+            bool wd = _app.LatestSnapshot?.WinDivertActive == true;
+            Status(Loc.T("limiter_saved") + (!wd && downBps > 0 ? "\n" + Loc.T("limiter_down_note") : ""));
         }
         finally
         {
@@ -291,9 +347,8 @@ public partial class LimiterPage : UserControl
 
     private async Task RemoveAsync(AppLiveRow row)
     {
-        await Task.Run(() => _app.Hub.Limits.Remove(row.Name));
-        _app.SyncThrottler();
-        _app.Hub.ApplyRuleChanged(DateTime.Now);
+        await Task.Run(() => _app.Backend.RemoveRule(row.Name));
+        await _app.RefreshSnapshotAsync();
         QuotaBox.Text = "";
         DownCapBox.Text = "";
         UpCapBox.Text = "";
@@ -305,8 +360,8 @@ public partial class LimiterPage : UserControl
     {
         var row = Selected;
         if (row == null) return;
-        await Task.Run(() => _app.Hub.Limits.ManualUnblock(row.Name, DateTime.Now));
-        _app.Hub.ApplyRuleChanged(DateTime.Now);
+        await Task.Run(() => _app.Backend.ManualUnblock(row.Name));
+        await _app.RefreshSnapshotAsync();
         QuotaBox.Text = "";
         Status(Loc.T("limiter_saved"));
         RefreshState();

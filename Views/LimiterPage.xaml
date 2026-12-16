@@ -28,18 +28,52 @@
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
                 <RowDefinition Height="*" />
                 <RowDefinition Height="Auto" />
             </Grid.RowDefinitions>
 
-            <StackPanel Grid.Row="0" Margin="0,0,0,14">
-                <TextBlock Style="{StaticResource PageTitle}"
-                           Text="{Binding [limiter_title], Source={x:Static svc:Loc.Instance}}" />
+            <StackPanel Grid.Row="0" Margin="0,0,0,12">
+                <DockPanel>
+                    <TextBlock x:Name="EngineStatusText" DockPanel.Dock="Right" VerticalAlignment="Center"
+                               FontSize="12" Foreground="{DynamicResource TextSecondary}" />
+                    <TextBlock Style="{StaticResource PageTitle}"
+                               Text="{Binding [limiter_title], Source={x:Static svc:Loc.Instance}}" />
+                </DockPanel>
                 <TextBlock Style="{StaticResource Hint}" TextWrapping="Wrap"
                            Text="{Binding [limiter_hint], Source={x:Static svc:Loc.Instance}}" />
             </StackPanel>
 
-            <Border x:Name="AdminBanner" Grid.Row="1" Style="{StaticResource CardPanel}" Margin="0,0,0,14" Padding="18" Visibility="Collapsed">
+            <Border Grid.Row="1" Style="{StaticResource CardPanel}" Padding="14,10" Margin="0,0,0,12">
+                <WrapPanel VerticalAlignment="Center">
+                    <TextBlock Style="{StaticResource Label}" Margin="0,0,10,0" VerticalAlignment="Center"
+                               Text="{Binding [limiter_profile], Source={x:Static svc:Loc.Instance}}" />
+                    <Border Style="{StaticResource SegContainer}" Margin="0,0,16,0" VerticalAlignment="Center">
+                        <StackPanel Orientation="Horizontal">
+                            <RadioButton x:Name="ProfNormal" GroupName="lprof" Tag="Normal" Style="{StaticResource SegButton}"
+                                         Content="Normal" Checked="OnProfileChecked" />
+                            <RadioButton x:Name="ProfGaming" GroupName="lprof" Tag="Gaming" Style="{StaticResource SegButton}"
+                                         Content="Gaming" Checked="OnProfileChecked" />
+                            <RadioButton x:Name="ProfWork" GroupName="lprof" Tag="Work" Style="{StaticResource SegButton}"
+                                         Content="Work" Checked="OnProfileChecked" />
+                            <RadioButton x:Name="ProfStrict" GroupName="lprof" Tag="Strict" Style="{StaticResource SegButton}"
+                                         Content="Strict" Checked="OnProfileChecked" />
+                        </StackPanel>
+                    </Border>
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,14,0">
+                        <TextBlock Style="{StaticResource Label}" Margin="0,0,8,0" VerticalAlignment="Center"
+                                   Text="{Binding [limiter_kill_switch], Source={x:Static svc:Loc.Instance}}" />
+                        <CheckBox x:Name="KillSwitchToggle" Style="{StaticResource Toggle}" Click="OnKillSwitchClick" />
+                    </StackPanel>
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <TextBlock Style="{StaticResource Label}" Margin="0,0,8,0" VerticalAlignment="Center"
+                                   Text="{Binding [limiter_ask], Source={x:Static svc:Loc.Instance}}" />
+                        <CheckBox x:Name="AskToggle" Style="{StaticResource Toggle}" Click="OnAskClick" />
+                    </StackPanel>
+                </WrapPanel>
+            </Border>
+
+            <Border x:Name="AdminBanner" Grid.Row="2" Style="{StaticResource CardPanel}" Margin="0,0,0,14" Padding="18" Visibility="Collapsed">
                 <DockPanel>
                     <Button DockPanel.Dock="Right" Style="{StaticResource PillButton}" VerticalAlignment="Center"
                             Click="OnRestartAdmin"
@@ -52,7 +86,7 @@
                 </DockPanel>
             </Border>
 
-            <Border Grid.Row="2" Style="{StaticResource CardPanel}" Padding="0">
+            <Border Grid.Row="3" Style="{StaticResource CardPanel}" Padding="0">
                 <DockPanel>
                     <Border DockPanel.Dock="Top" Padding="26,13,22,13" BorderBrush="{DynamicResource RowLine}" BorderThickness="0,0,0,1">
                         <Grid>
@@ -127,7 +161,7 @@
             </Border>
 
             <!-- Blocklist: odatda yopiq, bloklangan ilovalar alohida ro'yxatda -->
-            <v:SectionExpander x:Name="BlocklistSection" Grid.Row="3" HeaderKey="bl_title" Glyph="&#xE72E;" Margin="0,12,0,0">
+            <v:SectionExpander x:Name="BlocklistSection" Grid.Row="4" HeaderKey="bl_title" Glyph="&#xE72E;" Margin="0,12,0,0">
                 <Grid>
                     <ItemsControl x:Name="BlockedList" Focusable="False">
                         <ItemsControl.ItemTemplate>

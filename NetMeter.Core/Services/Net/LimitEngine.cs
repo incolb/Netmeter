@@ -53,6 +53,7 @@ public sealed class LimitEngine
     private readonly string _path;
     private readonly object _lock = new();
     private List<LimitRule> _rules = new();
+    public bool SkipQosCaps { get; set; }
 
     public LimitEngine(IFirewall fw, Func<string, DateTime, DateTime, long> usage, string? path = null, NetMeterDb? db = null)
     {
@@ -237,6 +238,21 @@ public sealed class LimitEngine
         }
     }
 
+    /// <summary>Hozir bloklangan (ManualBlock yoki kvota oshgan) ilovalar — WinDivert darajasida ham darhol bloklash uchun.</summary>
+    public HashSet<string> BlockedApps(DateTime now)
+    {
+        lock (_lock)
+        {
+            var set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var r in _rules)
+            {
+                if (!r.Enabled || (r.ExpiresAt is DateTime e && now >= e)) continue;
+                if (r.ManualBlock || r.BlockedPeriodKey != null) set.Add(r.App);
+            }
+            return set;
+        }
+    }
+
     /// <summary>Tezkor profillar: Normal, Gaming, Work, Strict.</summary>
     public void ApplyProfile(LimiterProfile profile, DateTime now)
     {
@@ -304,6 +320,11 @@ public sealed class LimitEngine
 
     private void Apply(LimitRule r, DateTime now)
     {
+        if (SkipQosCaps)
+        {
+            if (r.AppliedCapKBps > 0 && _fw.ClearUploadCap(r.App)) r.AppliedCapKBps = 0;
+            return;
+        }
         int want = r.Enabled ? ToKbps(r.UploadCapBps) : 0;
         if (want == r.AppliedCapKBps || string.IsNullOrEmpty(r.ExePath)) return;
 

@@ -144,10 +144,22 @@ public sealed class CoreTests : IDisposable
         Assert.Equal(PacketVerdict.Drop, shaper.Evaluate("torrent", "5.5.5.5", 6881, "TCP", true, 100, 1.0));
         shaper.RemoveFilter("f1");
 
-        // Token-bucket cap
-        shaper.UpdateCaps(new Dictionary<string, (double, double)> { ["curl"] = (10_000, 10_000) });
-        Assert.Equal(PacketVerdict.Allow, shaper.Evaluate("curl", "1.1.1.1", 443, "TCP", false, 2000, 1.0));
-        Assert.Equal(PacketVerdict.Drop, shaper.Evaluate("curl", "1.1.1.1", 443, "TCP", false, 50_000, 1.0));
+        // Token-bucket cap + smooth pacing + blocklist
+        shaper.SetBlockedApps(["badapp"]);
+        Assert.Equal(PacketVerdict.Drop, shaper.Evaluate("badapp", "1.1.1.1", 443, "TCP", true, 500, 1.0));
+        shaper.SetBlockedApps([]);
+
+        shaper.UpdateCaps(new Dictionary<string, (double, double)> { ["curl"] = (100_000, 100_000) });
+        Assert.Equal(PacketVerdict.Allow, shaper.EvaluatePaced("curl", "1.1.1.1", 443, "TCP", false, 20_000, 1.0).Verdict);
+        // Kichik kamomad (<=20 ms): drop emas, silliq pacing (DelayMs > 0)
+        var paced = shaper.EvaluatePaced("curl", "1.1.1.1", 443, "TCP", false, 6_000, 1.0);
+        Assert.Equal(PacketVerdict.Allow, paced.Verdict);
+        Assert.InRange(paced.DelayMs, 1, 20);
+        // Juda katta paket -> Drop
+        Assert.Equal(PacketVerdict.Drop, shaper.EvaluatePaced("curl", "1.1.1.1", 443, "TCP", false, 50_000, 1.0).Verdict);
+
+        // WinDivert 2.2 FLOW network-order port -> host-order port (443 = 0x01BB -> big-endian 0xBB01)
+        Assert.Equal((ushort)443, WinDivertEngine.HostPort(0xBB01));
     }
 
     [Fact]
@@ -258,11 +270,12 @@ public sealed class CoreTests : IDisposable
         Assert.True(UpdateChecker.IsNewer("1.4.1", "v2.0.0"));
         Assert.False(UpdateChecker.IsNewer("2.0.0", "v2.0.0"));
         var info = UpdateChecker.ParseReleaseJson(
-            """{"tag_name":"v2.1.0","html_url":"https://github.com/incolb/Netmeter/releases/tag/v2.1.0","body":"Fixes","assets":[{"name":"NetMeter-Installer.exe","browser_download_url":"https://github.com/incolb/Netmeter/releases/download/v2.1.0/NetMeter-Installer.exe"}]}""",
-            "2.0.0");
+            """{"tag_name":"v2.2.0","html_url":"https://github.com/incolb/Netmeter/releases/tag/v2.2.0","body":"Fixes","assets":[{"name":"NetMeter-Installer.exe","browser_download_url":"https://github.com/incolb/Netmeter/releases/download/v2.2.0/NetMeter-Installer.exe"},{"name":"NetMeter-Update.zip","browser_download_url":"https://github.com/incolb/Netmeter/releases/download/v2.2.0/NetMeter-Update.zip"}]}""",
+            "2.1.0");
         Assert.NotNull(info);
-        Assert.Equal("2.1.0", info!.Version);
-        Assert.Equal("https://github.com/incolb/Netmeter/releases/download/v2.1.0/NetMeter-Installer.exe", info.DownloadUrl);
+        Assert.Equal("2.2.0", info!.Version);
+        Assert.Equal("https://github.com/incolb/Netmeter/releases/download/v2.2.0/NetMeter-Installer.exe", info.DownloadUrl);
+        Assert.Equal("https://github.com/incolb/Netmeter/releases/download/v2.2.0/NetMeter-Update.zip", info.UpdateZipUrl);
 
         string csv = ExportService.ConnectionsToCsv([
             new ActiveConnection("TCP", "chrome", 1234, "127.0.0.1", 5000, "1.1.1.1", 443, "ESTABLISHED")

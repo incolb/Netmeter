@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Net;
@@ -6,15 +7,17 @@ namespace TrafficMonitor.Services.Net;
 
 /// <summary>
 /// WinDivert 2.2 dvigateli:
-/// 1) FLOW qatlamidan PID <-> 5-tuple xaritasini yig'adi.
-/// 2) 443-port TCP TLS ClientHello SNI ni sniff qilib DnsMap ga yozadi.
-/// 3) Faol NetLimiter/KillSwitch/Ask qoidalari bo'lganda dinamik NETWORK qatlamida paketlarni filtrlaydi/cheklaydi.
+/// 1) FLOW qatlamidan 5-tuple (proto, localPort, remoteIp, remotePort) -> PID/App xaritasini yig'adi (big-endian portlar to'g'ri ochiladi).
+/// 2) Oldindan ochiq ulanishlarni ham ActiveConnectionsService orqali darhol bog'laydi (ketayotgan yuklab olishni ham cheklaydi).
+/// 3) 443-port TCP TLS ClientHello SNI ni sniff qilib DnsMap ga yozadi.
+/// 4) Faol NetLimiter/KillSwitch/Blocklist/Ask qoidalari bo'lganda dinamik NETWORK qatlamida silliq pacing + drop bilan cheklaydi.
 /// </summary>
 public sealed class WinDivertEngine : IDisposable
 {
     private readonly PacketShaper _shaper;
     private readonly DnsMap _dns;
     private readonly ConcurrentDictionary<string, string> _flowApp = new();
+    private readonly ConcurrentDictionary<string, string> _localPortApp = new();
     private readonly ConcurrentDictionary<int, string> _pidName = new();
     private readonly Stopwatch _clock = Stopwatch.StartNew();
 
@@ -73,11 +76,17 @@ public sealed class WinDivertEngine : IDisposable
                 if (!WinDivertNative.Recv(h, p, (uint)buf.Length, out _, out var addr)) break;
                 int pid = (int)addr.FlowProcessId;
                 string app = ResolvePidName(pid);
-                string key = FlowKey(ref addr);
+                (string fullKey, string portKey) = FlowKeys(ref addr);
+
                 if (addr.Event == WinDivertEvent.FlowEstablished)
-                    _flowApp[key] = app;
+                {
+                    _flowApp[fullKey] = app;
+                    _localPortApp[portKey] = app;
+                }
                 else if (addr.Event == WinDivertEvent.FlowDeleted)
-                    _flowApp.TryRemove(key, out _);
+                {
+                    _flowApp.TryRemove(fullKey, out _);
+                }
             }
         }
     }
@@ -102,24 +111,56 @@ public sealed class WinDivertEngine : IDisposable
 
     private void DynamicNetworkSupervisor(CancellationToken ct)
     {
+        int loops = 0;
         while (!ct.IsCancellationRequested)
         {
             bool needNet = _shaper.HasActiveRules;
-            if (needNet && _netHandle == IntPtr.Zero)
+            if (needNet)
             {
-                var h = WinDivertNative.Open("ip or ipv6", WinDivertLayer.Network, 0, WinDivertFlags.None);
-                if (h != IntPtr.Zero && h != new IntPtr(-1))
+                // Faol qoidalar bor paytda mavjud ochiq ulanishlarni ham (allaqachon ketayotgan yuklab olishlarni) yangilab turamiz
+                if (loops % 3 == 0 || _netHandle == IntPtr.Zero)
+                    RefreshExistingConnections();
+
+                if (_netHandle == IntPtr.Zero)
                 {
-                    _netHandle = h;
-                    Task.Run(() => NetworkShapeLoop(h, ct), ct);
+                    var h = WinDivertNative.Open("ip or ipv6", WinDivertLayer.Network, 0, WinDivertFlags.None);
+                    if (h != IntPtr.Zero && h != new IntPtr(-1))
+                    {
+                        _netHandle = h;
+                        Task.Run(() => NetworkShapeLoop(h, ct), ct);
+                    }
                 }
             }
-            else if (!needNet && _netHandle != IntPtr.Zero)
+            else if (_netHandle != IntPtr.Zero)
             {
                 CloseHandle(ref _netHandle);
             }
+
+            loops++;
             Thread.Sleep(500);
         }
+    }
+
+    private void RefreshExistingConnections()
+    {
+        try
+        {
+            var conns = ActiveConnectionsService.GetActiveConnections();
+            foreach (var c in conns)
+            {
+                if (string.IsNullOrEmpty(c.ProcessName) || c.ProcessName.StartsWith("PID ", StringComparison.Ordinal))
+                    continue;
+                byte proto = c.Protocol.StartsWith("TCP", StringComparison.Ordinal) ? TlsSniParser.ProtoTcp
+                           : c.Protocol.StartsWith("UDP", StringComparison.Ordinal) ? TlsSniParser.ProtoUdp
+                           : (byte)0;
+                if (proto == 0 || c.LocalPort <= 0) continue;
+
+                _localPortApp[$"{proto}:{c.LocalPort}"] = c.ProcessName;
+                if (c.RemotePort > 0 && c.RemoteAddress != "*")
+                    _flowApp[$"{proto}:{c.LocalPort}:{c.RemoteAddress}:{c.RemotePort}"] = c.ProcessName;
+            }
+        }
+        catch { }
     }
 
     private unsafe void NetworkShapeLoop(IntPtr h, CancellationToken ct)
@@ -140,20 +181,32 @@ public sealed class WinDivertEngine : IDisposable
                 {
                     proto = pkt.Protocol == TlsSniParser.ProtoTcp ? "TCP" :
                             pkt.Protocol == TlsSniParser.ProtoUdp ? "UDP" : "Other";
+                    int localPort = addr.Outbound ? pkt.SrcPort : pkt.DstPort;
                     remoteIp = addr.Outbound ? pkt.DstIp : pkt.SrcIp;
                     remotePort = addr.Outbound ? pkt.DstPort : pkt.SrcPort;
-                    string fKey = $"{pkt.Protocol}:{remoteIp}:{remotePort}";
-                    if (_flowApp.TryGetValue(fKey, out var found)) app = found;
+
+                    string fullKey = $"{pkt.Protocol}:{localPort}:{remoteIp}:{remotePort}";
+                    if (_flowApp.TryGetValue(fullKey, out var found) ||
+                        _localPortApp.TryGetValue($"{pkt.Protocol}:{localPort}", out found))
+                    {
+                        app = found;
+                    }
                 }
 
-                var verdict = _shaper.Evaluate(app, remoteIp, remotePort, proto, addr.Outbound, (int)len, _clock.Elapsed.TotalSeconds);
-                if (verdict == PacketVerdict.Allow)
+                var decision = _shaper.EvaluatePaced(app, remoteIp, remotePort, proto, addr.Outbound, (int)len, _clock.Elapsed.TotalSeconds);
+                if (decision.Verdict == PacketVerdict.Allow)
+                {
+                    if (decision.DelayMs > 0) Thread.Sleep(decision.DelayMs);
                     WinDivertNative.Send(h, p, len, out _, ref addr);
+                }
             }
         }
     }
 
-    private static unsafe string FlowKey(ref WinDivertAddress addr)
+    /// <summary>WinDivert 2.2 FLOW manzilidan (big-endian portlar!) host-order 5-tuple kalitini quradi.</summary>
+    public static ushort HostPort(ushort networkOrderPort) => BinaryPrimitives.ReverseEndianness(networkOrderPort);
+
+    private static unsafe (string FullKey, string LocalPortKey) FlowKeys(ref WinDivertAddress addr)
     {
         Span<byte> rbytes = stackalloc byte[addr.IPv6 ? 16 : 4];
         if (addr.IPv6)
@@ -166,7 +219,9 @@ public sealed class WinDivertEngine : IDisposable
             BitConverter.TryWriteBytes(rbytes, addr.FlowRemoteAddr[0]);
         }
         string ip = new IPAddress(rbytes).ToString();
-        return $"{addr.FlowProtocol}:{ip}:{addr.FlowRemotePort}";
+        ushort localPort = HostPort(addr.FlowLocalPort);
+        ushort remotePort = HostPort(addr.FlowRemotePort);
+        return ($"{addr.FlowProtocol}:{localPort}:{ip}:{remotePort}", $"{addr.FlowProtocol}:{localPort}");
     }
 
     private string ResolvePidName(int pid)

@@ -30,12 +30,20 @@ public partial class App : Application
     public EtwNetworkMonitor Etw { get; private set; } = null!;
     public DownloadThrottler Throttler { get; private set; } = null!;
     public ITrafficBackend Backend { get; private set; } = null!;
+    public BackendSnapshot? LatestSnapshot { get; private set; }
     public bool IsRemoteBackend => Backend is RemotePipeBackend;
-    private CancellationTokenSource? _throttleCts;
+    private int _snapBusy;
 
     /// <summary>Ilova/sayt monitoringi holati: ishlayaptimi, administrator huquqi bormi, xato matni.</summary>
-    public (bool Active, bool Elevated, string? Error) MonitorStatus =>
-        (Etw != null && Etw.IsRunning, EtwNetworkMonitor.IsElevated, Etw?.Error == "admin" ? null : Etw?.Error);
+    public (bool Active, bool Elevated, string? Error) MonitorStatus
+    {
+        get
+        {
+            if (LatestSnapshot is { } s)
+                return (s.EtwActive, s.Elevated, s.Error == "admin" ? null : s.Error);
+            return (Etw != null && Etw.IsRunning, EtwNetworkMonitor.IsElevated, Etw?.Error == "admin" ? null : Etw?.Error);
+        }
+    }
 
     protected override void OnStartup(StartupEventArgs e)
     {
@@ -71,7 +79,7 @@ public partial class App : Application
             }
             else
             {
-                Backend = new LocalBackend(startLoops: false);
+                Backend = new LocalBackend(startLoops: true);
             }
 
             Store = Backend is LocalBackend lb ? lb.Usage : new UsageStore();
@@ -115,22 +123,16 @@ public partial class App : Application
             if (e.Args.Contains(Autostart.EnableArg))
                 Task.Run(() => Autostart.Set(true));
 
-            // Xizmat ishlamayotgan bo'lsa (LocalBackend), UI o'zi yangilanishni tekshiradi
+            // Xizmat ishlamayotgan bo'lsa (LocalBackend), UI o'zi yangilanishni tekshiradi (in-place live update)
             if (!IsRemoteBackend && Settings.AutoCheckUpdates && !string.IsNullOrWhiteSpace(Settings.UpdateRepo))
             {
-                string repo = Settings.UpdateRepo;
                 _ = Task.Run(async () =>
                 {
                     try
                     {
                         await Task.Delay(TimeSpan.FromSeconds(20)).ConfigureAwait(false);
-                        var info = await UpdateChecker.CheckAsync(repo, UpdateChecker.CurrentVersion).ConfigureAwait(false);
-                        if (info != null && !string.IsNullOrWhiteSpace(info.DownloadUrl))
-                        {
-                            string path = Path.Combine(Path.GetTempPath(), $"NetMeter-{info.Version}-Installer.exe");
-                            if (await UpdateChecker.DownloadInstallerAsync(info.DownloadUrl, path).ConfigureAwait(false))
-                                UpdateChecker.LaunchInstallerSilent(path);
-                        }
+                        var st = Backend.CheckUpdateNow();
+                        if (st.State == "Available") Backend.ApplyUpdateNow();
                     }
                     catch { }
                 });
@@ -167,12 +169,12 @@ public partial class App : Application
 
     private void StartTrafficMonitoring()
     {
-        Etw = new EtwNetworkMonitor();
-        var usage = new AppUsageStore();
-        usage.Load();
-        var limits = new LimitEngine(new WindowsFirewall(), (app, from, to) => usage.AppTotal(app, from, to));
-        limits.Load();
-        limits.ResetApplied(); // QoS siyosatlari qayta ishga tushirilganda yo'qoladi: qaytadan qo'llaymiz
+        var lb = Backend as LocalBackend;
+        Etw = lb?.Etw ?? new EtwNetworkMonitor();
+        var usage = lb?.AppUsage ?? new AppUsageStore();
+        if (lb == null) usage.Load();
+        var limits = lb?.Limits ?? new LimitEngine(new WindowsFirewall(), (app, from, to) => usage.AppTotal(app, from, to), db: NetMeterDb.Default);
+        if (lb == null) limits.Load();
 
         Hub = new TrafficHub(Etw.Aggregator, usage, limits);
         Hub.RowEnrich = row =>
@@ -186,42 +188,37 @@ public partial class App : Application
             }
         };
         Hub.Seed(DateTime.Now);
-
-        Etw.Start(); // administrator huquqi bo'lmasa false: sahifalar tushuntirish va tugma ko'rsatadi
-
-        // Yuklab olish tezligi chegarasi (taxminiy): har 100 ms da fon oqimida
         Throttler = new DownloadThrottler(new WindowsProcessController(), app => Etw.Aggregator.TotalDown(app));
-        SyncThrottler();
-        _throttleCts = new CancellationTokenSource();
-        var token = _throttleCts.Token;
-        Task.Run(async () =>
-        {
-            using var timer = new PeriodicTimer(TimeSpan.FromMilliseconds(100));
-            try
-            {
-                while (await timer.WaitForNextTickAsync(token))
-                {
-                    try { Throttler.Step(DateTime.Now); }
-                    catch (Exception ex) when (ex is not OutOfMemoryException) { LogError(ex); }
-                }
-            }
-            catch (OperationCanceledException) { }
-        }, token);
-        AppDomain.CurrentDomain.ProcessExit += (_, _) => Throttler.ResumeAll(); // to'xtatilgan ilova qotib qolmasligi uchun
-        EvaluateLimitsInBackground();
 
+        // Yagona manba: barcha jonli ma'lumotlar Backend (NetMeter.Service yoki LocalBackend) dan olinadi
+        _ = RefreshSnapshotAsync();
         _hubTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
         _hubTimer.Tick += (_, _) =>
         {
-            Hub.Tick(DateTime.Now);
-            if (++_hubTicks % 5 == 0) EvaluateLimitsInBackground();
-            if (_hubTicks % 300 == 0) Task.Run(Minutes.Save);
+            _ = RefreshSnapshotAsync();
+            if (++_hubTicks % 300 == 0) Task.Run(Minutes.Save);
         };
         _hubTimer.Start();
     }
 
-    /// <summary>Qoidalardagi yuklab olish chegaralarini cheklovchiga uzatadi.</summary>
-    public void SyncThrottler() => Throttler?.SetCaps(Hub.Limits.DownloadCaps(DateTime.Now), DateTime.Now);
+    public async Task RefreshSnapshotAsync()
+    {
+        if (Interlocked.Exchange(ref _snapBusy, 1) != 0) return;
+        try
+        {
+            var snap = await Task.Run(() => Backend.GetSnapshot()).ConfigureAwait(false);
+            LatestSnapshot = snap;
+            await Dispatcher.InvokeAsync(() => Hub?.SyncFromSnapshot(snap));
+        }
+        catch { }
+        finally
+        {
+            Volatile.Write(ref _snapBusy, 0);
+        }
+    }
+
+    /// <summary>Qoidalardagi yuklab olish chegaralarini cheklovchiga uzatadi (zaxira moslik uchun).</summary>
+    public void SyncThrottler() { }
 
     /// <summary>netsh/PowerShell sekin bo'lishi mumkin: interfeysni to'xtatmaslik uchun fon oqimida (bir vaqtda bittadan).</summary>
     private void EvaluateLimitsInBackground()
@@ -272,6 +269,7 @@ public partial class App : Application
         if (Loc.Instance.Language != Settings.Language)
             Loc.Instance.SetLanguage(Settings.Language);
         ApplyLook();
+        Task.Run(() => Backend?.ApplySettings(Settings));
     }
 
     public void OpenDashboard(DashboardPage page)
@@ -291,14 +289,13 @@ public partial class App : Application
     public void ExitApp()
     {
         _hubTimer?.Stop();
-        _throttleCts?.Cancel();
         Throttler?.ResumeAll();
         _widget?.Cleanup();
         _dashboard?.CloseImmediately();
         Store?.Save();
         Hub?.Usage.Save();
         Minutes.Save();
-        Etw?.Stop();
+        Backend?.Dispose();
         Settings?.Save();
         Shutdown();
     }
