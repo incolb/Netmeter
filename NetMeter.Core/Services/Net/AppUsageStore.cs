@@ -34,7 +34,9 @@ public sealed class AppUsageStore
 
     private readonly Dictionary<(string Day, string App), Pair> _pendingApps = new();
     private readonly Dictionary<(string Day, string Site), Pair> _pendingSites = new();
+    private readonly Dictionary<(string Day, string App, string Site), Pair> _pendingAppSites = new();
     private readonly Dictionary<string, string> _pendingPaths = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<(string Day, string App), Dictionary<string, Pair>> _appSites = new();
     private bool _dirty;
 
     public AppUsageStore(NetMeterDb? db = null) => _db = db ?? NetMeterDb.Default;
@@ -60,7 +62,7 @@ public sealed class AppUsageStore
 
     public void Load()
     {
-        var (days, paths) = _db.Query(conn =>
+        var (days, paths, appSites) = _db.Query(conn =>
         {
             var d = new Dictionary<string, DayApps>();
             using (var cmd = conn.CreateCommand())
@@ -85,6 +87,18 @@ public sealed class AppUsageStore
                     da.Sites[r.GetString(1)] = new Pair { Down = r.GetInt64(2), Up = r.GetInt64(3) };
                 }
             }
+            var asMap = new Dictionary<(string Day, string App), Dictionary<string, Pair>>();
+            using (var cmd = conn.CreateCommand())
+            {
+                cmd.CommandText = "SELECT day, app, site, down_bytes, up_bytes FROM app_site_daily_usage";
+                using var r = cmd.ExecuteReader();
+                while (r.Read())
+                {
+                    var key = (r.GetString(0), r.GetString(1));
+                    if (!asMap.TryGetValue(key, out var sd)) asMap[key] = sd = new Dictionary<string, Pair>(StringComparer.OrdinalIgnoreCase);
+                    sd[r.GetString(2)] = new Pair { Down = r.GetInt64(3), Up = r.GetInt64(4) };
+                }
+            }
             var p = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             using (var cmd = conn.CreateCommand())
             {
@@ -92,15 +106,18 @@ public sealed class AppUsageStore
                 using var r = cmd.ExecuteReader();
                 while (r.Read()) p[r.GetString(0)] = r.GetString(1);
             }
-            return (d, p);
+            return (d, p, asMap);
         });
 
         lock (_lock)
         {
             _days = days;
             _paths = paths;
+            _appSites.Clear();
+            foreach (var (k, v) in appSites) _appSites[k] = v;
             _pendingApps.Clear();
             _pendingSites.Clear();
+            _pendingAppSites.Clear();
             _pendingPaths.Clear();
             _dirty = false;
         }
@@ -126,7 +143,11 @@ public sealed class AppUsageStore
     }
 
     /// <summary>Faqat sayt sarfini qo'shadi (ilova sarfi alohida qo'shilganda ikki marta sanalmasligi uchun).</summary>
-    public void AddSiteOnly(DateTime day, string site, long down, long up)
+    public void AddSiteOnly(DateTime day, string site, long down, long up) =>
+        AddSiteForApp(day, "", site, down, up);
+
+    /// <summary>Sayt sarfini umumiy saytlar va (ilova berilgan bo'lsa) ilova-sayt kesimiga qo'shadi, ilova jami baytini ikki marta sanamaydi.</summary>
+    public void AddSiteForApp(DateTime day, string app, string site, long down, long up)
     {
         if (string.IsNullOrEmpty(site) || (down <= 0 && up <= 0)) return;
         long dn = Math.Max(0, down), u = Math.Max(0, up);
@@ -135,8 +156,38 @@ public sealed class AppUsageStore
             string k = Key(day);
             if (!_days.TryGetValue(k, out var d)) _days[k] = d = new DayApps();
             AddSiteLocked(d, k, site, dn, u);
+
+            if (!string.IsNullOrEmpty(app))
+            {
+                if (!_appSites.TryGetValue((k, app), out var sd))
+                    _appSites[(k, app)] = sd = new Dictionary<string, Pair>(StringComparer.OrdinalIgnoreCase);
+                string name = !sd.ContainsKey(site) && sd.Count >= 100 ? OtherSites : site;
+                Bump(sd, name, dn, u);
+                if (!_pendingAppSites.TryGetValue((k, app, name), out var pas))
+                    _pendingAppSites[(k, app, name)] = pas = new Pair();
+                pas.Down += dn; pas.Up += u;
+            }
             _dirty = true;
         }
+    }
+
+    public List<UsageItem> SitesForApp(string app, DateTime from, DateTime to, int max = 20)
+    {
+        if (string.IsNullOrWhiteSpace(app)) return new();
+        var acc = new Dictionary<string, Pair>(StringComparer.OrdinalIgnoreCase);
+        string fromKey = Key(from.Date);
+        string toKey = Key(to.Date);
+        lock (_lock)
+        {
+            foreach (var ((dayKey, rowApp), sites) in _appSites)
+            {
+                if (!string.Equals(rowApp, app, StringComparison.OrdinalIgnoreCase)) continue;
+                if (dayKey.Length != 10) continue;
+                if (string.CompareOrdinal(dayKey, fromKey) < 0 || string.CompareOrdinal(dayKey, toKey) > 0) continue;
+                foreach (var (s, p) in sites) Bump(acc, s, p.Down, p.Up);
+            }
+        }
+        return ToList(acc).Take(max).ToList();
     }
 
     private void AddSiteLocked(DayApps d, string dayKey, string site, long dn, long u)
@@ -159,6 +210,7 @@ public sealed class AppUsageStore
     {
         Dictionary<(string Day, string App), Pair> apps;
         Dictionary<(string Day, string Site), Pair> sites;
+        Dictionary<(string Day, string App, string Site), Pair> appSites;
         Dictionary<string, string> paths;
         lock (_lock)
         {
@@ -166,9 +218,11 @@ public sealed class AppUsageStore
             Prune();
             apps = new Dictionary<(string, string), Pair>(_pendingApps);
             sites = new Dictionary<(string, string), Pair>(_pendingSites);
+            appSites = new Dictionary<(string, string, string), Pair>(_pendingAppSites);
             paths = new Dictionary<string, string>(_pendingPaths, StringComparer.OrdinalIgnoreCase);
             _pendingApps.Clear();
             _pendingSites.Clear();
+            _pendingAppSites.Clear();
             _pendingPaths.Clear();
             _dirty = false;
         }
@@ -217,6 +271,27 @@ public sealed class AppUsageStore
                         cmd.ExecuteNonQuery();
                     }
                 }
+                if (appSites.Count > 0)
+                {
+                    using var cmd = conn.CreateCommand();
+                    cmd.Transaction = tx;
+                    cmd.CommandText = """
+                        INSERT INTO app_site_daily_usage (day, app, site, down_bytes, up_bytes) VALUES ($d, $a, $s, $dn, $up)
+                        ON CONFLICT(day, app, site) DO UPDATE SET
+                            down_bytes = down_bytes + excluded.down_bytes,
+                            up_bytes = up_bytes + excluded.up_bytes;
+                        """;
+                    var pD = cmd.Parameters.Add("$d", SqliteType.Text);
+                    var pA = cmd.Parameters.Add("$a", SqliteType.Text);
+                    var pS = cmd.Parameters.Add("$s", SqliteType.Text);
+                    var pDn = cmd.Parameters.Add("$dn", SqliteType.Integer);
+                    var pUp = cmd.Parameters.Add("$up", SqliteType.Integer);
+                    foreach (var ((day, app, site), val) in appSites)
+                    {
+                        pD.Value = day; pA.Value = app; pS.Value = site; pDn.Value = val.Down; pUp.Value = val.Up;
+                        cmd.ExecuteNonQuery();
+                    }
+                }
                 if (paths.Count > 0)
                 {
                     using var cmd = conn.CreateCommand();
@@ -249,6 +324,11 @@ public sealed class AppUsageStore
                     if (!_pendingSites.TryGetValue(k, out var cur)) _pendingSites[k] = cur = new Pair();
                     cur.Down += v.Down; cur.Up += v.Up;
                 }
+                foreach (var (k, v) in appSites)
+                {
+                    if (!_pendingAppSites.TryGetValue(k, out var cur)) _pendingAppSites[k] = cur = new Pair();
+                    cur.Down += v.Down; cur.Up += v.Up;
+                }
                 foreach (var (k, v) in paths) _pendingPaths[k] = v;
                 _dirty = true;
             }
@@ -267,15 +347,17 @@ public sealed class AppUsageStore
         lock (_lock)
         {
             _days = new();
+            _appSites.Clear();
             _pendingApps.Clear();
             _pendingSites.Clear();
+            _pendingAppSites.Clear();
             _dirty = false;
         }
         _db.Execute((conn, tx) =>
         {
             using var cmd = conn.CreateCommand();
             cmd.Transaction = tx;
-            cmd.CommandText = "DELETE FROM app_daily_usage; DELETE FROM site_daily_usage;";
+            cmd.CommandText = "DELETE FROM app_daily_usage; DELETE FROM site_daily_usage; DELETE FROM app_site_daily_usage;";
             cmd.ExecuteNonQuery();
         });
     }

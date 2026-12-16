@@ -33,7 +33,9 @@ public sealed record BackendSnapshot(
     List<NetworkFilterRule> Filters,
     List<AskPendingItem> PendingAsks,
     List<AlertItem> Alerts,
-    UpdateStatusDto? Update = null);
+    UpdateStatusDto? Update = null,
+    List<ScheduleRule>? Schedules = null,
+    List<OutageRecord>? RecentOutages = null);
 
 public sealed record ResolveAskCmd(string App, bool Allow, bool Remember);
 public sealed record SetKillSwitchCmd(bool Enabled);

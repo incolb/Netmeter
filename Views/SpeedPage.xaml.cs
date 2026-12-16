@@ -63,6 +63,7 @@ public sealed class PingTileVm : INotifyPropertyChanged
 public partial class SpeedPage : UserControl
 {
     private readonly App _app = (App)Application.Current;
+    private readonly SpeedHistoryStore _history = new();
     private readonly HttpClient _http = new() { Timeout = TimeSpan.FromSeconds(30) };
     private readonly ObservableCollection<PingTileVm> _tiles = new();
     private readonly DispatcherTimer _pingTimer = new() { Interval = TimeSpan.FromSeconds(45) };
@@ -88,6 +89,7 @@ public partial class SpeedPage : UserControl
             _app.Settings.Changed += OnSettingsChanged;
             ShowLocal();
             LoadTiles();
+            LoadHistory();
             _pingTimer.Start();
             if (!_ipLoaded) await LoadGlobalAsync();
             await PingAllAsync();
@@ -146,10 +148,16 @@ public partial class SpeedPage : UserControl
         try
         {
             var result = await new SpeedTester(_http).RunAsync(progress, _cts.Token);
+            var prevList = _history.Recent(1);
+            var prev = prevList.Count > 0 ? prevList[0] : null;
+            _history.Add(result.PingMs, result.JitterMs, result.DownMbps, result.UpMbps, "Cloudflare", _me?.Isp ?? "");
+
             PingText.Text = result.PingMs.ToString("0", CultureInfo.InvariantCulture) + " ms";
             JitterText.Text = result.JitterMs.ToString("0.0", CultureInfo.InvariantCulture) + " ms";
             DownText.Text = Mbit(result.DownMbps);
             UpText.Text = Mbit(result.UpMbps);
+            ShowDeltas(result.PingMs, result.DownMbps, result.UpMbps, prev);
+            LoadHistory();
             _lastPhase = SpeedPhase.Done;
             PhaseText.Text = Loc.T("speed_done");
 
@@ -182,6 +190,58 @@ public partial class SpeedPage : UserControl
         Motion.Highlight(ScaleJitter, TintJitter, on);
         Motion.Highlight(ScaleDown, TintDown, on);
         Motion.Highlight(ScaleUp, TintUp, on);
+    }
+
+    private void ShowDeltas(double ping, double down, double up, SpeedTestRecord? prev)
+    {
+        if (prev == null)
+        {
+            PingDeltaText.Text = DownDeltaText.Text = UpDeltaText.Text = "";
+            return;
+        }
+        double dp = ping - prev.PingMs;
+        PingDeltaText.Text = dp == 0 ? "0 ms" : $"{(dp > 0 ? "+" : "")}{dp:0} ms";
+
+        static string Pct(double cur, double old)
+        {
+            if (old <= 0.1) return "";
+            double p = (cur - old) / old * 100.0;
+            return $"{(p >= 0 ? "+" : "")}{p:0}%";
+        }
+        DownDeltaText.Text = Pct(down, prev.DownMbps);
+        UpDeltaText.Text = Pct(up, prev.UpMbps);
+    }
+
+    private sealed record SpeedHistoryRowVm(string When, string Ping, string Down, string Up);
+
+    private void LoadHistory()
+    {
+        var list = _history.Recent(20);
+        HistoryEmpty.Visibility = list.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        HistoryChart.Visibility = list.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        ClearHistoryBtn.IsEnabled = list.Count > 0;
+
+        HistoryList.ItemsSource = list.Take(10).Select(r => new SpeedHistoryRowVm(
+            r.TestedUtc.ToLocalTime().ToString("dd.MM HH:mm", CultureInfo.InvariantCulture),
+            $"{r.PingMs:0} ms",
+            "▼ " + Mbit(r.DownMbps),
+            "▲ " + Mbit(r.UpMbps))).ToList();
+
+        if (list.Count > 0)
+        {
+            var chronological = list.Take(14).Reverse().ToList();
+            HistoryChart.Mode = StatsChartMode.Bars;
+            HistoryChart.ValueFormatter = v => Mbit(v);
+            HistoryChart.SetData(chronological.Select(r => new ChartPoint(
+                r.TestedUtc.ToLocalTime().ToString("dd.MM HH:mm", CultureInfo.InvariantCulture), r.DownMbps)).ToList());
+        }
+    }
+
+    private void OnClearHistory(object sender, RoutedEventArgs e)
+    {
+        _history.Clear();
+        PingDeltaText.Text = DownDeltaText.Text = UpDeltaText.Text = "";
+        LoadHistory();
     }
 
     private static string Mbit(double v) => v.ToString(v < 100 ? "0.0" : "0", CultureInfo.InvariantCulture) + " Mbit/s";

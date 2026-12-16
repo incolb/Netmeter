@@ -2,22 +2,30 @@ using System.Collections.ObjectModel;
 using System.Globalization;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Media;
 using System.Windows.Threading;
 using TrafficMonitor.Services;
 
 namespace TrafficMonitor.Views;
 
-public sealed record StatRow(string Title, string Subtitle, string Down, string Up, string Total);
+public sealed record StatRow(DateTime Start, string Title, string Subtitle, string Down, string Up, string Total);
 
 public partial class StatsPage : UserControl
 {
     private enum Period { Days, Weeks, Months }
+    private enum VisualMode { Line, Bars, Hourly, Calendar }
+
+    private static readonly Brush OnlineBrush = Freeze(Color.FromRgb(0x34, 0xD3, 0x99));
+    private static readonly Brush OfflineBrush = Freeze(Color.FromRgb(0xF8, 0x71, 0x71));
+    private static Brush Freeze(Color c) { var b = new SolidColorBrush(c); b.Freeze(); return b; }
 
     private readonly App _app = (App)Application.Current;
     private readonly ObservableCollection<StatRow> _rows = new();
     private readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromSeconds(2) };
     private Period _period = Period.Days;
-    private StatsChartMode _chartMode = StatsChartMode.Line;
+    private VisualMode _visualMode = VisualMode.Line;
+    private DateTime _selectedDay = DateTime.Today;
     private bool _loading;
     private int _reloadBusy;
     private int _ticks;
@@ -33,6 +41,11 @@ public partial class StatsPage : UserControl
         _loading = false;
 
         Chart.ActiveChanged += OnChartActive;
+        CalHeatmap.DaySelected += day =>
+        {
+            _selectedDay = day.Date;
+            ShowDayInInfo(day.Date);
+        };
         _timer.Tick += (_, _) => OnTick();
         Loaded += OnLoaded;
         Unloaded += OnUnloaded;
@@ -99,8 +112,81 @@ public partial class StatsPage : UserControl
     private void OnChartModeChecked(object sender, RoutedEventArgs e)
     {
         if (_loading) return;
-        _chartMode = (string)((RadioButton)sender).Tag == "Bars" ? StatsChartMode.Bars : StatsChartMode.Line;
+        _visualMode = (string)((RadioButton)sender).Tag switch
+        {
+            "Bars" => VisualMode.Bars,
+            "Hourly" => VisualMode.Hourly,
+            "Calendar" => VisualMode.Calendar,
+            _ => VisualMode.Line
+        };
+        _chartSignature = 0;
         Refresh();
+    }
+
+    private void OnRowClick(object sender, MouseButtonEventArgs e)
+    {
+        if (_period != Period.Days) return;
+        if (sender is FrameworkElement { DataContext: StatRow row })
+        {
+            _selectedDay = row.Start.Date;
+            _loading = true;
+            ModeHourly.IsChecked = true;
+            _visualMode = VisualMode.Hourly;
+            _loading = false;
+            _chartSignature = 0;
+            Refresh();
+        }
+    }
+
+    private void OnEditPlanClick(object sender, RoutedEventArgs e)
+    {
+        var s = _app.Settings;
+        var dlg = new Window
+        {
+            Title = Loc.T("plan_title"),
+            Width = 360,
+            SizeToContent = SizeToContent.Height,
+            ResizeMode = ResizeMode.NoResize,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner,
+            Owner = Window.GetWindow(this),
+            ShowInTaskbar = false
+        };
+        dlg.SetResourceReference(BackgroundProperty, "Bg");
+        dlg.SetResourceReference(ForegroundProperty, "TextPrimary");
+        dlg.SetResourceReference(FontFamilyProperty, "UiFontFamily");
+        dlg.SourceInitialized += (_, _) => ThemeManager.ApplyTitleBar(dlg, s.Theme);
+
+        var gbBox = new TextBox { Text = s.DataPlanEnabled ? Math.Round(s.PlanLimitBytes / (1024.0 * 1024 * 1024), 1).ToString(CultureInfo.InvariantCulture) : "0" };
+        var dayBox = new TextBox { Text = s.PlanBillingDay.ToString(CultureInfo.InvariantCulture) };
+        var ok = new Button { Content = Loc.T("dlg_ok"), Style = (Style)FindResource("PillButton"), IsDefault = true, Margin = new Thickness(0, 0, 8, 0) };
+        var cancel = new Button { Content = Loc.T("dlg_cancel"), Style = (Style)FindResource("PillButton"), IsCancel = true };
+
+        ok.Click += (_, _) =>
+        {
+            if (double.TryParse(gbBox.Text.Trim().Replace(',', '.'), NumberStyles.Float, CultureInfo.InvariantCulture, out double gb))
+            {
+                s.DataPlanEnabled = gb > 0;
+                if (gb > 0) s.PlanLimitBytes = (long)(gb * 1024 * 1024 * 1024);
+            }
+            if (int.TryParse(dayBox.Text.Trim(), out int bday))
+                s.PlanBillingDay = Math.Clamp(bday, 1, 28);
+            s.Commit();
+            dlg.DialogResult = true;
+        };
+
+        var btns = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 16, 0, 0) };
+        btns.Children.Add(ok);
+        btns.Children.Add(cancel);
+
+        var lblStyle = (Style)FindResource("Label");
+        var root = new StackPanel { Margin = new Thickness(20) };
+        root.Children.Add(new TextBlock { Text = Loc.T("plan_limit_gb"), Style = lblStyle });
+        root.Children.Add(gbBox);
+        root.Children.Add(new TextBlock { Text = Loc.T("plan_bill_day"), Style = lblStyle, Margin = new Thickness(0, 12, 0, 6) });
+        root.Children.Add(dayBox);
+        root.Children.Add(btns);
+        dlg.Content = root;
+        dlg.ShowDialog();
     }
 
     private void Refresh()
@@ -115,7 +201,7 @@ public partial class StatsPage : UserControl
         _loading = false;
 
         DateTime today = DateTime.Today;
-        DateTime weekStart = today.AddDays(-(((int)today.DayOfWeek + 6) % 7)); // dushanba
+        DateTime weekStart = today.AddDays(-(((int)today.DayOfWeek + 6) % 7));
         DateTime monthStart = new(today.Year, today.Month, 1);
 
         var vToday = store.Range(today, today);
@@ -126,7 +212,6 @@ public partial class StatsPage : UserControl
         SetSummary(WeekTotal, WeekDetail, WeekShareText, WeekShareBar, vWeek, unit);
         SetSummary(MonthTotal, MonthDetail, MonthShareText, MonthShareBar, vMonth, unit);
 
-        // Konsentrik 3 halqa: Oy / Hafta / Bugun yuklab olish ulushi va davr nisbati
         long mTot = vMonth.Down + vMonth.Up;
         long wTot = vWeek.Down + vWeek.Up;
         long tTot = vToday.Down + vToday.Up;
@@ -143,20 +228,113 @@ public partial class StatsPage : UserControl
             mTot > 0 ? $"{Math.Round(dlShare * 100):0}%" : "0%",
             "▼ DL");
 
+        RefreshPlanAndUptime(store, today);
+
         Sync(BuildRows(store, unit, today));
         EmptyText.Visibility = _rows.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
         UpdateChart(store);
     }
 
-    // ---------- Chizig'li statistika ----------
+    private void RefreshPlanAndUptime(UsageStore store, DateTime today)
+    {
+        var s = _app.Settings;
+        if (s.DataPlanEnabled && s.PlanLimitBytes > 0)
+        {
+            var (from, to) = s.BillingPeriodRange(today);
+            var (pd, pu) = store.Range(from, today);
+            long used = pd + pu;
+            double ratio = Math.Clamp((double)used / s.PlanLimitBytes, 0, 1);
+            PlanBar.Value = ratio;
+            PlanValueText.Text = $"{Format.Volume(used, StatsUnit.GB)} / {Format.Volume(s.PlanLimitBytes, StatsUnit.GB)} ({Math.Round(ratio * 100):0}%)";
+            int daysLeft = Math.Max(0, (to.Date - today).Days + 1);
+            PlanDaysText.Text = string.Format(Loc.T("plan_days_left"), daysLeft);
+        }
+        else
+        {
+            PlanBar.Value = 0;
+            PlanValueText.Text = Loc.T("plan_off");
+            PlanDaysText.Text = "";
+        }
+
+        var snap = _app.LatestSnapshot;
+        bool online = snap?.IsOnline ?? true;
+        double pct = snap?.TodayUptimePercent ?? 100.0;
+        var outages = snap?.RecentOutages;
+        UptimeDot.Fill = online ? OnlineBrush : OfflineBrush;
+        UptimeStatusText.Text = Loc.T(online ? "uptime_online" : "uptime_offline");
+        UptimePctText.Text = $"{pct:0.0}%";
+        if (outages != null && outages.Count > 0)
+        {
+            var last = outages[0];
+            OutagesText.Text = string.Format(Loc.T("uptime_outages"), outages.Count) +
+                               $" · {last.StartedUtc.ToLocalTime():dd.MM HH:mm} ({last.DurationSec:0}s)";
+        }
+        else
+        {
+            OutagesText.Text = Loc.T("uptime_no_outages");
+        }
+    }
+
+    // ---------- Infografika (Chiziq / Ustun / 24 soat / Kalendar) ----------
 
     private List<(string Label, string Title, string Sub, UsageRow Row)> _chartRows = new();
     private int _chartSignature;
     private Period? _chartPeriod;
 
-    /// <summary>Tanlangan davr (kun/hafta/oy) bo'yicha oxirgi nuqtalar: chapdan o'ngga eskidan yangiga.</summary>
+    private void ShowDayInInfo(DateTime day)
+    {
+        var unit = _app.Settings.StatsUnit;
+        var (d, u) = _app.Store.Range(day, day);
+        InfoTitle.Text = day.ToString("dd.MM.yyyy", CultureInfo.InvariantCulture);
+        InfoSub.Text = Loc.Weekday(day.DayOfWeek);
+        InfoTotal.Text = Format.Volume(d + u, unit);
+        InfoDown.Text = "▼ " + Format.Volume(d, unit);
+        InfoUp.Text = "▲ " + Format.Volume(u, unit);
+    }
+
     private void UpdateChart(UsageStore store)
     {
+        bool isCal = _visualMode == VisualMode.Calendar;
+        Chart.Visibility = isCal ? Visibility.Collapsed : Visibility.Visible;
+        CalHeatmap.Visibility = isCal ? Visibility.Visible : Visibility.Collapsed;
+
+        var unit = _app.Settings.StatsUnit;
+        if (isCal)
+        {
+            var dailyMap = store.Daily(400).ToDictionary(r => r.Start.Date, r => r.Total);
+            int calSig = HashCode.Combine(_visualMode, _selectedDay, unit, _app.Settings.Style, _app.Settings.Theme, dailyMap.Count,
+                dailyMap.TryGetValue(DateTime.Today, out long tv) ? tv : 0L);
+            if (calSig == _chartSignature) return;
+            _chartSignature = calSig;
+            CalHeatmap.SetData(dailyMap, unit, _selectedDay);
+            ShowDayInInfo(_selectedDay);
+            return;
+        }
+
+        if (_visualMode == VisualMode.Hourly)
+        {
+            var hourly = store.Hourly(_selectedDay);
+            _chartRows = hourly.Select(r => (
+                r.Start.ToString("HH", CultureInfo.InvariantCulture),
+                $"{_selectedDay:dd.MM.yyyy} · {r.Start:HH}:00",
+                string.Format(Loc.T("hourly_hint"), _selectedDay.ToString("dd.MM.yyyy", CultureInfo.InvariantCulture)),
+                r)).ToList();
+
+            int hSig = HashCode.Combine(_visualMode, _selectedDay, unit, _app.Settings.Style, _app.Settings.Theme,
+                string.Join("|", _chartRows.Select(c => c.Row.Total)));
+            if (hSig == _chartSignature) return;
+            _chartSignature = hSig;
+
+            Chart.Mode = StatsChartMode.Bars;
+            Chart.Smooth = false;
+            Chart.ValueFormatter = v => Format.Volume((long)v, unit);
+            int peakIdx = 0;
+            for (int i = 1; i < _chartRows.Count; i++)
+                if (_chartRows[i].Row.Total > _chartRows[peakIdx].Row.Total) peakIdx = i;
+            Chart.SetData(_chartRows.Select(c => new ChartPoint(c.Label, c.Row.Total)).ToList(), peakIdx);
+            return;
+        }
+
         IEnumerable<UsageRow> source = _period switch
         {
             Period.Weeks => store.Weekly().Take(12),
@@ -189,18 +367,16 @@ public partial class StatsPage : UserControl
             return (label, title, sub, r);
         }).ToList();
 
-        // Qayta chizishni faqat ma'lumot, uslub, mavzu, grafik turi yoki birlik o'zgarganda (hover holati saqlansin)
-        int sig = HashCode.Combine(_period, _chartMode, _app.Settings.SmoothGraphs, _app.Settings.StatsUnit,
+        int sig = HashCode.Combine(_period, _visualMode, _app.Settings.SmoothGraphs, unit,
             _app.Settings.Style, _app.Settings.Theme,
             string.Join("|", _chartRows.Select(c => c.Label + ":" + c.Row.Total)));
         if (sig == _chartSignature) return;
         _chartSignature = sig;
 
-        var unit = _app.Settings.StatsUnit;
         Chart.Smooth = _app.Settings.SmoothGraphs;
-        Chart.Mode = _chartMode;
+        Chart.Mode = _visualMode == VisualMode.Bars ? StatsChartMode.Bars : StatsChartMode.Line;
         Chart.ValueFormatter = v => Format.Volume((long)v, unit);
-        bool periodChanged = _chartPeriod != _period; // davr almashsa, oxirgi nuqta tanlanadi
+        bool periodChanged = _chartPeriod != _period;
         _chartPeriod = _period;
         int keep = !periodChanged && Chart.SelectedIndex >= 0 && Chart.SelectedIndex < _chartRows.Count ? Chart.SelectedIndex : -1;
         Chart.SetData(_chartRows.Select(c => new ChartPoint(c.Label, c.Row.Total)).ToList(), keep >= 0 ? keep : null);
@@ -263,13 +439,12 @@ public partial class StatsPage : UserControl
                     break;
             }
 
-            list.Add(new StatRow(title, subtitle,
+            list.Add(new StatRow(r.Start, title, subtitle,
                 Format.Volume(r.Down, unit), Format.Volume(r.Up, unit), Format.Volume(r.Total, unit)));
         }
         return list;
     }
 
-    /// <summary>Faqat o'zgargan qatorlarni almashtiradi, shunda scroll holati saqlanadi.</summary>
     private void Sync(List<StatRow> src)
     {
         for (int i = 0; i < src.Count; i++)

@@ -87,6 +87,8 @@ public sealed class RemotePipeBackend : ITrafficBackend
     public void ResolveAsk(string app, bool allow, bool remember = true) => CallVoid("resolve_ask", new ResolveAskCmd(app, allow, remember));
     public void UpsertFilter(NetworkFilterRule rule) => CallVoid("upsert_filter", rule);
     public void RemoveFilter(string id) => CallVoid("remove_filter", id);
+    public void UpsertSchedule(ScheduleRule rule) => CallVoid("upsert_schedule", rule);
+    public void RemoveSchedule(string id) => CallVoid("remove_schedule", id);
     public void AcknowledgeAlerts() => CallVoid("ack_alerts");
     public void ApplySettings(AppSettings settings) => CallVoid("apply_settings", new ReloadSettingsCmd(settings));
     public void ClearAllLimitsFromSystem() => CallVoid("clear_limits");

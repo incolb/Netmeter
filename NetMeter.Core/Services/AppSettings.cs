@@ -66,6 +66,7 @@ public sealed class AppSettings
 
     public bool AlertsEnabled { get; set; } = true;
     public long AlertDailyLimitBytes { get; set; }
+    public long AlertSpikeBytesPerMin { get; set; } = 200L * 1024 * 1024;
     public bool AlertOutage { get; set; } = true;
     public bool AlertNewApp { get; set; }
 

@@ -20,12 +20,16 @@
             <Border Grid.Column="0" Background="{DynamicResource Sidebar}"
                     BorderBrush="{DynamicResource CardBorder}" BorderThickness="0,0,1,0">
                 <DockPanel Margin="16,20,16,16" LastChildFill="True">
-                    <StackPanel DockPanel.Dock="Top" Margin="8,4,8,26" Orientation="Horizontal">
+                    <StackPanel DockPanel.Dock="Top" Margin="8,4,8,16" Orientation="Horizontal">
                         <Image Source="pack://application:,,,/Assets/logo.png" Width="38" Height="38"
                                RenderOptions.BitmapScalingMode="HighQuality" />
                         <TextBlock Text="NetMeter" FontSize="18" FontWeight="Bold" Margin="12,0,0,0"
                                    VerticalAlignment="Center" Foreground="{DynamicResource TextPrimary}" />
                     </StackPanel>
+
+                    <Button DockPanel.Dock="Top" Style="{StaticResource PillButton}" HorizontalAlignment="Stretch"
+                            Padding="12,7" Margin="0,0,0,14" FontSize="12" Click="OnCommandPaletteClick"
+                            Content="{Binding [cmd_shortcut], Source={x:Static svc:Loc.Instance}}" />
 
                     <Button x:Name="ThemeBtn" DockPanel.Dock="Bottom" Style="{StaticResource IconButton}"
                             HorizontalAlignment="Left" Margin="4,0,0,0" Click="OnThemeClick" />
@@ -67,5 +71,7 @@
                            Margin="0,12,0,0" Foreground="{DynamicResource TextSecondary}" />
             </StackPanel>
         </Grid>
+        <!-- Ctrl+K Tezkor Buyruqlar Paneli -->
+        <v:CommandPaletteOverlay x:Name="CmdPalette" />
     </Grid>
 </Window>

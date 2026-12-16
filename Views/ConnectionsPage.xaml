@@ -10,6 +10,7 @@
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
         </Grid.RowDefinitions>
 
@@ -60,7 +61,16 @@
             </DockPanel>
         </Border>
 
-        <Border Grid.Row="2" Style="{StaticResource CardPanel}" Padding="0" ClipToBounds="True">
+        <Border x:Name="GeoBanner" Grid.Row="2" Style="{StaticResource CardPanel}" Padding="12,8" Margin="0,0,0,10" Visibility="Collapsed">
+            <DockPanel>
+                <Button DockPanel.Dock="Right" Style="{StaticResource IconButton}" Width="26" Height="26"
+                        Content="&#xE711;" Click="OnCloseGeoBanner" />
+                <TextBlock x:Name="GeoBannerText" VerticalAlignment="Center" FontSize="12.5" FontWeight="SemiBold"
+                           Foreground="{DynamicResource TextPrimary}" TextTrimming="CharacterEllipsis" />
+            </DockPanel>
+        </Border>
+
+        <Border Grid.Row="3" Style="{StaticResource CardPanel}" Padding="0" ClipToBounds="True">
             <Grid>
                 <ListView x:Name="ConnsList" Background="Transparent" BorderThickness="0"
                           Foreground="{DynamicResource TextPrimary}"
@@ -70,6 +80,14 @@
                           ScrollViewer.HorizontalScrollBarVisibility="Auto"
                           ScrollViewer.VerticalScrollBarVisibility="Auto"
                           GridViewColumnHeader.Click="OnColumnHeaderClick">
+                    <ListView.ContextMenu>
+                        <ContextMenu>
+                            <MenuItem Header="{Binding [conn_open_limiter], Source={x:Static svc:Loc.Instance}}" Click="OnOpenLimiterClick" />
+                            <MenuItem Header="{Binding [conn_block_app], Source={x:Static svc:Loc.Instance}}" Click="OnBlockAppClick" />
+                            <Separator />
+                            <MenuItem Header="{Binding [conn_geoip], Source={x:Static svc:Loc.Instance}}" Click="OnLookupGeoClick" />
+                        </ContextMenu>
+                    </ListView.ContextMenu>
                     <ListView.View>
                         <GridView AllowsColumnReorder="False">
                             <GridViewColumn Width="78">

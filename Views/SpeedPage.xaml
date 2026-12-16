@@ -53,6 +53,7 @@
                                     <StackPanel Margin="16">
                                         <TextBlock Style="{StaticResource Label}" Text="Ping" />
                                         <TextBlock x:Name="PingText" FontSize="22" FontWeight="Bold" Margin="0,4,0,0" Text="—" />
+                                        <TextBlock x:Name="PingDeltaText" FontSize="11" Margin="0,2,0,0" Foreground="{DynamicResource TextSecondary}" />
                                     </StackPanel>
                                 </Grid>
                             </Border>
@@ -79,6 +80,7 @@
                                     <StackPanel Margin="16">
                                         <TextBlock Style="{StaticResource Label}" Text="{Binding [col_down], Source={x:Static svc:Loc.Instance}}" />
                                         <TextBlock x:Name="DownText" FontSize="22" FontWeight="Bold" Margin="0,4,0,0" Text="—" Foreground="{DynamicResource DownBrush}" />
+                                        <TextBlock x:Name="DownDeltaText" FontSize="11" Margin="0,2,0,0" Foreground="{DynamicResource TextSecondary}" />
                                     </StackPanel>
                                 </Grid>
                             </Border>
@@ -92,6 +94,7 @@
                                     <StackPanel Margin="16">
                                         <TextBlock Style="{StaticResource Label}" Text="{Binding [col_up], Source={x:Static svc:Loc.Instance}}" />
                                         <TextBlock x:Name="UpText" FontSize="22" FontWeight="Bold" Margin="0,4,0,0" Text="—" Foreground="{DynamicResource UpBrush}" />
+                                        <TextBlock x:Name="UpDeltaText" FontSize="11" Margin="0,2,0,0" Foreground="{DynamicResource TextSecondary}" />
                                     </StackPanel>
                                 </Grid>
                             </Border>
@@ -172,6 +175,41 @@
                 </ItemsControl>
                 <TextBlock Style="{StaticResource Hint}" TextWrapping="Wrap" Margin="4,8,0,16"
                            Text="{Binding [ping_hint], Source={x:Static svc:Loc.Instance}}" />
+
+                <!-- Tezlik testi tarixi va dinamikasi -->
+                <DockPanel Margin="0,12,0,10">
+                    <Button x:Name="ClearHistoryBtn" DockPanel.Dock="Right" Style="{StaticResource PillButton}" Click="OnClearHistory"
+                            Content="{Binding [speed_clear_hist], Source={x:Static svc:Loc.Instance}}" />
+                    <TextBlock Style="{StaticResource CardTitle}" VerticalAlignment="Center" FontSize="20"
+                               Text="{Binding [speed_history], Source={x:Static svc:Loc.Instance}}" />
+                </DockPanel>
+                <Border Style="{StaticResource CardPanel}" Padding="16" Margin="0,0,0,16">
+                    <StackPanel>
+                        <v:StatsChart x:Name="HistoryChart" Height="155" Margin="0,0,0,12" />
+                        <ItemsControl x:Name="HistoryList" Focusable="False">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Border Padding="8,7" BorderBrush="{DynamicResource RowLine}" BorderThickness="0,1,0,0">
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="1.4*" />
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="*" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Text="{Binding When}" Foreground="{DynamicResource TextSecondary}" FontSize="12.5" />
+                                            <TextBlock Grid.Column="1" Text="{Binding Ping}" FontWeight="SemiBold" FontSize="12.5" />
+                                            <TextBlock Grid.Column="2" Text="{Binding Down}" FontWeight="Bold" FontSize="12.5" Foreground="{DynamicResource DownBrush}" />
+                                            <TextBlock Grid.Column="3" Text="{Binding Up}" FontWeight="Bold" FontSize="12.5" Foreground="{DynamicResource UpBrush}" />
+                                        </Grid>
+                                    </Border>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                        <TextBlock x:Name="HistoryEmpty" Style="{StaticResource Hint}" Margin="0,4,0,0"
+                                   Text="{Binding [speed_history_empty], Source={x:Static svc:Loc.Instance}}" />
+                    </StackPanel>
+                </Border>
             </StackPanel>
         </ScrollViewer>
 

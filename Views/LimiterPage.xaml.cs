@@ -14,7 +14,7 @@ public partial class LimiterPage : UserControl
     private const double MiB = 1024 * 1024, GiB = 1024 * 1024 * 1024;
 
     private readonly App _app = (App)Application.Current;
-    private readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromSeconds(2) };
+    private readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromSeconds(1) };
 
     private AppLiveRow? Selected => RowsList.SelectedItem as AppLiveRow;
 
@@ -23,6 +23,7 @@ public partial class LimiterPage : UserControl
     private TimerUnit _timerUnit = TimerUnit.Minutes;
     private readonly System.Collections.ObjectModel.ObservableCollection<AppLiveRow> _blocked = new();
     private bool _syncingControls;
+    private bool _syncingSliders;
 
     public LimiterPage()
     {
@@ -51,6 +52,16 @@ public partial class LimiterPage : UserControl
             _timer.Stop();
             _app.Settings.Changed -= OnSettingsChanged;
         };
+    }
+
+    public void SelectAppByName(string appName)
+    {
+        var row = _app.Hub.Rows.FirstOrDefault(r => string.Equals(r.Name, appName, StringComparison.OrdinalIgnoreCase));
+        if (row != null)
+        {
+            RowsList.SelectedItem = row;
+            RowsList.ScrollIntoView(row);
+        }
     }
 
     private void OnSettingsChanged() => RefreshState();
@@ -97,7 +108,116 @@ public partial class LimiterPage : UserControl
         var row = Selected;
         UnblockBtn.Visibility = row is { Blocked: true } ? Visibility.Visible : Visibility.Collapsed;
         BlockBtn.Visibility = row is { Blocked: false } ? Visibility.Visible : Visibility.Collapsed;
+        if (row != null)
+        {
+            var (dh, uh) = ThemeManager.EffectiveSpeedColors(_app.Settings);
+            AppMiniGraph.SetColors(
+                ColorUtil.Parse(dh, System.Windows.Media.Color.FromRgb(0x38, 0xBD, 0xF8)),
+                ColorUtil.Parse(uh, System.Windows.Media.Color.FromRgb(0xFB, 0x92, 0x3C)));
+            AppMiniGraph.Smooth = _app.Settings.SmoothGraphs;
+            AppMiniGraph.Formatter = v => Format.Speed(v, _app.Settings.SpeedUnit);
+            AppMiniGraph.Push(row.DownBps, row.UpBps);
+        }
         SyncBlocklist();
+        SyncSchedules(snap?.Schedules);
+    }
+
+    private void SyncSchedules(List<ScheduleRule>? rules)
+    {
+        var list = rules ?? new List<ScheduleRule>();
+        ScheduleList.ItemsSource = list;
+        ScheduleEmpty.Visibility = list.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private static bool TryParseHm(string raw, out int h, out int m)
+    {
+        h = m = 0;
+        var parts = (raw ?? "").Trim().Split(':');
+        return parts.Length == 2
+            && int.TryParse(parts[0], out h) && h >= 0 && h <= 23
+            && int.TryParse(parts[1], out m) && m >= 0 && m <= 59;
+    }
+
+    private async void OnAddSchedule(object sender, RoutedEventArgs e)
+    {
+        if (!TryParseHm(SchedStartBox.Text, out int sh, out int sm) || !TryParseHm(SchedEndBox.Text, out int eh, out int em))
+            return;
+
+        LimiterProfile prof = LimiterProfile.Work;
+        foreach (var rb in Radios(ScheduleSection))
+            if (rb.GroupName == "sprof" && rb.IsChecked == true && rb.Tag is string tag && Enum.TryParse<LimiterProfile>(tag, out var parsed))
+                prof = parsed;
+
+        var rule = new ScheduleRule { StartHour = sh, StartMinute = sm, EndHour = eh, EndMinute = em, Profile = prof, Enabled = true };
+        await Task.Run(() => _app.Backend.UpsertSchedule(rule));
+        await _app.RefreshSnapshotAsync();
+        RefreshState();
+    }
+
+    private async void OnDeleteSchedule(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button { Tag: string id }) return;
+        await Task.Run(() => _app.Backend.RemoveSchedule(id));
+        await _app.RefreshSnapshotAsync();
+        RefreshState();
+    }
+
+    // Logarifmik slayder (0 = cheklovsiz, 1..100 => 32 KB/s .. 50 MB/s)
+    private static double SliderToBps(double pos)
+    {
+        if (pos <= 0.5) return 0;
+        double minLog = Math.Log(32 * 1024.0);
+        double maxLog = Math.Log(50 * 1024 * 1024.0);
+        return Math.Exp(minLog + (pos / 100.0) * (maxLog - minLog));
+    }
+
+    private static double BpsToSlider(double bps)
+    {
+        if (bps <= 0) return 0;
+        double minLog = Math.Log(32 * 1024.0);
+        double maxLog = Math.Log(50 * 1024 * 1024.0);
+        return Math.Clamp((Math.Log(Math.Max(32 * 1024.0, bps)) - minLog) / (maxLog - minLog) * 100.0, 1, 100);
+    }
+
+    private void OnDownSliderChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (_syncingSliders || DownCapBox == null) return;
+        double bps = SliderToBps(e.NewValue);
+        if (bps <= 0) { DownCapBox.Text = ""; return; }
+        var (v, u) = RateUnits.Best(bps);
+        _downUnit = u;
+        DownCapBox.Text = v.ToString("0.#", CultureInfo.InvariantCulture);
+        UpdateUnitButtons();
+    }
+
+    private void OnUpSliderChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (_syncingSliders || UpCapBox == null) return;
+        double bps = SliderToBps(e.NewValue);
+        if (bps <= 0) { UpCapBox.Text = ""; return; }
+        var (v, u) = RateUnits.Best(bps);
+        _upUnit = u;
+        UpCapBox.Text = v.ToString("0.#", CultureInfo.InvariantCulture);
+        UpdateUnitButtons();
+    }
+
+    private void OnDownPresetClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button { Tag: string raw } || !double.TryParse(raw, CultureInfo.InvariantCulture, out double bps)) return;
+        _syncingSliders = true;
+        try
+        {
+            DownSlider.Value = BpsToSlider(bps);
+            if (bps <= 0) { DownCapBox.Text = ""; }
+            else
+            {
+                var (v, u) = RateUnits.Best(bps);
+                _downUnit = u;
+                DownCapBox.Text = v.ToString("0.##", CultureInfo.InvariantCulture);
+                UpdateUnitButtons();
+            }
+        }
+        finally { _syncingSliders = false; }
     }
 
     private async void OnProfileChecked(object sender, RoutedEventArgs e)
@@ -165,6 +285,8 @@ public partial class LimiterPage : UserControl
             UMb.IsChecked = true;
         }
 
+        AppMiniGraph.SetSeries([], [], 40);
+
         if (rule != null && rule.DownloadCapBps > 0)
         {
             var (v, u) = RateUnits.Best(rule.DownloadCapBps);
@@ -180,6 +302,14 @@ public partial class LimiterPage : UserControl
             _upUnit = u;
         }
         else UpCapBox.Text = "";
+
+        _syncingSliders = true;
+        try
+        {
+            DownSlider.Value = BpsToSlider(rule?.DownloadCapBps ?? 0);
+            UpSlider.Value = BpsToSlider(rule?.UploadCapBps ?? 0);
+        }
+        finally { _syncingSliders = false; }
         UpdateUnitButtons();
 
         TAlways.IsChecked = true; // taymer qayta tanlanadi; mavjud qoida holati jadvalda ("⏱ ...") ko'rinadi

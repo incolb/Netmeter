@@ -41,11 +41,12 @@ public partial class WidgetWindow : Window
     /// <summary>Oyna dastasi tashqaridan yo'q qilindi (masalan explorer.exe qayta ishga tushdi). App yangi vidjet yaratadi.</summary>
     public event Action? NativeDestroyed;
 
-    // Kengaytirilgan ko'rinish (bir marta bosilganda ochiladigan katta grafik)
+    // Kengaytirilgan ko'rinish (bir marta bosilganda ochiladigan interaktiv mini-boshqaruv paneli)
     private Popup? _flyout;
     private Border? _flyCard;
     private GraphControl? _flyGraph;
-    private TextBlock? _flyDown, _flyUp, _flyToday;
+    private TextBlock? _flyDown, _flyUp, _flyToday, _flyTopApps;
+    private Button? _flyKillBtn, _flyProfBtn;
     private DateTime _flyOpenedAt;
 
     public WidgetWindow(NetworkSampler sampler, UsageStore store, AppSettings settings, bool startTransparent = false)
@@ -500,6 +501,36 @@ public partial class WidgetWindow : Window
         _flyToday = new TextBlock { FontSize = 12, Margin = new Thickness(0, 10, 0, 0) };
         _flyToday.SetResourceReference(TextBlock.ForegroundProperty, "TextSecondary");
 
+        _flyTopApps = new TextBlock { FontSize = 11.5, Margin = new Thickness(0, 8, 0, 0), TextWrapping = TextWrapping.Wrap };
+        _flyTopApps.SetResourceReference(TextBlock.ForegroundProperty, "TextPrimary");
+
+        var pillStyle = (Style)Application.Current.FindResource("PillButton");
+        _flyKillBtn = new Button { Style = pillStyle, Padding = new Thickness(10, 5, 10, 5), FontSize = 11.5, Margin = new Thickness(0, 0, 6, 0) };
+        _flyKillBtn.Click += (_, _) => { ToggleKillSwitch(); RefreshFlyoutControls(); };
+
+        _flyProfBtn = new Button { Style = pillStyle, Padding = new Thickness(10, 5, 10, 5), FontSize = 11.5, Margin = new Thickness(0, 0, 6, 0) };
+        _flyProfBtn.Click += (_, _) =>
+        {
+            var values = Enum.GetValues<LimiterProfile>();
+            var next = values[((int)_settings.ActiveProfile + 1) % values.Length];
+            _settings.ActiveProfile = next;
+            _settings.Commit();
+            Task.Run(() => ((App)Application.Current).Backend?.ApplyProfile(next));
+            RefreshFlyoutControls();
+        };
+
+        var dashBtn = new Button
+        {
+            Style = pillStyle, Padding = new Thickness(10, 5, 10, 5), FontSize = 11.5,
+            Content = Loc.T("fly_dashboard")
+        };
+        dashBtn.Click += (_, _) => { CloseFlyout(); ((App)Application.Current).OpenDashboard(DashboardPage.Stats); };
+
+        var actions = new WrapPanel { Margin = new Thickness(0, 10, 0, 0) };
+        actions.Children.Add(_flyKillBtn);
+        actions.Children.Add(_flyProfBtn);
+        actions.Children.Add(dashBtn);
+
         var speeds = new StackPanel { Orientation = Orientation.Horizontal };
         speeds.Children.Add(_flyDown);
         speeds.Children.Add(_flyUp);
@@ -508,12 +539,15 @@ public partial class WidgetWindow : Window
         stack.Children.Add(speeds);
         stack.Children.Add(_flyGraph);
         stack.Children.Add(_flyToday);
+        stack.Children.Add(_flyTopApps);
+        stack.Children.Add(actions);
 
-        _flyCard = new Border { Padding = new Thickness(16), Child = stack, Margin = new Thickness(6), BorderThickness = new Thickness(1) };
+        _flyCard = new Border { Padding = new Thickness(16), Child = stack, Margin = new Thickness(6), BorderThickness = new Thickness(1), Width = 336 };
         _flyCard.SetResourceReference(Border.BackgroundProperty, "WidgetBg");
         _flyCard.SetResourceReference(Border.BorderBrushProperty, "CardBorder");
         _flyCard.SetResourceReference(Border.CornerRadiusProperty, "CardRadius");
         TextElement.SetFontFamily(_flyCard, FontResolver.Get(CurrentFont()));
+        RefreshFlyoutControls();
 
         _flyout = new Popup
         {
@@ -526,6 +560,14 @@ public partial class WidgetWindow : Window
         };
     }
 
+    private void RefreshFlyoutControls()
+    {
+        if (_flyKillBtn != null)
+            _flyKillBtn.Content = "Kill Switch: " + (_settings.KillSwitch ? "ON" : "OFF");
+        if (_flyProfBtn != null)
+            _flyProfBtn.Content = $"{Loc.T("limiter_profile")}: {_settings.ActiveProfile}";
+    }
+
     private void UpdateFlyout(double downBps, double upBps, long todayDown, long todayUp)
     {
         if (_flyout is not { IsOpen: true }) return;
@@ -535,8 +577,24 @@ public partial class WidgetWindow : Window
         _flyUp!.Text = "▲ " + Format.Speed(upBps, _settings.SpeedUnit);
         _flyToday!.Text = $"{Loc.T("today")}: ▼ {Format.Volume(todayDown, _settings.StatsUnit)}   ▲ {Format.Volume(todayUp, _settings.StatsUnit)}";
 
+        var app = (App)Application.Current;
+        var top3 = app.Hub?.Rows
+            .Where(r => r.Rate > 0)
+            .OrderByDescending(r => r.Rate)
+            .Take(3)
+            .Select(r => $"{r.Display}: {Format.Speed(r.Rate, _settings.SpeedUnit)}")
+            .ToList();
+        if (_flyTopApps != null)
+        {
+            _flyTopApps.Text = top3 is { Count: > 0 }
+                ? $"{Loc.T("fly_top_apps")}: " + string.Join(" · ", top3)
+                : "";
+            _flyTopApps.Visibility = top3 is { Count: > 0 } ? Visibility.Visible : Visibility.Collapsed;
+        }
+        RefreshFlyoutControls();
+
         // Unutilib qoldirilsa, 15 soniyadan keyin sichqoncha ustida bo'lmasa yopiladi
-        if (!Root.IsMouseOver && (DateTime.Now - _flyOpenedAt).TotalSeconds > 15) CloseFlyout();
+        if (!Root.IsMouseOver && (_flyCard == null || !_flyCard.IsMouseOver) && (DateTime.Now - _flyOpenedAt).TotalSeconds > 15) CloseFlyout();
     }
 
     // ---------- Tray ----------

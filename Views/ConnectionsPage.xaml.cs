@@ -1,5 +1,6 @@
 using System.Collections.ObjectModel;
 using System.IO;
+using System.Net.Http;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
@@ -48,6 +49,7 @@ public partial class ConnectionsPage : UserControl
 {
     private readonly DispatcherTimer _timer;
     private readonly ObservableCollection<ConnectionRowView> _rows = new();
+    private readonly HttpClient _http = new() { Timeout = TimeSpan.FromSeconds(10) };
     private List<ActiveConnection> _all = new();
     private int _refreshBusy;
     private string _sortBy = "State";
@@ -209,4 +211,55 @@ public partial class ConnectionsPage : UserControl
             btn.IsEnabled = true;
         }
     }
+
+    private void OnOpenLimiterClick(object sender, RoutedEventArgs e)
+    {
+        if (ConnsList.SelectedItem is not ConnectionRowView row) return;
+        if (Window.GetWindow(this) is AppWindow win)
+            win.NavigateToLimiterApp(row.ProcessName);
+    }
+
+    private async void OnBlockAppClick(object sender, RoutedEventArgs e)
+    {
+        if (ConnsList.SelectedItem is not ConnectionRowView row) return;
+        var app = Application.Current as App;
+        if (app == null) return;
+        string? path = app.Hub.Usage.GetPath(row.ProcessName);
+        await Task.Run(() => app.Backend.UpsertRule(new LimitRule
+        {
+            App = row.ProcessName,
+            ExePath = path ?? "",
+            ManualBlock = true,
+            Enabled = true
+        }));
+        await app.RefreshSnapshotAsync();
+        GeoBannerText.Text = $"{row.ProcessName} — {Loc.T("limiter_blocked")}";
+        GeoBanner.Visibility = Visibility.Visible;
+    }
+
+    private async void OnLookupGeoClick(object sender, RoutedEventArgs e)
+    {
+        if (ConnsList.SelectedItem is not ConnectionRowView row) return;
+        string ip = row.Raw.RemoteAddress;
+        if (string.IsNullOrWhiteSpace(ip) || ip == "*" || NetInfo.IsLanOrLoopback(ip))
+        {
+            GeoBannerText.Text = $"{row.ProcessName} ({ip}) — {Loc.T("conn_geoip_lan")}";
+            GeoBanner.Visibility = Visibility.Visible;
+            return;
+        }
+
+        GeoBannerText.Text = $"{ip} — {Loc.T("ip_loading")}";
+        GeoBanner.Visibility = Visibility.Visible;
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(8));
+        var info = await NetInfo.LookupAsync(_http, ip, cts.Token);
+        if (info == null)
+        {
+            GeoBannerText.Text = $"{ip} — {Loc.T("ip_unknown")}";
+            return;
+        }
+        string place = string.Join(", ", new[] { info.City, info.Country, info.Isp }.Where(s => !string.IsNullOrWhiteSpace(s)));
+        GeoBannerText.Text = $"{row.ProcessName} → {ip}  ·  {place}";
+    }
+
+    private void OnCloseGeoBanner(object sender, RoutedEventArgs e) => GeoBanner.Visibility = Visibility.Collapsed;
 }

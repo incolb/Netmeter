@@ -129,6 +129,28 @@ public sealed class NetMeterDb : IDisposable
                     message TEXT NOT NULL,
                     acknowledged INTEGER NOT NULL DEFAULT 0
                 );
+                CREATE TABLE IF NOT EXISTS app_site_daily_usage (
+                    day TEXT NOT NULL,
+                    app TEXT NOT NULL,
+                    site TEXT NOT NULL,
+                    down_bytes INTEGER NOT NULL DEFAULT 0,
+                    up_bytes INTEGER NOT NULL DEFAULT 0,
+                    PRIMARY KEY (day, app, site)
+                );
+                CREATE TABLE IF NOT EXISTS speed_tests (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    tested_utc TEXT NOT NULL,
+                    ping_ms REAL NOT NULL,
+                    jitter_ms REAL NOT NULL,
+                    down_mbps REAL NOT NULL,
+                    up_mbps REAL NOT NULL,
+                    server TEXT NOT NULL DEFAULT '',
+                    isp TEXT NOT NULL DEFAULT ''
+                );
+                CREATE TABLE IF NOT EXISTS schedule_rules (
+                    id TEXT PRIMARY KEY,
+                    json TEXT NOT NULL
+                );
                 """;
             cmd.ExecuteNonQuery();
             EnsureColumnNames(conn);

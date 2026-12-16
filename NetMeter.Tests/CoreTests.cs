@@ -317,6 +317,13 @@ public sealed class CoreTests : IDisposable
         client.ClearAppStats();
         Assert.Equal((0L, 0L), local.Usage.Range(DateTime.Today, DateTime.Today));
         Assert.Empty(local.AppUsage.Range(DateTime.Today, DateTime.Today).Apps);
+
+        var sched = new ScheduleRule { Id = "s1", StartHour = 9, EndHour = 18, Profile = LimiterProfile.Work, Enabled = true };
+        client.UpsertSchedule(sched);
+        var snap2 = client.GetSnapshot();
+        Assert.Contains(snap2.Schedules!, r => r.Id == "s1");
+        client.RemoveSchedule("s1");
+        Assert.DoesNotContain(client.GetSnapshot().Schedules!, r => r.Id == "s1");
     }
 
     [Fact]
@@ -453,5 +460,49 @@ public sealed class CoreTests : IDisposable
             Assert.Matches(StyleCatalog.HexRx, dn.Bg1);
             Assert.Matches(StyleCatalog.HexRx, dy.Bg1);
         }
+    }
+
+    [Fact]
+    public void SpeedHistoryStore_ScheduleEngine_And_PerAppSites_Work()
+    {
+        using var db = NewDb("interactive24.db");
+
+        // 1. SpeedHistoryStore
+        var speed = new SpeedHistoryStore(db);
+        speed.Add(18.5, 2.1, 240.0, 95.5, "Cloudflare", "Uztelecom");
+        speed.Add(14.0, 1.4, 310.0, 120.0, "Cloudflare", "Uztelecom");
+        var rec = speed.Recent(10);
+        Assert.Equal(2, rec.Count);
+        Assert.Equal(310.0, rec[0].DownMbps);
+        speed.Clear();
+        Assert.Empty(speed.Recent(10));
+
+        // 2. ScheduleEngine (kunduzgi va tungi oraliqlar)
+        var sched = new ScheduleEngine(db);
+        sched.Upsert(new ScheduleRule { Id = "work", StartHour = 9, StartMinute = 0, EndHour = 18, EndMinute = 0, Profile = LimiterProfile.Work });
+        sched.Upsert(new ScheduleRule { Id = "night", StartHour = 23, StartMinute = 0, EndHour = 7, EndMinute = 0, Profile = LimiterProfile.Normal });
+
+        var sched2 = new ScheduleEngine(db);
+        sched2.Load();
+        Assert.Equal(2, sched2.Rules.Count);
+        Assert.Equal(LimiterProfile.Work, sched2.ActiveProfileAt(new DateTime(2026, 12, 16, 14, 30, 0)));
+        Assert.Equal(LimiterProfile.Normal, sched2.ActiveProfileAt(new DateTime(2026, 12, 16, 2, 15, 0)));
+        Assert.Null(sched2.ActiveProfileAt(new DateTime(2026, 12, 16, 20, 0, 0)));
+
+        // 3. Per-app site breakdown without double-counting app bytes
+        var appStore = new AppUsageStore(db);
+        var day = new DateTime(2026, 12, 16);
+        appStore.Add(day, "chrome", null, 5000, 1000);
+        appStore.AddSiteForApp(day, "chrome", "youtube.com", 3000, 200);
+        appStore.AddSiteForApp(day, "chrome", "github.com", 1000, 300);
+        appStore.Save();
+
+        var appStore2 = new AppUsageStore(db);
+        appStore2.Load();
+        Assert.Equal(6000, appStore2.AppTotal("chrome", day, day)); // ikki marta sanalmagan!
+        var chromeSites = appStore2.SitesForApp("chrome", day, day);
+        Assert.Equal(2, chromeSites.Count);
+        Assert.Equal("youtube.com", chromeSites[0].Name);
+        Assert.Equal(3200, chromeSites[0].Total);
     }
 }

@@ -1,6 +1,6 @@
-# NetMeter 2.3.0 — Loyiha Holati
+# NetMeter 2.4.0 — Loyiha Holati
 
-- **Arxitektura:** `NetMeter.sln` (4 ta loyiha: `NetMeter.Core`, `NetMeter.Service`, `NetMeter`, `NetMeter.Tests`), `Version=2.3.0`.
+- **Arxitektura:** `NetMeter.sln` (4 ta loyiha: `NetMeter.Core`, `NetMeter.Service`, `NetMeter`, `NetMeter.Tests`), `Version=2.4.0`.
 - **Ma'lumotlar bazasi:** SQLite WAL (`NetMeterDb`) + `AppPaths.MigrateLegacyData()` (`%ProgramData%\NetMeter`, `AuthenticatedUserSid` Modify ACL) + `ImportLegacyJsonIfEmpty()` + `EnsureColumnNames()`.
 - **NetLimiter 2.1 (Ravon va Aniq):**
   - `WinDivertEngine`: 5-tuple bog'lanish, big-endian port konvertatsiyasi (`HostPort`), oldindan ochiq ulanishlarni ham `ActiveConnectionsService` orqali darhol tutish.
@@ -27,4 +27,17 @@
   - `UiStyle.LiquidGlass` / `WidgetStyle.LiquidGlass` + kuchaytirilgan `UiStyle.Glass`: organik yorug‘lik sinuvchi GPU `DrawingBrush` fon, diagonal jiloli shisha kartochkalar (`BuildGlassCard`) va yaltiroq shisha qirra (`BuildGlassRim`).
   - Tugma/Toggle effektlari: faol `Toggle` yo‘lagida nur (`ToggleGlowEffect`), 3D soyali tugmacha (`ThumbShadow`), tugmalarda shisha jilosi (`GlassSheen`), hover nurli ajratish (`ButtonHoverEffect`) va bosilganda ichkariga kirish.
   - Infografika statistika (`StatsPage`): har bir xulosa kartochkasida yuklab olish ulushi chizig‘i, 4-kartada konsentrik 3 halqali `RadialRingsControl`, `StatsChart` da **Chiziq / Ustun** (`Line` / `Bars`, shtrixli fon yo‘lakli yumaloq ustunlar + uchib turuvchi qiymat nishonchasi).
-- **Testlar:** `dotnet test -c Release` — 13/13 o'tdi (0 xato, 0 ogohlantirish).
+- **12 ta interaktiv yangilik (2.4.0 tayyor):**
+  1. **24 soatlik drill-down (`StatsPage`):** jadvaldan istalgan kunni bosganda yoki `24 soat` rejimida 00:00–23:00 soatbay ustunli grafik.
+  2. **NetLimiter slayder va jonli kichik grafik (`LimiterPage`):** logarifmik tezlik slayderi, `256 KB/s`/`1 MB/s`/`5 MB/s`/`∞` tugmalari va tanlangan ilova uchun `GraphControl`.
+  3. **Tarif rejasi & Internet Uptime (`StatsPage`):** oylik limit progressi + inline sozlash oynasi, jonli Onlayn/Uzilgan indikatori, kunlik uptime `%` va uzilishlar tarixi.
+  4. **Jonli `Ask-to-Connect` ruxsat kartasi (`AlertPopupWindow`):** Ruxsat berish / 1 marta / Bloklash.
+  5. **Ilova domenlari (`AppsPage` + `app_site_daily_usage`) va Ulanishlar 1-klik (`ConnectionsPage`):** ilova bosilganda domenlari ochiladi; ulanishda o‘ng tugma bilan NetLimiter da ochish / Bloklash / GeoIP aniqlash.
+  6. **`Ctrl+K` Tezkor Buyruqlar Paneli (`CommandPaletteOverlay`):** sahifa, profil, Kill Switch, mavzu/uslub va ilovalarni klaviaturadan 1 soniyada boshqarish.
+  7. **Oylik kalendar issiqlik xaritasi (`CalendarHeatmapControl`):** dumaloq sanalar, trafik hajmiga qarab ranglanish va bosilganda kun hisoboti.
+  8. **Tezlik testi tarixi (`SpeedHistoryStore` + `SpeedPage`):** SQLite saqlash, oldingi test bilan `%`/`ms` delta taqqoslash va tarix grafigi.
+  9. **Interaktiv Vidjet Flyout (`WidgetWindow`):** jonli grafik + Top-3 faol ilova + tezkor Kill Switch + Profil + Dashboard tugmalari.
+  10. **Ilovalar qidiruvi va Top-5 Donut (`DonutChartControl`):** interaktiv halqa diagramma + real vaqt qidiruv.
+  11. **Trafik sakrashi bildirishnomasi (`AppSpike` + `AlertPopupWindow`):** 1 daqiqada katta sakrashda "1 MB/s cheklash" / "Bloklash" tugmali jonli karta.
+  12. **Vaqtbay avtomatik profillar (`ScheduleEngine` + `LimiterPage`):** masalan `09:00–18:00 Work`, `23:00–07:00 Normal` (SQLite + IPC).
+- **Testlar:** `dotnet test -c Release` — 14/14 o'tdi (0 xato, 0 ogohlantirish).

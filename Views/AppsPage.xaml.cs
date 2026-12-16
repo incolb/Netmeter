@@ -3,19 +3,22 @@ using System.ComponentModel;
 using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Shapes;
 using System.Windows.Threading;
 using TrafficMonitor.Services;
 using TrafficMonitor.Services.Net;
 
 namespace TrafficMonitor.Views;
 
-/// <summary>Jadval qatori: ikonka, tushunarli nom, yuklab olish/yuborish, jami va ulush.</summary>
+/// <summary>Jadval qatori: ikonka, tushunarli nom, yuklab olish/yuborish, jami, ulush va bosilganda domenlar tafsiloti.</summary>
 public sealed class UsageRowVm : INotifyPropertyChanged
 {
-    private string _down = "", _up = "", _total = "";
+    private string _down = "", _up = "", _total = "", _expandedSitesText = "";
     private double _share;
     private object? _icon;
+    private bool _isExpanded;
 
     public string Key { get; }
     public string Display { get; }
@@ -38,7 +41,8 @@ public sealed class UsageRowVm : INotifyPropertyChanged
     public string Total { get => _total; private set => Set(ref _total, value, nameof(Total)); }
     public double Share { get => _share; private set => Set(ref _share, value, nameof(Share)); }
     public object? Icon { get => _icon; set => Set(ref _icon, value, nameof(Icon), nameof(NoIcon), nameof(IconSize)); }
-    /// <summary>Katta ikonka 28 pikselda, kichik (16-32 px) favicon asl o'lchamiga yaqin ko'rsatiladi: xiralashmaydi.</summary>
+    public bool IsExpanded { get => _isExpanded; set => Set(ref _isExpanded, value, nameof(IsExpanded)); }
+    public string ExpandedSitesText { get => _expandedSitesText; set => Set(ref _expandedSitesText, value, nameof(ExpandedSitesText)); }
     public double IconSize => _icon is System.Windows.Media.Imaging.BitmapSource b && b.PixelWidth < 48 ? 20 : 28;
     public bool NoIcon => _icon == null;
 
@@ -60,14 +64,19 @@ public sealed class UsageRowVm : INotifyPropertyChanged
     }
 }
 
-/// <summary>Kun/hafta/oy bo'yicha qaysi ilova, sayt va platforma qancha trafik sarflagani (ikonkalar bilan).</summary>
+/// <summary>Kun/hafta/oy bo'yicha qaysi ilova, sayt va platforma qancha trafik sarflagani (qidiruv, Top-5 Donut va domenlar tafsiloti bilan).</summary>
 public partial class AppsPage : UserControl
 {
+    private static readonly string[] DonutPalette = ["#38BDF8", "#818CF8", "#34D399", "#FB923C", "#F472B6"];
+    private static readonly string[] MonoPaletteDark = ["#FAFAFA", "#D4D4D8", "#A1A1AA", "#71717A", "#52525B"];
+    private static readonly string[] MonoPaletteLight = ["#09090B", "#3F3F46", "#71717A", "#A1A1AA", "#D4D4D8"];
+
     private readonly App _app = (App)Application.Current;
     private readonly ObservableCollection<UsageRowVm> _rows = new();
     private readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromSeconds(3) };
     private string _period = "today";
     private string _view = "apps";
+    private string? _expandedKey;
     private int _reloadBusy;
     private int _ticks;
 
@@ -112,6 +121,13 @@ public partial class AppsPage : UserControl
         finally { Volatile.Write(ref _reloadBusy, 0); }
     }
 
+    private void OnSearchChanged(object sender, TextChangedEventArgs e)
+    {
+        if (SearchPlaceholder != null)
+            SearchPlaceholder.Visibility = string.IsNullOrEmpty(SearchBox.Text) ? Visibility.Visible : Visibility.Collapsed;
+        Refresh();
+    }
+
     private void OnPeriodChecked(object sender, RoutedEventArgs e)
     {
         if (sender is RadioButton rb && rb.Tag is string t) { _period = t; Refresh(); }
@@ -119,7 +135,15 @@ public partial class AppsPage : UserControl
 
     private void OnViewChecked(object sender, RoutedEventArgs e)
     {
-        if (sender is RadioButton rb && rb.Tag is string t) { _view = t; _rows.Clear(); Refresh(); }
+        if (sender is RadioButton rb && rb.Tag is string t) { _view = t; _expandedKey = null; _rows.Clear(); Refresh(); }
+    }
+
+    private void OnAppRowClick(object sender, MouseButtonEventArgs e)
+    {
+        if (_view != "apps") return;
+        if (sender is not FrameworkElement { DataContext: UsageRowVm vm }) return;
+        _expandedKey = _expandedKey == vm.Key ? null : vm.Key;
+        Refresh();
     }
 
     private void OnRestartAdmin(object sender, RoutedEventArgs e) => _app.RestartAsAdmin();
@@ -135,6 +159,56 @@ public partial class AppsPage : UserControl
         };
     }
 
+    private static SolidColorBrush FreezeHex(string hex)
+    {
+        var b = new SolidColorBrush((Color)ColorConverter.ConvertFromString(hex));
+        b.Freeze();
+        return b;
+    }
+
+    private void UpdateDonut(List<UsageItem> items, StatsUnit unit)
+    {
+        Top5Card.Visibility = items.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        if (items.Count == 0) return;
+
+        string[] pal = _app.Settings.Style == UiStyle.Monochrome
+            ? (_app.Settings.Theme == AppTheme.Dark ? MonoPaletteDark : MonoPaletteLight)
+            : DonutPalette;
+
+        var top5 = items.Take(5).ToList();
+        long sumAll = Math.Max(1, items.Sum(i => i.Total));
+        var slices = new List<DonutSlice>();
+        Top5Legend.Children.Clear();
+
+        for (int i = 0; i < top5.Count; i++)
+        {
+            var it = top5[i];
+            string label = _view == "apps"
+                ? AppInfoCache.Instance.Display(it.Name, _app.Hub.Usage.GetPath(it.Name))
+                : it.Name;
+            var brush = FreezeHex(pal[i % pal.Length]);
+            slices.Add(new DonutSlice(label, it.Total, brush));
+
+            double pct = it.Total * 100.0 / sumAll;
+            var pill = new Border
+            {
+                Margin = new Thickness(0, 0, 8, 6),
+                Padding = new Thickness(9, 4, 9, 4),
+                CornerRadius = new CornerRadius(10)
+            };
+            pill.SetResourceReference(Border.BackgroundProperty, "SegBg");
+            var sp = new StackPanel { Orientation = Orientation.Horizontal };
+            sp.Children.Add(new Ellipse { Width = 8, Height = 8, Fill = brush, Margin = new Thickness(0, 0, 6, 0), VerticalAlignment = VerticalAlignment.Center });
+            var txt = new TextBlock { Text = $"{label}  {pct:0}% ({Format.Volume(it.Total, unit)})", FontSize = 11.5, FontWeight = FontWeights.SemiBold };
+            txt.SetResourceReference(TextBlock.ForegroundProperty, "TextPrimary");
+            sp.Children.Add(txt);
+            pill.Child = sp;
+            Top5Legend.Children.Add(pill);
+        }
+
+        Top5Donut.SetData(slices);
+    }
+
     private void Refresh()
     {
         var status = _app.MonitorStatus;
@@ -145,15 +219,31 @@ public partial class AppsPage : UserControl
 
         var (from, to) = Range();
         var (apps, sites) = _app.Hub.Usage.Range(from, to);
-        List<UsageItem> items = _view switch
+        List<UsageItem> allItems = _view switch
         {
             "sites" => sites.Take(200).ToList(),
             "platforms" => AppUsageStore.GroupByPlatform(sites).Take(100).ToList(),
             _ => apps.Take(100).ToList()
         };
 
-        long max = items.Count > 0 ? items.Max(i => i.Total) : 0;
         var unit = _app.Settings.StatsUnit;
+        UpdateDonut(allItems, unit);
+
+        string q = (SearchBox?.Text ?? "").Trim();
+        List<UsageItem> items = q.Length == 0
+            ? allItems
+            : allItems.Where(i =>
+            {
+                if (i.Name.Contains(q, StringComparison.OrdinalIgnoreCase)) return true;
+                if (_view == "apps")
+                {
+                    string disp = AppInfoCache.Instance.Display(i.Name, _app.Hub.Usage.GetPath(i.Name));
+                    if (disp.Contains(q, StringComparison.OrdinalIgnoreCase)) return true;
+                }
+                return false;
+            }).ToList();
+
+        long max = items.Count > 0 ? items.Max(i => i.Total) : 0;
 
         for (int i = 0; i < items.Count; i++)
         {
@@ -161,15 +251,28 @@ public partial class AppsPage : UserControl
             string down = Format.Volume(it.Down, unit), up = Format.Volume(it.Up, unit), total = Format.Volume(it.Total, unit);
             double share = max > 0 ? (double)it.Total / max : 0;
 
+            UsageRowVm vm;
             if (i < _rows.Count && _rows[i].Key == it.Name)
             {
-                _rows[i].Update(down, up, total, share);
-                continue;
+                vm = _rows[i];
+                vm.Update(down, up, total, share);
+            }
+            else
+            {
+                vm = CreateRow(it);
+                vm.Update(down, up, total, share);
+                if (i < _rows.Count) _rows[i] = vm; else _rows.Add(vm);
             }
 
-            var vm = CreateRow(it);
-            vm.Update(down, up, total, share);
-            if (i < _rows.Count) _rows[i] = vm; else _rows.Add(vm);
+            bool exp = _view == "apps" && string.Equals(_expandedKey, it.Name, StringComparison.OrdinalIgnoreCase);
+            vm.IsExpanded = exp;
+            if (exp)
+            {
+                var appSites = _app.Hub.Usage.SitesForApp(it.Name, from, to, 12);
+                vm.ExpandedSitesText = appSites.Count == 0
+                    ? Loc.T("apps_no_sites")
+                    : string.Join("   ·   ", appSites.Select(s => $"{s.Name} ({Format.Volume(s.Total, unit)})"));
+            }
         }
         while (_rows.Count > items.Count) _rows.RemoveAt(_rows.Count - 1);
 
@@ -187,7 +290,6 @@ public partial class AppsPage : UserControl
             return vm;
         }
 
-        // Saytlar va platformalar: ikonka saytning o'zidan (sozlamada o'chirib qo'yish mumkin)
         var site = new UsageRowVm(it.Name, it.Name, "");
         string? domain = _view == "platforms" ? PlatformCatalog.DomainOf(it.Name) : it.Name;
         site.Icon = SiteIconService.Instance.TryGet(domain);

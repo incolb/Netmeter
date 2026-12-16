@@ -22,7 +22,11 @@ public sealed class LocalBackend : ITrafficBackend
     private readonly DownloadThrottler _throttler;
     private readonly UptimeMonitor _uptime;
     private readonly AlertEngine _alerts;
+    private readonly ScheduleEngine _schedules;
     private readonly ConcurrentDictionary<string, (double DownBps, double UpBps)> _liveRates = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, (long MinuteId, long Bytes)> _minuteAppBytes = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, DateTime> _spikeCooldown = new(StringComparer.OrdinalIgnoreCase);
+    private LimiterProfile? _lastScheduledProfile;
 
     private AppSettings _settings;
     private CancellationTokenSource? _cts;
@@ -82,6 +86,8 @@ public sealed class LocalBackend : ITrafficBackend
         _throttler = new DownloadThrottler(new WindowsProcessController(), app => _etw.Aggregator.TotalDown(app));
         _uptime = new UptimeMonitor(_db, () => _settings.UptimeTarget);
         _alerts = new AlertEngine(_db);
+        _schedules = new ScheduleEngine(_db);
+        _schedules.Load();
 
         _uptime.StatusChanged += (online, rec) =>
         {
@@ -160,11 +166,30 @@ public sealed class LocalBackend : ITrafficBackend
         var drain = _etw.Aggregator.Drain();
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
+        long curMin = now.Ticks / TimeSpan.TicksPerMinute;
+        long spikeLimit = _settings.AlertSpikeBytesPerMin;
+
         foreach (var a in drain.Apps)
         {
             seen.Add(a.App);
             if (a.Path != null) _appUsage.SetPath(a.App, a.Path);
             _appUsage.Add(now, a.App, null, a.Down, a.Up);
+
+            // 1 daqiqalik trafik sakrashi (Traffic Spike) aniqlash
+            if (_settings.AlertsEnabled && spikeLimit > 0 && !PacketShaper.ProtectedProcesses.Contains(a.App))
+            {
+                long delta = a.Down + a.Up;
+                long acc = _minuteAppBytes.TryGetValue(a.App, out var prevMin) && prevMin.MinuteId == curMin
+                    ? prevMin.Bytes + delta : delta;
+                _minuteAppBytes[a.App] = (curMin, acc);
+
+                if (acc >= spikeLimit &&
+                    (!_spikeCooldown.TryGetValue(a.App, out var lastAlert) || (now - lastAlert).TotalMinutes >= 10))
+                {
+                    _spikeCooldown[a.App] = now;
+                    _alerts.Raise("AppSpike", a.App, $"{Format.Volume(acc, StatsUnit.MB)} / 1 min");
+                }
+            }
 
             _liveRates.AddOrUpdate(a.App,
                 (a.Down, a.Up),
@@ -190,13 +215,27 @@ public sealed class LocalBackend : ITrafficBackend
         }
 
         foreach (var s in drain.Sites)
-            _appUsage.AddSiteOnly(now, s.Site, s.Down, s.Up);
+            _appUsage.AddSiteForApp(now, s.App, s.Site, s.Down, s.Up);
 
         _ticks++;
         if (_ticks % 5 == 0)
         {
             _limits.Evaluate(now);
             SyncShaperNow(now);
+        }
+
+        if (_ticks % 30 == 0)
+        {
+            var schedProf = _schedules.ActiveProfileAt(now);
+            if (schedProf.HasValue && schedProf.Value != _lastScheduledProfile)
+            {
+                _lastScheduledProfile = schedProf.Value;
+                ApplyProfile(schedProf.Value);
+            }
+            else if (!schedProf.HasValue)
+            {
+                _lastScheduledProfile = null;
+            }
         }
 
         if (_ticks % 10 == 0)
@@ -250,7 +289,8 @@ public sealed class LocalBackend : ITrafficBackend
             _etw.IsRunning, _winDivert.IsRunning, EtwNetworkMonitor.IsElevated, _etw.Error ?? _winDivert.Error,
             _shaper.KillSwitch, _shaper.AskToConnect, _settings.ActiveProfile,
             _uptime.IsOnline, _uptime.TodayUptimePercent(now),
-            appRows, rules, _shaper.Filters, _shaper.PendingApps, _alerts.Recent(30), upd);
+            appRows, rules, _shaper.Filters, _shaper.PendingApps, _alerts.Recent(30), upd,
+            _schedules.Rules, _uptime.RecentOutages(10));
     }
 
     public List<ActiveConnection> GetConnections() => ActiveConnectionsService.GetActiveConnections();
@@ -304,6 +344,13 @@ public sealed class LocalBackend : ITrafficBackend
     public void ResolveAsk(string app, bool allow, bool remember = true) => _shaper.ResolveAsk(app, allow, remember);
     public void UpsertFilter(NetworkFilterRule rule) => _shaper.UpsertFilter(rule);
     public void RemoveFilter(string id) => _shaper.RemoveFilter(id);
+    public void UpsertSchedule(ScheduleRule rule)
+    {
+        _schedules.Upsert(rule);
+        var p = _schedules.ActiveProfileAt(DateTime.Now);
+        if (p.HasValue) { _lastScheduledProfile = p.Value; ApplyProfile(p.Value); }
+    }
+    public void RemoveSchedule(string id) => _schedules.Remove(id);
     public void AcknowledgeAlerts() => _alerts.AcknowledgeAll();
 
     public void ApplySettings(AppSettings settings)

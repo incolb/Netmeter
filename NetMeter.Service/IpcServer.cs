@@ -154,6 +154,14 @@ public sealed class IpcServer : IDisposable
                     var fid = Deserialize<string>(req.Payload);
                     if (fid != null) _backend.RemoveFilter(fid);
                     return new IpcResponse(true);
+                case "upsert_schedule":
+                    var sr = Deserialize<ScheduleRule>(req.Payload);
+                    if (sr != null) _backend.UpsertSchedule(sr);
+                    return new IpcResponse(true);
+                case "remove_schedule":
+                    var sid = Deserialize<string>(req.Payload);
+                    if (sid != null) _backend.RemoveSchedule(sid);
+                    return new IpcResponse(true);
                 case "ack_alerts":
                     _backend.AcknowledgeAlerts();
                     return new IpcResponse(true);

@@ -17,6 +17,8 @@ public interface ITrafficBackend : IDisposable
     void ResolveAsk(string app, bool allow, bool remember = true);
     void UpsertFilter(NetworkFilterRule rule);
     void RemoveFilter(string id);
+    void UpsertSchedule(ScheduleRule rule);
+    void RemoveSchedule(string id);
     void AcknowledgeAlerts();
     void ApplySettings(AppSettings settings);
     void ClearAllLimitsFromSystem();

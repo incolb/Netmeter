@@ -32,6 +32,8 @@ public partial class App : Application
     public BackendSnapshot? LatestSnapshot { get; private set; }
     public bool IsRemoteBackend => Backend is RemotePipeBackend;
     private int _snapBusy;
+    private readonly HashSet<string> _shownAskApps = new(StringComparer.OrdinalIgnoreCase);
+    private readonly HashSet<long> _shownAlertIds = new();
 
     /// <summary>Ilova/sayt monitoringi holati: ishlayaptimi, administrator huquqi bormi, xato matni.</summary>
     public (bool Active, bool Elevated, string? Error) MonitorStatus
@@ -207,12 +209,68 @@ public partial class App : Application
         {
             var snap = await Task.Run(() => Backend.GetSnapshot()).ConfigureAwait(false);
             LatestSnapshot = snap;
-            await Dispatcher.InvokeAsync(() => Hub?.SyncFromSnapshot(snap));
+            await Dispatcher.InvokeAsync(() =>
+            {
+                Hub?.SyncFromSnapshot(snap);
+                SurfaceLivePopups(snap);
+            });
         }
         catch { }
         finally
         {
             Volatile.Write(ref _snapBusy, 0);
+        }
+    }
+
+    private void SurfaceLivePopups(BackendSnapshot snap)
+    {
+        // #4 Ask-to-Connect jonli ruxsat oynasi
+        var activePending = new HashSet<string>(snap.PendingAsks.Select(p => p.App), StringComparer.OrdinalIgnoreCase);
+        _shownAskApps.RemoveWhere(a => !activePending.Contains(a));
+        foreach (var item in snap.PendingAsks)
+        {
+            if (!_shownAskApps.Add(item.App)) continue;
+            string appName = item.App;
+            AlertPopupWindow.ShowAsk(item, (allow, remember) =>
+            {
+                Task.Run(() => Backend.ResolveAsk(appName, allow, remember));
+                _ = RefreshSnapshotAsync();
+            });
+            break; // bir vaqtda bitta ruxsat oynasi
+        }
+
+        // #11 Traffic Spike jonli ogohlantirish kartasi
+        if (!Settings.AlertsEnabled) return;
+        foreach (var alert in snap.Alerts)
+        {
+            if (alert.Acknowledged || alert.Kind != "AppSpike") continue;
+            if ((DateTime.UtcNow - alert.CreatedUtc).TotalMinutes > 5) { _shownAlertIds.Add(alert.Id); continue; }
+            if (!_shownAlertIds.Add(alert.Id)) continue;
+
+            string appName = alert.Title;
+            string? path = Hub?.Usage.GetPath(appName);
+            AlertPopupWindow.ShowSpike(
+                alert,
+                onLimit1Mb: () =>
+                {
+                    Task.Run(() =>
+                    {
+                        Backend.UpsertRule(new LimitRule { App = appName, ExePath = path ?? "", DownloadCapBps = 1024 * 1024, Enabled = true });
+                        Backend.AcknowledgeAlerts();
+                    });
+                    _ = RefreshSnapshotAsync();
+                },
+                onBlock: () =>
+                {
+                    Task.Run(() =>
+                    {
+                        Backend.UpsertRule(new LimitRule { App = appName, ExePath = path ?? "", ManualBlock = true, Enabled = true });
+                        Backend.AcknowledgeAlerts();
+                    });
+                    _ = RefreshSnapshotAsync();
+                },
+                onDismiss: () => Task.Run(() => Backend.AcknowledgeAlerts()));
+            break;
         }
     }
 

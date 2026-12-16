@@ -11,15 +11,16 @@
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
 
-        <TextBlock Grid.Row="0" Style="{StaticResource PageTitle}" Margin="0,0,0,16"
+        <TextBlock Grid.Row="0" Style="{StaticResource PageTitle}" Margin="0,0,0,12"
                    Text="{Binding [apps_title], Source={x:Static svc:Loc.Instance}}" />
 
         <!-- Administrator huquqi kerak bo'lsa ko'rsatiladigan xabar -->
-        <Border x:Name="AdminBanner" Grid.Row="1" Style="{StaticResource CardPanel}" Margin="0,0,0,16" Padding="18" Visibility="Collapsed">
+        <Border x:Name="AdminBanner" Grid.Row="1" Style="{StaticResource CardPanel}" Margin="0,0,0,12" Padding="16" Visibility="Collapsed">
             <DockPanel>
                 <Button DockPanel.Dock="Right" Style="{StaticResource PillButton}" VerticalAlignment="Center"
                         Click="OnRestartAdmin"
@@ -32,39 +33,66 @@
             </DockPanel>
         </Border>
 
-        <WrapPanel Grid.Row="2" Margin="0,0,0,12">
-            <Border Style="{StaticResource SegContainer}" Margin="0,0,16,8">
-                <StackPanel Orientation="Horizontal">
-                    <RadioButton x:Name="PToday" GroupName="ap" Tag="today" Style="{StaticResource SegButton}" Checked="OnPeriodChecked"
-                                 Content="{Binding [today], Source={x:Static svc:Loc.Instance}}" />
-                    <RadioButton GroupName="ap" Tag="week" Style="{StaticResource SegButton}" Checked="OnPeriodChecked"
-                                 Content="{Binding [this_week], Source={x:Static svc:Loc.Instance}}" />
-                    <RadioButton GroupName="ap" Tag="month" Style="{StaticResource SegButton}" Checked="OnPeriodChecked"
-                                 Content="{Binding [this_month], Source={x:Static svc:Loc.Instance}}" />
-                </StackPanel>
-            </Border>
-            <Border Style="{StaticResource SegContainer}" Margin="0,0,0,8">
-                <StackPanel Orientation="Horizontal">
-                    <RadioButton x:Name="VApps" GroupName="av" Tag="apps" Style="{StaticResource SegButton}" Checked="OnViewChecked"
-                                 Content="{Binding [apps_tab_apps], Source={x:Static svc:Loc.Instance}}" />
-                    <RadioButton GroupName="av" Tag="sites" Style="{StaticResource SegButton}" Checked="OnViewChecked"
-                                 Content="{Binding [apps_tab_sites], Source={x:Static svc:Loc.Instance}}" />
-                    <RadioButton GroupName="av" Tag="platforms" Style="{StaticResource SegButton}" Checked="OnViewChecked"
-                                 Content="{Binding [apps_tab_platforms], Source={x:Static svc:Loc.Instance}}" />
-                </StackPanel>
-            </Border>
-        </WrapPanel>
+        <!-- Filtrlar + qidiruv -->
+        <DockPanel Grid.Row="2" Margin="0,0,0,12">
+            <WrapPanel DockPanel.Dock="Left" VerticalAlignment="Center">
+                <Border Style="{StaticResource SegContainer}" Margin="0,0,10,4">
+                    <StackPanel Orientation="Horizontal">
+                        <RadioButton x:Name="PToday" GroupName="ap" Tag="today" Style="{StaticResource SegButton}" Checked="OnPeriodChecked"
+                                     Padding="12,6" Content="{Binding [today], Source={x:Static svc:Loc.Instance}}" />
+                        <RadioButton GroupName="ap" Tag="week" Style="{StaticResource SegButton}" Checked="OnPeriodChecked"
+                                     Padding="12,6" Content="{Binding [this_week], Source={x:Static svc:Loc.Instance}}" />
+                        <RadioButton GroupName="ap" Tag="month" Style="{StaticResource SegButton}" Checked="OnPeriodChecked"
+                                     Padding="12,6" Content="{Binding [this_month], Source={x:Static svc:Loc.Instance}}" />
+                    </StackPanel>
+                </Border>
+                <Border Style="{StaticResource SegContainer}" Margin="0,0,10,4">
+                    <StackPanel Orientation="Horizontal">
+                        <RadioButton x:Name="VApps" GroupName="av" Tag="apps" Style="{StaticResource SegButton}" Checked="OnViewChecked"
+                                     Padding="12,6" Content="{Binding [apps_tab_apps], Source={x:Static svc:Loc.Instance}}" />
+                        <RadioButton GroupName="av" Tag="sites" Style="{StaticResource SegButton}" Checked="OnViewChecked"
+                                     Padding="12,6" Content="{Binding [apps_tab_sites], Source={x:Static svc:Loc.Instance}}" />
+                        <RadioButton GroupName="av" Tag="platforms" Style="{StaticResource SegButton}" Checked="OnViewChecked"
+                                     Padding="12,6" Content="{Binding [apps_tab_platforms], Source={x:Static svc:Loc.Instance}}" />
+                    </StackPanel>
+                </Border>
+            </WrapPanel>
+            <Grid VerticalAlignment="Center" Margin="0,0,0,4">
+                <TextBox x:Name="SearchBox" Padding="10,6" TextChanged="OnSearchChanged" />
+                <TextBlock x:Name="SearchPlaceholder"
+                           Text="{Binding [apps_search], Source={x:Static svc:Loc.Instance}}"
+                           Foreground="{DynamicResource TextSecondary}" Opacity="0.7" FontSize="12.5"
+                           Margin="12,0,0,0" VerticalAlignment="Center" IsHitTestVisible="False" />
+            </Grid>
+        </DockPanel>
 
-        <Border Grid.Row="3" Style="{StaticResource CardPanel}" Padding="0">
+        <!-- Top-5 Donut infografika kartasi -->
+        <Border x:Name="Top5Card" Grid.Row="3" Style="{StaticResource CardPanel}" Padding="16,12" Margin="0,0,0,12">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="120" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+                <v:DonutChartControl x:Name="Top5Donut" Grid.Column="0" Width="106" Height="106"
+                                     HorizontalAlignment="Left" VerticalAlignment="Center" />
+                <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="8,0,0,0">
+                    <TextBlock Style="{StaticResource Label}" Margin="0,0,0,6"
+                               Text="{Binding [apps_top5], Source={x:Static svc:Loc.Instance}}" />
+                    <WrapPanel x:Name="Top5Legend" />
+                </StackPanel>
+            </Grid>
+        </Border>
+
+        <Border Grid.Row="4" Style="{StaticResource CardPanel}" Padding="0">
             <DockPanel>
-                <Border DockPanel.Dock="Top" Padding="22,13" BorderBrush="{DynamicResource RowLine}" BorderThickness="0,0,0,1">
+                <Border DockPanel.Dock="Top" Padding="22,11" BorderBrush="{DynamicResource RowLine}" BorderThickness="0,0,0,1">
                     <Grid>
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="110" />
-                            <ColumnDefinition Width="110" />
-                            <ColumnDefinition Width="110" />
-                            <ColumnDefinition Width="120" />
+                            <ColumnDefinition Width="104" />
+                            <ColumnDefinition Width="104" />
+                            <ColumnDefinition Width="104" />
+                            <ColumnDefinition Width="116" />
                         </Grid.ColumnDefinitions>
                         <TextBlock Style="{StaticResource Label}" Margin="0" Text="{Binding [col_name], Source={x:Static svc:Loc.Instance}}" />
                         <TextBlock Style="{StaticResource Label}" Margin="0" Grid.Column="1" Text="{Binding [col_down], Source={x:Static svc:Loc.Instance}}" />
@@ -78,39 +106,50 @@
                         <ItemsControl x:Name="RowsList" Focusable="False">
                             <ItemsControl.ItemTemplate>
                                 <DataTemplate>
-                                    <Border Padding="22,11" BorderBrush="{DynamicResource RowLine}" BorderThickness="0,0,0,1">
-                                        <Grid>
-                                            <Grid.ColumnDefinitions>
-                                                <ColumnDefinition Width="*" />
-                                                <ColumnDefinition Width="110" />
-                                                <ColumnDefinition Width="110" />
-                                                <ColumnDefinition Width="110" />
-                                                <ColumnDefinition Width="120" />
-                                            </Grid.ColumnDefinitions>
-                                            <StackPanel Orientation="Horizontal">
-                                                <Grid Width="30" Height="30">
-                                                    <Border CornerRadius="8" Background="{Binding AvatarColor}"
-                                                            Visibility="{Binding NoIcon, Converter={StaticResource BoolVis}}">
-                                                        <TextBlock Text="{Binding Letter}" Foreground="White" FontWeight="Bold" FontSize="13"
-                                                                   HorizontalAlignment="Center" VerticalAlignment="Center" />
-                                                    </Border>
-                                                    <Image Source="{Binding Icon}" Width="{Binding IconSize}" Height="{Binding IconSize}" RenderOptions.BitmapScalingMode="Fant"
-                                                           HorizontalAlignment="Center" VerticalAlignment="Center" />
-                                                </Grid>
-                                                <StackPanel Margin="10,0,0,0" VerticalAlignment="Center">
-                                                    <TextBlock Text="{Binding Display}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
-                                                    <TextBlock Text="{Binding Sub}" FontSize="11" Foreground="{DynamicResource TextSecondary}"
-                                                               TextTrimming="CharacterEllipsis" Visibility="{Binding HasSub, Converter={StaticResource BoolVis}}" />
+                                    <Border Padding="22,10" BorderBrush="{DynamicResource RowLine}" BorderThickness="0,0,0,1"
+                                            Background="Transparent" Cursor="Hand" MouseLeftButtonDown="OnAppRowClick">
+                                        <StackPanel>
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="104" />
+                                                    <ColumnDefinition Width="104" />
+                                                    <ColumnDefinition Width="104" />
+                                                    <ColumnDefinition Width="116" />
+                                                </Grid.ColumnDefinitions>
+                                                <StackPanel Orientation="Horizontal">
+                                                    <Grid Width="30" Height="30">
+                                                        <Border CornerRadius="8" Background="{Binding AvatarColor}"
+                                                                Visibility="{Binding NoIcon, Converter={StaticResource BoolVis}}">
+                                                            <TextBlock Text="{Binding Letter}" Foreground="White" FontWeight="Bold" FontSize="13"
+                                                                       HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                                        </Border>
+                                                        <Image Source="{Binding Icon}" Width="{Binding IconSize}" Height="{Binding IconSize}" RenderOptions.BitmapScalingMode="Fant"
+                                                               HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                                    </Grid>
+                                                    <StackPanel Margin="10,0,0,0" VerticalAlignment="Center">
+                                                        <TextBlock Text="{Binding Display}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                                                        <TextBlock Text="{Binding Sub}" FontSize="11" Foreground="{DynamicResource TextSecondary}"
+                                                                   TextTrimming="CharacterEllipsis" Visibility="{Binding HasSub, Converter={StaticResource BoolVis}}" />
+                                                    </StackPanel>
                                                 </StackPanel>
-                                            </StackPanel>
-                                            <TextBlock Grid.Column="1" Text="{Binding Down}" FontWeight="SemiBold"
-                                                       Foreground="{DynamicResource DownBrush}" VerticalAlignment="Center" />
-                                            <TextBlock Grid.Column="2" Text="{Binding Up}" FontWeight="SemiBold"
-                                                       Foreground="{DynamicResource UpBrush}" VerticalAlignment="Center" />
-                                            <TextBlock Grid.Column="3" Text="{Binding Total}" FontWeight="Bold" VerticalAlignment="Center" />
-                                            <ProgressBar Grid.Column="4" Style="{StaticResource ShareBar}" Value="{Binding Share, Mode=OneWay}"
-                                                         VerticalAlignment="Center" Margin="0,0,6,0" />
-                                        </Grid>
+                                                <TextBlock Grid.Column="1" Text="{Binding Down}" FontWeight="SemiBold"
+                                                           Foreground="{DynamicResource DownBrush}" VerticalAlignment="Center" />
+                                                <TextBlock Grid.Column="2" Text="{Binding Up}" FontWeight="SemiBold"
+                                                           Foreground="{DynamicResource UpBrush}" VerticalAlignment="Center" />
+                                                <TextBlock Grid.Column="3" Text="{Binding Total}" FontWeight="Bold" VerticalAlignment="Center" />
+                                                <ProgressBar Grid.Column="4" Style="{StaticResource ShareBar}" Value="{Binding Share, Mode=OneWay}"
+                                                             VerticalAlignment="Center" Margin="0,0,6,0" />
+                                            </Grid>
+
+                                            <!-- Ilova bosilganda ochiladigan domenlar tafsiloti -->
+                                            <Border Margin="40,8,0,2" Padding="12,8" CornerRadius="{DynamicResource CtlInnerRadius}"
+                                                    Background="{DynamicResource SegBg}" BorderBrush="{DynamicResource InsetBorder}" BorderThickness="1"
+                                                    Visibility="{Binding IsExpanded, Converter={StaticResource BoolVis}}">
+                                                <TextBlock Text="{Binding ExpandedSitesText}" FontSize="11.5"
+                                                           Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap" />
+                                            </Border>
+                                        </StackPanel>
                                     </Border>
                                 </DataTemplate>
                             </ItemsControl.ItemTemplate>
@@ -123,7 +162,7 @@
             </DockPanel>
         </Border>
 
-        <TextBlock Grid.Row="4" Style="{StaticResource Hint}" TextWrapping="Wrap" Margin="4,12,0,0"
+        <TextBlock Grid.Row="5" Style="{StaticResource Hint}" TextWrapping="Wrap" Margin="4,8,0,0"
                    Text="{Binding [apps_hint], Source={x:Static svc:Loc.Instance}}" />
     </Grid>
 </UserControl>

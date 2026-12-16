@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using System.Windows.Controls;
 using System.Windows;
+using System.Windows.Input;
 using System.Windows.Threading;
 using TrafficMonitor.Services;
 using TrafficMonitor.Views;
@@ -32,6 +33,7 @@ public partial class AppWindow : Window
         };
         Loaded += OnLoaded;
         Closing += OnClosing;
+        PreviewKeyDown += OnPreviewKeyDown;
         _settings.Changed += OnSettingsChanged;
         Loc.Instance.PropertyChanged += OnLocChanged;
         Closed += (_, _) =>
@@ -140,6 +142,24 @@ public partial class AppWindow : Window
         else if (ReferenceEquals(sender, NavLimiter)) Navigate(DashboardPage.Limiter);
         else if (ReferenceEquals(sender, NavSettings)) Navigate(DashboardPage.Settings);
         else Navigate(DashboardPage.Stats);
+    }
+
+    private void OnPreviewKeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.K && Keyboard.Modifiers == ModifierKeys.Control)
+        {
+            if (CmdPalette.Visibility == Visibility.Visible) CmdPalette.Close();
+            else CmdPalette.Open(this);
+            e.Handled = true;
+        }
+    }
+
+    private void OnCommandPaletteClick(object sender, RoutedEventArgs e) => CmdPalette.Open(this);
+
+    public void NavigateToLimiterApp(string appName)
+    {
+        Navigate(DashboardPage.Limiter);
+        _limiter?.SelectAppByName(appName);
     }
 
     // ---------- Mavzu tugmasi ----------
