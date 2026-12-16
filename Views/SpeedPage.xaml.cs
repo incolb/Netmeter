@@ -1,0 +1,457 @@
+using System.Collections.ObjectModel;
+using System.ComponentModel;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Net.Http;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media;
+using System.Windows.Media.Animation;
+using System.Windows.Media.Effects;
+using System.Windows.Threading;
+using TrafficMonitor.Services;
+using TrafficMonitor.Services.Net;
+
+namespace TrafficMonitor.Views;
+
+/// <summary>Ping katagi (platforma) ko'rinishi.</summary>
+public sealed class PingTileVm : INotifyPropertyChanged
+{
+    private object? _icon;
+    private string _pingText = "…";
+    private string _dotColor = "#8A8F98";
+
+
+    public PingTile Tile { get; }
+    public bool IsEmptySlot => Tile.IsEmptySlot;
+    public string Name => Tile.IsEmptySlot ? Loc.T("tile_add") : Tile.Name;
+    public string Host => Tile.Host;
+    public string Letter => Tile.IsEmptySlot ? "+" : (Name.Length > 0 ? Name.Substring(0, 1).ToUpperInvariant() : "?");
+    public string AvatarColor => Tile.IsEmptySlot ? "#6B7280" : AvatarPalette.ColorFor(Name);
+    /// <summary>Kichik favicon asl o'lchamiga yaqin ko'rsatiladi (xiralashmasligi uchun).</summary>
+    public double IconSize => _icon is System.Windows.Media.Imaging.BitmapSource b && b.PixelWidth < 48 ? 20 : 30;
+    public PingResult? Result { get; set; }
+
+    public PingTileVm(PingTile tile)
+    {
+        Tile = tile;
+        if (tile.IsEmptySlot)
+        {
+            _pingText = "";
+            _dotColor = "#00000000";
+        }
+    }
+
+    public object? Icon { get => _icon; set { _icon = value; Raise(nameof(Icon)); Raise(nameof(NoIcon)); Raise(nameof(IconSize)); } }
+    public bool NoIcon => _icon == null;
+    public string PingText { get => _pingText; set { _pingText = value; Raise(nameof(PingText)); } }
+    public string DotColor { get => _dotColor; set { _dotColor = value; Raise(nameof(DotColor)); } }
+
+    public void SetResult(PingResult r)
+    {
+        Result = r;
+        PingText = r.Ok ? r.Avg!.Value.ToString("0", CultureInfo.InvariantCulture) + " ms" : "—";
+        DotColor = PingMath.QualityColor(r.Avg);
+    }
+
+    public event PropertyChangedEventHandler? PropertyChanged;
+    private void Raise(string n) => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(n));
+}
+
+/// <summary>Internet tezligi testi (kuchli effektli spidometr), mahalliy/global IP va mashhur platformalarga ping.</summary>
+public partial class SpeedPage : UserControl
+{
+    private readonly App _app = (App)Application.Current;
+    private readonly HttpClient _http = new() { Timeout = TimeSpan.FromSeconds(30) };
+    private readonly ObservableCollection<PingTileVm> _tiles = new();
+    private readonly DispatcherTimer _pingTimer = new() { Interval = TimeSpan.FromSeconds(45) };
+    private CancellationTokenSource? _cts, _pingCts, _detailCts;
+    private bool _running;
+    private SpeedPhase _lastPhase = SpeedPhase.Idle;
+    private bool _ipLoaded;
+    private GlobalIpInfo? _me;
+
+    public SpeedPage()
+    {
+        InitializeComponent();
+        _http.DefaultRequestHeaders.UserAgent.ParseAdd("NetMeter/1.4");
+
+        TilesList.ItemsSource = _tiles;
+        Gauge.Reset();
+        UpdateButton();
+
+        _pingTimer.Tick += async (_, _) => { if (!_running && Overlay.Visibility != Visibility.Visible) await PingAllAsync(); };
+        Loaded += async (_, _) =>
+        {
+            _app.Settings.Changed -= OnSettingsChanged;
+            _app.Settings.Changed += OnSettingsChanged;
+            ShowLocal();
+            LoadTiles();
+            _pingTimer.Start();
+            if (!_ipLoaded) await LoadGlobalAsync();
+            await PingAllAsync();
+        };
+        Unloaded += (_, _) =>
+        {
+            _app.Settings.Changed -= OnSettingsChanged;
+            _pingTimer.Stop();
+            _pingCts?.Cancel();
+            _detailCts?.Cancel();
+        };
+    }
+
+    private int _tilesSignature;
+
+    private void OnSettingsChanged()
+    {
+        UpdateButton();
+        if (!_running) PhaseText.Text = _lastPhase == SpeedPhase.Done ? Loc.T("speed_done") : "";
+
+        // Katalar ro'yxati (nom, manzil, tartib) o'zgargandagina qayta quramiz va ping yuboramiz
+        int sig = string.Join("|", _app.Settings.PingTiles.Select(t => t.Name + "@" + t.Host)).GetHashCode();
+        if (sig != _tilesSignature)
+        {
+            LoadTiles();
+            _ = PingAllAsync();
+        }
+    }
+
+    private void UpdateButton() =>
+        StartBtn.Content = Loc.T(_running ? "speed_stop" : (_lastPhase == SpeedPhase.Done ? "speed_again" : "speed_start"));
+
+    // ---------- Tezlik testi ----------
+
+    private async void OnStartClick(object sender, RoutedEventArgs e)
+    {
+        if (_running)
+        {
+            _cts?.Cancel();
+            return;
+        }
+        await RunTestAsync();
+    }
+
+    private async Task RunTestAsync()
+    {
+        _running = true;
+        _lastPhase = SpeedPhase.Idle;
+        _cts = new CancellationTokenSource();
+        PingText.Text = JitterText.Text = DownText.Text = UpText.Text = "—";
+        Gauge.Reset();
+        HighlightResults(false);
+        UpdateButton();
+
+        var progress = new Progress<SpeedProgress>(OnProgress);
+        try
+        {
+            var result = await new SpeedTester(_http).RunAsync(progress, _cts.Token);
+            PingText.Text = result.PingMs.ToString("0", CultureInfo.InvariantCulture) + " ms";
+            JitterText.Text = result.JitterMs.ToString("0.0", CultureInfo.InvariantCulture) + " ms";
+            DownText.Text = Mbit(result.DownMbps);
+            UpText.Text = Mbit(result.UpMbps);
+            _lastPhase = SpeedPhase.Done;
+            PhaseText.Text = Loc.T("speed_done");
+
+            Gauge.Finish();          // mil sekin nolga qaytadi, raqam spidometrda ko'rsatilmaydi
+            HighlightResults(true);  // e'tibor natija kartochkalariga: biroz kattalashadi, fon rangi o'zgaradi
+        }
+        catch (OperationCanceledException)
+        {
+            PhaseText.Text = "";
+            Gauge.Reset();
+            HighlightResults(false);
+        }
+        catch (Exception ex) when (ex is HttpRequestException or IOException or InvalidOperationException)
+        {
+            PhaseText.Text = Loc.T("speed_failed");
+            Gauge.Reset();
+        }
+        finally
+        {
+            _running = false;
+            _cts?.Dispose();
+            _cts = null;
+            UpdateButton();
+        }
+    }
+
+    private void HighlightResults(bool on)
+    {
+        Motion.Highlight(ScalePing, TintPing, on);
+        Motion.Highlight(ScaleJitter, TintJitter, on);
+        Motion.Highlight(ScaleDown, TintDown, on);
+        Motion.Highlight(ScaleUp, TintUp, on);
+    }
+
+    private static string Mbit(double v) => v.ToString(v < 100 ? "0.0" : "0", CultureInfo.InvariantCulture) + " Mbit/s";
+
+    private void OnProgress(SpeedProgress p)
+    {
+        if (p.Phase != _lastPhase)
+        {
+            _lastPhase = p.Phase;
+            if (p.Phase is SpeedPhase.Download or SpeedPhase.Upload)
+                Gauge.BeginPhase(p.Phase == SpeedPhase.Upload ? "▲ " : "▼ "); // har bosqich asosiy shkaladan boshlanadi
+        }
+
+        PhaseText.Text = Loc.T(p.Phase switch
+        {
+            SpeedPhase.Ping => "speed_phase_ping",
+            SpeedPhase.Download => "speed_phase_down",
+            SpeedPhase.Upload => "speed_phase_up",
+            _ => "speed_done"
+        });
+
+        if (p.PingMs is double ping) PingText.Text = ping.ToString("0", CultureInfo.InvariantCulture) + " ms";
+
+        if (p.Phase is SpeedPhase.Download or SpeedPhase.Upload)
+        {
+            Gauge.SetTarget(p.Mbps);
+            if (p.Phase == SpeedPhase.Download) DownText.Text = Mbit(p.Mbps);
+            else UpText.Text = Mbit(p.Mbps);
+        }
+    }
+
+    // ---------- IP manzillar ----------
+
+    private void ShowLocal()
+    {
+        var info = NetInfo.GetLocal();
+        LocalIpText.Text = info.Ip ?? Loc.T("ip_unknown");
+        AdapterText.Text = info.Interface != null ? $"{Loc.T("ip_adapter")}: {info.Kind} · {info.Interface}" : "";
+        GatewayText.Text = info.Gateway != null ? $"{Loc.T("ip_gateway")}: {info.Gateway}" : "";
+    }
+
+    private async void OnRefreshIp(object sender, RoutedEventArgs e)
+    {
+        ShowLocal();
+        await LoadGlobalAsync();
+    }
+
+    private async Task LoadGlobalAsync()
+    {
+        GlobalIpText.Text = Loc.T("ip_loading");
+        GeoText.Text = IspText.Text = "";
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(12));
+        var info = await NetInfo.GetGlobalAsync(_http, cts.Token);
+        _ipLoaded = true;
+        _me = info;
+        if (info == null)
+        {
+            GlobalIpText.Text = Loc.T("ip_unknown");
+            return;
+        }
+        GlobalIpText.Text = info.Ip;
+        string geo = string.Join(", ", new[] { info.City, info.Country }.Where(s => !string.IsNullOrWhiteSpace(s)));
+        GeoText.Text = geo.Length > 0 ? $"{Loc.T("ip_country")}: {geo}" : "";
+        IspText.Text = !string.IsNullOrWhiteSpace(info.Isp) ? $"{Loc.T("ip_isp")}: {info.Isp}" : "";
+    }
+
+    // ---------- Ping katakchalari ----------
+
+    private void LoadTiles()
+    {
+        var previous = new Dictionary<string, PingTileVm>(StringComparer.OrdinalIgnoreCase);
+        foreach (var t in _tiles) previous[t.Host] = t;
+
+        _tiles.Clear();
+        foreach (var tile in _app.Settings.PingTiles)
+        {
+            var vm = new PingTileVm(tile);
+            if (previous.TryGetValue(tile.Host, out var old) && old.Result != null) vm.SetResult(old.Result);
+            LoadTileIcon(vm);
+            _tiles.Add(vm);
+        }
+        _tilesSignature = string.Join("|", _app.Settings.PingTiles.Select(t => t.Name + "@" + t.Host)).GetHashCode();
+    }
+
+    private async void LoadTileIcon(PingTileVm vm)
+    {
+        if (vm.IsEmptySlot) return;
+        try
+        {
+            vm.Icon = SiteIconService.Instance.TryGet(vm.Tile.IconDomain);
+            if (vm.Icon != null || !_app.Settings.LoadSiteIcons) return;
+            var icon = await SiteIconService.Instance.GetAsync(vm.Tile.IconDomain, allowNetwork: true);
+            if (icon != null) vm.Icon = icon;
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or OperationCanceledException) { }
+    }
+
+    private async Task PingAllAsync()
+    {
+        _pingCts?.Cancel();
+        var cts = _pingCts = new CancellationTokenSource();
+        var ct = cts.Token;
+        using var gate = new SemaphoreSlim(4); // bir vaqtda 4 tadan ortiq emas
+        try
+        {
+            var jobs = _tiles.ToList().Where(t => !t.IsEmptySlot).Select(async vm =>
+            {
+                await gate.WaitAsync(ct);
+                try
+                {
+                    var r = await PingService.ProbeAsync(vm.Tile.Host, 3, false, ct);
+                    vm.SetResult(r);
+                }
+                finally { gate.Release(); }
+            });
+            await Task.WhenAll(jobs);
+        }
+        catch (OperationCanceledException) { }
+    }
+
+    private async void OnRefreshPing(object sender, RoutedEventArgs e) => await PingAllAsync();
+
+    private static PingTileVm? TileOf(object sender)
+    {
+        if (sender is FrameworkElement fe && fe.DataContext is PingTileVm direct) return direct;
+        if (sender is MenuItem { Parent: ContextMenu { PlacementTarget: FrameworkElement target } } && target.DataContext is PingTileVm vm) return vm;
+        return null;
+    }
+
+    private void OnTileEdit(object sender, RoutedEventArgs e)
+    {
+        var vm = TileOf(sender);
+        if (vm != null) EditTile(vm);
+    }
+
+    private void EditTile(PingTileVm vm)
+    {
+        var dlg = new PromptWindow(Loc.T(vm.IsEmptySlot ? "tile_add" : "tile_edit"), vm.IsEmptySlot ? "" : vm.Name, vm.Host) { Owner = Window.GetWindow(this) };
+        if (dlg.ShowDialog() != true) return;
+
+        vm.Tile.Name = dlg.ResultName;
+        vm.Tile.Host = dlg.ResultHost;
+        vm.Tile.Domain = ""; // yangi manzil uchun ikonka qaytadan olinadi
+        _app.Settings.Commit();
+    }
+
+    /// <summary>Custom katakni bo'shatish.</summary>
+    private void OnTileClear(object sender, RoutedEventArgs e)
+    {
+        var vm = TileOf(sender);
+        if (vm == null || !vm.Tile.Custom) return;
+        vm.Tile.Name = "Custom";
+        vm.Tile.Host = "";
+        vm.Tile.Domain = "";
+        _app.Settings.Commit();
+    }
+
+    private void OnTileEarlier(object sender, RoutedEventArgs e) => MoveTile(TileOf(sender), -1);
+    private void OnTileLater(object sender, RoutedEventArgs e) => MoveTile(TileOf(sender), +1);
+
+    private void MoveTile(PingTileVm? vm, int delta)
+    {
+        if (vm == null) return;
+        var list = _app.Settings.PingTiles;
+        int i = list.IndexOf(vm.Tile), j = i + delta;
+        if (i < 0 || j < 0 || j >= list.Count) return;
+        (list[i], list[j]) = (list[j], list[i]);
+        _app.Settings.Commit();
+    }
+
+    private void OnTilesReset(object sender, RoutedEventArgs e)
+    {
+        _app.Settings.PingTiles = PingTile.Defaults();
+        _app.Settings.Commit();
+    }
+
+    // ---------- Tafsilot kartochkasi ----------
+
+    private BlurEffect? _blur;
+
+    private async void OnTileClick(object sender, RoutedEventArgs e)
+    {
+        var vm = TileOf(sender);
+        if (vm == null) return;
+        if (vm.IsEmptySlot) { EditTile(vm); return; } // bo'sh custom katak: avval manzil kiritiladi
+        await OpenDetailAsync(vm);
+    }
+
+    private async Task OpenDetailAsync(PingTileVm vm)
+    {
+        _detailCts?.Cancel();
+        var cts = _detailCts = new CancellationTokenSource();
+        var ct = cts.Token;
+
+        DetailName.Text = vm.Name;
+        DetailHost.Text = vm.Host;
+        DetailLetter.Text = vm.Letter;
+        DetailAvatar.Background = (Brush)new BrushConverter().ConvertFromString(vm.AvatarColor)!;
+        DetailAvatar.Visibility = vm.NoIcon ? Visibility.Visible : Visibility.Collapsed;
+        DetailIcon.Source = vm.Icon as ImageSource;
+        PingVal.Text = TimeVal.Text = HopVal.Text = LossVal.Text = CountryVal.Text = DistVal.Text = "…";
+        DetailNote.Text = "";
+        DetailSpinner.Visibility = Visibility.Visible;
+
+        ShowOverlay();
+
+        try
+        {
+            var r = await PingService.ProbeAsync(vm.Tile.Host, 8, true, ct);
+            vm.SetResult(r);
+            string none = Loc.T("ping_unavailable");
+
+            PingVal.Text = r.Avg is double a ? a.ToString("0", CultureInfo.InvariantCulture) + " ms" : none;
+            TimeVal.Text = r.Avg != null
+                ? $"{r.Min!.Value.ToString("0", CultureInfo.InvariantCulture)} / {r.Avg.Value.ToString("0", CultureInfo.InvariantCulture)} / {r.Max!.Value.ToString("0", CultureInfo.InvariantCulture)} ms"
+                : none;
+            HopVal.Text = r.Hops?.ToString(CultureInfo.InvariantCulture) ?? none;
+            LossVal.Text = r.LossPercent.ToString("0", CultureInfo.InvariantCulture) + "%";
+            DetailNote.Text = r.Method == "tcp" ? Loc.T("ping_method_tcp") : "";
+
+            GlobalIpInfo? geo = r.Ip != null ? await NetInfo.LookupAsync(_http, r.Ip, ct) : null;
+            string place = string.Join(", ", new[] { geo?.City, geo?.Country }.Where(s => !string.IsNullOrWhiteSpace(s)));
+            CountryVal.Text = place.Length > 0 ? place : none;
+
+            if (_me?.Lat is double la && _me.Lon is double lo && geo?.Lat is double gla && geo.Lon is double glo)
+            {
+                DistVal.Text = "≈ " + NetInfo.DistanceKm(la, lo, gla, glo).ToString("#,0", CultureInfo.InvariantCulture) + " km";
+                DetailNote.Text = string.Join("\n", new[] { DetailNote.Text, Loc.T("ping_anycast_note") }.Where(s => s.Length > 0));
+            }
+            else
+            {
+                DistVal.Text = none;
+            }
+        }
+        catch (OperationCanceledException) { }
+        finally
+        {
+            if (!ct.IsCancellationRequested) DetailSpinner.Visibility = Visibility.Collapsed;
+        }
+    }
+
+    private void ShowOverlay()
+    {
+        Overlay.Visibility = Visibility.Visible;
+        Motion.Fade(Dim, 0, 1, 220);
+        Motion.PopIn(DetailCard, DetailScale);
+
+        _blur = new BlurEffect { Radius = 0, KernelType = KernelType.Gaussian };
+        ContentScroll.Effect = _blur;
+        if (Motion.Enabled)
+            _blur.BeginAnimation(BlurEffect.RadiusProperty, new DoubleAnimation(12, TimeSpan.FromMilliseconds(260)));
+        else
+            _blur.Radius = 10;
+    }
+
+    private void OnOverlayDown(object sender, System.Windows.Input.MouseButtonEventArgs e) => CloseDetail();
+    private void OnCloseDetail(object sender, RoutedEventArgs e) => CloseDetail();
+
+    private void CloseDetail()
+    {
+        _detailCts?.Cancel();
+        var blur = _blur;
+        if (blur != null && Motion.Enabled)
+            blur.BeginAnimation(BlurEffect.RadiusProperty, new DoubleAnimation(0, TimeSpan.FromMilliseconds(200)));
+
+        Motion.PopOut(DetailCard, DetailScale, () =>
+        {
+            Overlay.Visibility = Visibility.Collapsed;
+            ContentScroll.Effect = null;
+            _blur = null;
+        });
+    }
+}

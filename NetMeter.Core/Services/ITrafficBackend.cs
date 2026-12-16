@@ -1,0 +1,23 @@
+using TrafficMonitor.Services.Net;
+
+namespace TrafficMonitor.Services;
+
+public interface ITrafficBackend : IDisposable
+{
+    bool IsRemote { get; }
+    BackendSnapshot GetSnapshot();
+    List<ActiveConnection> GetConnections();
+    bool CloseConnection(ActiveConnection conn);
+    void UpsertRule(LimitRule rule);
+    void RemoveRule(string app);
+    void ManualUnblock(string app);
+    void ApplyProfile(LimiterProfile profile);
+    void SetKillSwitch(bool enabled);
+    void SetAskToConnect(bool enabled);
+    void ResolveAsk(string app, bool allow, bool remember = true);
+    void UpsertFilter(NetworkFilterRule rule);
+    void RemoveFilter(string id);
+    void AcknowledgeAlerts();
+    void ApplySettings(AppSettings settings);
+    void ClearAllLimitsFromSystem();
+}

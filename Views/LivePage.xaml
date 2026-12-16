@@ -1,0 +1,83 @@
+<UserControl x:Class="TrafficMonitor.Views.LivePage"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:v="clr-namespace:TrafficMonitor.Views"
+             xmlns:svc="clr-namespace:TrafficMonitor.Services">
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <StackPanel Grid.Row="0" Margin="0,0,0,20">
+            <TextBlock Style="{StaticResource PageTitle}" Margin="0,0,0,12"
+                       Text="{Binding [live_title], Source={x:Static svc:Loc.Instance}}" />
+            <Border Style="{StaticResource SegContainer}" HorizontalAlignment="Left">
+                <StackPanel Orientation="Horizontal">
+                    <RadioButton x:Name="Range1" GroupName="range" Tag="s60" Style="{StaticResource SegButton}"
+                                 Checked="OnRangeChecked"
+                                 Content="{Binding [range_1], Source={x:Static svc:Loc.Instance}}" />
+                    <RadioButton x:Name="Range5" GroupName="range" Tag="s300" Style="{StaticResource SegButton}"
+                                 Checked="OnRangeChecked"
+                                 Content="{Binding [range_5], Source={x:Static svc:Loc.Instance}}" />
+                    <RadioButton x:Name="Range15" GroupName="range" Tag="s900" Style="{StaticResource SegButton}"
+                                 Checked="OnRangeChecked"
+                                 Content="{Binding [range_15], Source={x:Static svc:Loc.Instance}}" />
+                    <RadioButton x:Name="Range30" GroupName="range" Tag="m30" Style="{StaticResource SegButton}"
+                                 Checked="OnRangeChecked"
+                                 Content="{Binding [range_30m], Source={x:Static svc:Loc.Instance}}" />
+                    <RadioButton x:Name="Range1h" GroupName="range" Tag="m60" Style="{StaticResource SegButton}"
+                                 Checked="OnRangeChecked"
+                                 Content="{Binding [range_1h], Source={x:Static svc:Loc.Instance}}" />
+                    <RadioButton x:Name="Range5h" GroupName="range" Tag="m300" Style="{StaticResource SegButton}"
+                                 Checked="OnRangeChecked"
+                                 Content="{Binding [range_5h], Source={x:Static svc:Loc.Instance}}" />
+                    <RadioButton x:Name="Range12h" GroupName="range" Tag="m720" Style="{StaticResource SegButton}"
+                                 Checked="OnRangeChecked"
+                                 Content="{Binding [range_12h], Source={x:Static svc:Loc.Instance}}" />
+                    <RadioButton x:Name="Range24h" GroupName="range" Tag="m1440" Style="{StaticResource SegButton}"
+                                 Checked="OnRangeChecked"
+                                 Content="{Binding [range_24h], Source={x:Static svc:Loc.Instance}}" />
+                </StackPanel>
+            </Border>
+        </StackPanel>
+
+        <Grid Grid.Row="1" Margin="0,0,0,16">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+
+            <Border Grid.Column="0" Style="{StaticResource CardPanel}" Margin="0,0,8,0" Padding="18">
+                <StackPanel>
+                    <TextBlock Style="{StaticResource Label}"
+                               Text="{Binding [col_down], Source={x:Static svc:Loc.Instance}}" />
+                    <TextBlock x:Name="DownNow" FontSize="26" FontWeight="Bold" Margin="0,6,0,6"
+                               Foreground="{DynamicResource DownBrush}" />
+                    <TextBlock x:Name="DownPeak" Style="{StaticResource Hint}" />
+                    <TextBlock x:Name="DownAvg" Style="{StaticResource Hint}" />
+                </StackPanel>
+            </Border>
+
+            <Border Grid.Column="1" Style="{StaticResource CardPanel}" Margin="8,0,0,0" Padding="18">
+                <StackPanel>
+                    <TextBlock Style="{StaticResource Label}"
+                               Text="{Binding [col_up], Source={x:Static svc:Loc.Instance}}" />
+                    <TextBlock x:Name="UpNow" FontSize="26" FontWeight="Bold" Margin="0,6,0,6"
+                               Foreground="{DynamicResource UpBrush}" />
+                    <TextBlock x:Name="UpPeak" Style="{StaticResource Hint}" />
+                    <TextBlock x:Name="UpAvg" Style="{StaticResource Hint}" />
+                </StackPanel>
+            </Border>
+        </Grid>
+
+        <Border Grid.Row="2" Style="{StaticResource CardPanel}" Padding="16">
+            <v:GraphControl x:Name="Big" MinHeight="180" ShowGrid="True" />
+        </Border>
+
+        <TextBlock Grid.Row="3" Style="{StaticResource Hint}" Margin="4,12,0,0" TextWrapping="Wrap"
+                   Text="{Binding [live_hint], Source={x:Static svc:Loc.Instance}}" />
+    </Grid>
+</UserControl>

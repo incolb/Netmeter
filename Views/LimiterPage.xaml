@@ -1,0 +1,261 @@
+<UserControl x:Class="TrafficMonitor.Views.LimiterPage"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:v="clr-namespace:TrafficMonitor.Views"
+             xmlns:svc="clr-namespace:TrafficMonitor.Services">
+    <UserControl.Resources>
+        <!-- Bloklangan ilova: och qizil hoshiya va yengil qizil fon -->
+        <Style x:Key="LimiterRow" TargetType="ListBoxItem" BasedOn="{StaticResource RowItem}">
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding Blocked}" Value="True">
+                    <Setter Property="BorderBrush" Value="#99F87171" />
+                    <Setter Property="Background" Value="#18F87171" />
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+        <v:SpeedConverter x:Key="Speed" />
+        <v:VolumeConverter x:Key="Volume" />
+        <v:BoolToVisibilityConverter x:Key="BoolVis" />
+    </UserControl.Resources>
+    <Grid>
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="*" />
+            <ColumnDefinition Width="340" />
+        </Grid.ColumnDefinitions>
+
+        <!-- Real vaqt jadvali -->
+        <Grid Grid.Column="0" Margin="0,0,16,0">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="*" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
+
+            <StackPanel Grid.Row="0" Margin="0,0,0,14">
+                <TextBlock Style="{StaticResource PageTitle}"
+                           Text="{Binding [limiter_title], Source={x:Static svc:Loc.Instance}}" />
+                <TextBlock Style="{StaticResource Hint}" TextWrapping="Wrap"
+                           Text="{Binding [limiter_hint], Source={x:Static svc:Loc.Instance}}" />
+            </StackPanel>
+
+            <Border x:Name="AdminBanner" Grid.Row="1" Style="{StaticResource CardPanel}" Margin="0,0,0,14" Padding="18" Visibility="Collapsed">
+                <DockPanel>
+                    <Button DockPanel.Dock="Right" Style="{StaticResource PillButton}" VerticalAlignment="Center"
+                            Click="OnRestartAdmin"
+                            Content="{Binding [admin_restart], Source={x:Static svc:Loc.Instance}}" />
+                    <StackPanel Margin="0,0,16,0">
+                        <TextBlock Style="{StaticResource CardTitle}"
+                                   Text="{Binding [admin_needed_title], Source={x:Static svc:Loc.Instance}}" />
+                        <TextBlock x:Name="BannerText" Style="{StaticResource Hint}" TextWrapping="Wrap" />
+                    </StackPanel>
+                </DockPanel>
+            </Border>
+
+            <Border Grid.Row="2" Style="{StaticResource CardPanel}" Padding="0">
+                <DockPanel>
+                    <Border DockPanel.Dock="Top" Padding="26,13,22,13" BorderBrush="{DynamicResource RowLine}" BorderThickness="0,0,0,1">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="104" />
+                                <ColumnDefinition Width="104" />
+                                <ColumnDefinition Width="96" />
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Style="{StaticResource Label}" Margin="0" Text="{Binding [col_name], Source={x:Static svc:Loc.Instance}}" />
+                            <TextBlock Style="{StaticResource Label}" Margin="0" Grid.Column="1" Text="{Binding [col_down_speed], Source={x:Static svc:Loc.Instance}}" />
+                            <TextBlock Style="{StaticResource Label}" Margin="0" Grid.Column="2" Text="{Binding [col_up_speed], Source={x:Static svc:Loc.Instance}}" />
+                            <TextBlock Style="{StaticResource Label}" Margin="0" Grid.Column="3" Text="{Binding [today], Source={x:Static svc:Loc.Instance}}" />
+                        </Grid>
+                    </Border>
+                    <Grid>
+                        <ListBox x:Name="RowsList" Background="Transparent" BorderThickness="0" Padding="8,4"
+                                 ItemContainerStyle="{StaticResource LimiterRow}" SelectionMode="Single"
+                                 ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                                 SelectionChanged="OnSelectionChanged">
+                            <ListBox.ItemTemplate>
+                                <DataTemplate>
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="104" />
+                                            <ColumnDefinition Width="104" />
+                                            <ColumnDefinition Width="96" />
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel Orientation="Horizontal">
+                                            <Grid Width="30" Height="30">
+                                                    <Border CornerRadius="8" Background="{Binding AvatarColor}"
+                                                            Visibility="{Binding NoIcon, Converter={StaticResource BoolVis}}">
+                                                        <TextBlock Text="{Binding Letter}" Foreground="White" FontWeight="Bold" FontSize="13"
+                                                                   HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                                    </Border>
+                                                    <Image Source="{Binding Icon}" Width="{Binding IconSize, Mode=OneWay}" Height="{Binding IconSize, Mode=OneWay}" RenderOptions.BitmapScalingMode="Fant"
+                                                           HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                                </Grid>
+                                            <StackPanel Margin="10,0,0,0" VerticalAlignment="Center">
+                                                <StackPanel Orientation="Horizontal">
+                                                    <TextBlock Text="&#xE72E;" FontFamily="{StaticResource IconFont}" Foreground="#F87171" FontSize="13" Margin="0,0,6,0"
+                                                               VerticalAlignment="Center" Visibility="{Binding Blocked, Converter={StaticResource BoolVis}}" />
+                                                    <TextBlock Text="{Binding Display}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" MaxWidth="170" />
+                                                    <Border Margin="8,0,0,0" Padding="6,1" CornerRadius="4" Background="#E5484D"
+                                                            Visibility="{Binding Blocked, Converter={StaticResource BoolVis}}">
+                                                        <TextBlock FontSize="10" FontWeight="Bold" Foreground="White"
+                                                                   Text="{Binding [limiter_blocked], Source={x:Static svc:Loc.Instance}}" />
+                                                    </Border>
+                                                </StackPanel>
+                                                <TextBlock Text="{Binding LimitText}" FontSize="11" Margin="0,2,0,0"
+                                                           Foreground="{DynamicResource TextSecondary}" TextTrimming="CharacterEllipsis" MaxWidth="260" />
+                                            </StackPanel>
+                                        </StackPanel>
+                                        <TextBlock Grid.Column="1" VerticalAlignment="Center" FontWeight="SemiBold"
+                                                   Foreground="{DynamicResource DownBrush}"
+                                                   Text="{Binding DownBps, Converter={StaticResource Speed}}" />
+                                        <TextBlock Grid.Column="2" VerticalAlignment="Center" FontWeight="SemiBold"
+                                                   Foreground="{DynamicResource UpBrush}"
+                                                   Text="{Binding UpBps, Converter={StaticResource Speed}}" />
+                                        <TextBlock Grid.Column="3" VerticalAlignment="Center" FontWeight="SemiBold"
+                                                   Text="{Binding TodayTotal, Converter={StaticResource Volume}}" />
+                                    </Grid>
+                                </DataTemplate>
+                            </ListBox.ItemTemplate>
+                        </ListBox>
+                        <TextBlock x:Name="EmptyText" HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="Collapsed"
+                                   Foreground="{DynamicResource TextSecondary}"
+                                   Text="{Binding [empty], Source={x:Static svc:Loc.Instance}}" />
+                    </Grid>
+                </DockPanel>
+            </Border>
+
+            <!-- Blocklist: odatda yopiq, bloklangan ilovalar alohida ro'yxatda -->
+            <v:SectionExpander x:Name="BlocklistSection" Grid.Row="3" HeaderKey="bl_title" Glyph="&#xE72E;" Margin="0,12,0,0">
+                <Grid>
+                    <ItemsControl x:Name="BlockedList" Focusable="False">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <Border Margin="0,3" Padding="12,8" CornerRadius="{DynamicResource CtlInnerRadius}"
+                                        BorderBrush="#99F87171" BorderThickness="1" Background="#18F87171">
+                                    <DockPanel>
+                                        <Button DockPanel.Dock="Right" Style="{StaticResource PillButton}" Padding="12,4" Click="OnUnblockRow"
+                                                Content="{Binding [limiter_unblock], Source={x:Static svc:Loc.Instance}}" />
+                                        <Grid Width="28" Height="28" Margin="0,0,10,0">
+                                            <Border CornerRadius="8" Background="{Binding AvatarColor}" Visibility="{Binding NoIcon, Converter={StaticResource BoolVis}}">
+                                                <TextBlock Text="{Binding Letter}" Foreground="White" FontWeight="Bold" FontSize="12"
+                                                           HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                            </Border>
+                                            <Image Source="{Binding Icon}" Width="{Binding IconSize, Mode=OneWay}" Height="{Binding IconSize, Mode=OneWay}"
+                                                   RenderOptions.BitmapScalingMode="Fant" />
+                                        </Grid>
+                                        <TextBlock Text="&#xE72E;" FontFamily="{StaticResource IconFont}" Foreground="#F87171" Margin="0,0,8,0" VerticalAlignment="Center" />
+                                        <TextBlock Text="{Binding Display}" FontWeight="SemiBold" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                                    </DockPanel>
+                                </Border>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                    <TextBlock x:Name="BlockedEmpty" Foreground="{DynamicResource TextSecondary}" Margin="2,4,0,0"
+                               Text="{Binding [bl_empty], Source={x:Static svc:Loc.Instance}}" />
+                </Grid>
+            </v:SectionExpander>
+        </Grid>
+
+        <!-- Tanlangan ilova uchun cheklov -->
+        <ScrollViewer Grid.Column="1" VerticalScrollBarVisibility="Auto" Padding="0,0,8,0">
+        <Border Style="{StaticResource CardPanel}" VerticalAlignment="Top" Margin="0,0,0,8">
+            <StackPanel>
+                <TextBlock Style="{StaticResource Label}"
+                           Text="{Binding [limiter_selected], Source={x:Static svc:Loc.Instance}}" />
+                <TextBlock x:Name="SelectedTitle" FontSize="20" FontWeight="Bold" Margin="0,4,0,0" TextTrimming="CharacterEllipsis" />
+                <TextBlock x:Name="NoneText" Style="{StaticResource Hint}" TextWrapping="Wrap"
+                           Text="{Binding [limiter_none], Source={x:Static svc:Loc.Instance}}" />
+
+                <StackPanel x:Name="Fields" Visibility="Collapsed">
+                    <TextBlock Style="{StaticResource Label}" Margin="0,18,0,8"
+                               Text="{Binding [col_period], Source={x:Static svc:Loc.Instance}}" />
+                    <Border Style="{StaticResource SegContainer}" HorizontalAlignment="Left">
+                        <StackPanel Orientation="Horizontal">
+                            <RadioButton x:Name="PDay" GroupName="lp" Tag="Day" Style="{StaticResource SegButton}"
+                                         Content="{Binding [period_day], Source={x:Static svc:Loc.Instance}}" />
+                            <RadioButton x:Name="PWeek" GroupName="lp" Tag="Week" Style="{StaticResource SegButton}"
+                                         Content="{Binding [period_week], Source={x:Static svc:Loc.Instance}}" />
+                            <RadioButton x:Name="PMonth" GroupName="lp" Tag="Month" Style="{StaticResource SegButton}"
+                                         Content="{Binding [period_month], Source={x:Static svc:Loc.Instance}}" />
+                        </StackPanel>
+                    </Border>
+
+                    <TextBlock Style="{StaticResource Label}" Margin="0,18,0,8"
+                               Text="{Binding [limiter_quota], Source={x:Static svc:Loc.Instance}}" />
+                    <StackPanel Orientation="Horizontal">
+                        <TextBox x:Name="QuotaBox" Width="100" MaxLength="9" />
+                        <Border Style="{StaticResource SegContainer}" Margin="10,0,0,0">
+                            <StackPanel Orientation="Horizontal">
+                                <RadioButton x:Name="UKb" GroupName="lu" Tag="KB" Content="KB" Style="{StaticResource SegButton}" />
+                                <RadioButton x:Name="UMb" GroupName="lu" Tag="MB" Content="MB" Style="{StaticResource SegButton}" />
+                                <RadioButton x:Name="UGb" GroupName="lu" Tag="GB" Content="GB" Style="{StaticResource SegButton}" />
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+                    <TextBlock Style="{StaticResource Hint}" Margin="0,4,0,0"
+                               Text="{Binding [limiter_empty_hint], Source={x:Static svc:Loc.Instance}}" />
+
+                    <TextBlock Style="{StaticResource Label}" Margin="0,16,0,8"
+                               Text="{Binding [limiter_down_cap], Source={x:Static svc:Loc.Instance}}" />
+                    <StackPanel Orientation="Horizontal">
+                        <TextBox x:Name="DownCapBox" Width="100" MaxLength="9" />
+                        <Button x:Name="DownUnitBtn" Style="{StaticResource PillButton}" Margin="10,0,0,0" MinWidth="86" Click="OnDownUnitClick" />
+                    </StackPanel>
+
+                    <TextBlock Style="{StaticResource Label}" Margin="0,16,0,8"
+                               Text="{Binding [limiter_up_cap], Source={x:Static svc:Loc.Instance}}" />
+                    <StackPanel Orientation="Horizontal">
+                        <TextBox x:Name="UpCapBox" Width="100" MaxLength="9" />
+                        <Button x:Name="UpUnitBtn" Style="{StaticResource PillButton}" Margin="10,0,0,0" MinWidth="86" Click="OnUpUnitClick" />
+                    </StackPanel>
+
+                    <TextBlock Style="{StaticResource Label}" Margin="0,16,0,8"
+                               Text="{Binding [limiter_timer], Source={x:Static svc:Loc.Instance}}" />
+                    <WrapPanel>
+                        <Border Style="{StaticResource SegContainer}" Margin="0,0,0,6">
+                            <StackPanel Orientation="Horizontal">
+                                <RadioButton x:Name="TAlways" GroupName="lt" Tag="0" Style="{StaticResource SegButton}"
+                                             Content="{Binding [timer_always], Source={x:Static svc:Loc.Instance}}" />
+                                <RadioButton GroupName="lt" Tag="30" Style="{StaticResource SegButton}"
+                                             Content="{Binding [range_30m], Source={x:Static svc:Loc.Instance}}" />
+                                <RadioButton GroupName="lt" Tag="60" Style="{StaticResource SegButton}"
+                                             Content="{Binding [range_1h], Source={x:Static svc:Loc.Instance}}" />
+                                <RadioButton GroupName="lt" Tag="180" Style="{StaticResource SegButton}"
+                                             Content="{Binding [timer_3h], Source={x:Static svc:Loc.Instance}}" />
+                                <RadioButton GroupName="lt" Tag="720" Style="{StaticResource SegButton}"
+                                             Content="{Binding [range_12h], Source={x:Static svc:Loc.Instance}}" />
+                                <RadioButton GroupName="lt" Tag="1440" Style="{StaticResource SegButton}"
+                                             Content="{Binding [range_24h], Source={x:Static svc:Loc.Instance}}" />
+                                <RadioButton x:Name="TCustom" GroupName="lt" Tag="custom" Style="{StaticResource SegButton}"
+                                             Content="{Binding [timer_custom], Source={x:Static svc:Loc.Instance}}" />
+                            </StackPanel>
+                        </Border>
+                    </WrapPanel>
+
+                    <StackPanel x:Name="CustomTimerRow" Orientation="Horizontal" Margin="0,4,0,0" Visibility="Collapsed">
+                        <TextBox x:Name="TimerBox" Width="80" MaxLength="6" />
+                        <Button x:Name="TimerUnitBtn" Style="{StaticResource PillButton}" Margin="10,0,0,0" MinWidth="76" Click="OnTimerUnitClick" />
+                    </StackPanel>
+
+                    <WrapPanel Margin="0,14,0,0">
+                        <Button x:Name="BlockBtn" Style="{StaticResource PillButton}" Margin="0,0,8,8" Click="OnBlockApp"
+                                Content="{Binding [limiter_block], Source={x:Static svc:Loc.Instance}}" />
+                        <Button x:Name="ApplyBtn" Style="{StaticResource PillButton}" Margin="0,0,8,8" Click="OnApply"
+                                Content="{Binding [limiter_apply], Source={x:Static svc:Loc.Instance}}" />
+                        <Button x:Name="RemoveBtn" Style="{StaticResource PillButton}" Margin="0,0,8,8" Click="OnRemove"
+                                Content="{Binding [limiter_remove], Source={x:Static svc:Loc.Instance}}" />
+                        <Button x:Name="UnblockBtn" Style="{StaticResource PillButton}" Margin="0,0,8,8" Click="OnUnblock" Visibility="Collapsed"
+                                Content="{Binding [limiter_unblock], Source={x:Static svc:Loc.Instance}}" />
+                    </WrapPanel>
+                    <TextBlock x:Name="StatusText" Style="{StaticResource Hint}" Margin="0,2,0,0" TextWrapping="Wrap" />
+                </StackPanel>
+
+                <TextBlock Style="{StaticResource Hint}" TextWrapping="Wrap" Margin="0,18,0,0"
+                           Text="{Binding [limiter_note], Source={x:Static svc:Loc.Instance}}" />
+            </StackPanel>
+        </Border>
+        </ScrollViewer>
+    </Grid>
+</UserControl>

@@ -1,0 +1,25 @@
+# Build & test artifacts
+bin/
+obj/
+publish/
+dist/
+TestResults/
+.tools/
+*.user
+*.suo
+*.cache
+*.log
+*.dmp
+
+# IDE & OS
+.vs/
+.vscode/
+.idea/
+Thumbs.db
+desktop.ini
+
+# Local backups & runtime DBs
+_backup_*/
+*.db
+*.db-wal
+*.db-shm

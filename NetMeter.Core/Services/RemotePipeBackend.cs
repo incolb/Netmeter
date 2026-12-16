@@ -1,0 +1,94 @@
+using System.IO;
+using System.IO.Pipes;
+using System.Text;
+using System.Text.Json;
+using TrafficMonitor.Services.Net;
+
+namespace TrafficMonitor.Services;
+
+/// <summary>
+/// Named Pipe ("NetMeter.Service.Pipe") orqali NetMeter.Service xizmatiga ulanadigan mijoz backend.
+/// </summary>
+public sealed class RemotePipeBackend : ITrafficBackend
+{
+    private readonly string _pipeName;
+    private readonly int _connectTimeoutMs;
+
+    public bool IsRemote => true;
+
+    public RemotePipeBackend(string? pipeName = null, int connectTimeoutMs = 500)
+    {
+        _pipeName = pipeName ?? IpcProtocol.PipeName;
+        _connectTimeoutMs = connectTimeoutMs;
+    }
+
+    public bool TryPing()
+    {
+        try
+        {
+            var resp = Send(new IpcRequest("ping"));
+            return resp.Ok;
+        }
+        catch { return false; }
+    }
+
+    private IpcResponse Send(IpcRequest req)
+    {
+        using var pipe = new NamedPipeClientStream(".", _pipeName, PipeDirection.InOut, PipeOptions.None);
+        pipe.Connect(_connectTimeoutMs);
+        using var writer = new StreamWriter(pipe, new UTF8Encoding(false), leaveOpen: true) { AutoFlush = true };
+        using var reader = new StreamReader(pipe, new UTF8Encoding(false), leaveOpen: true);
+
+        writer.WriteLine(JsonSerializer.Serialize(req, IpcProtocol.Json));
+        string? line = reader.ReadLine();
+        if (string.IsNullOrEmpty(line))
+            return new IpcResponse(false, Error: "Empty IPC response");
+
+        return JsonSerializer.Deserialize<IpcResponse>(line, IpcProtocol.Json)
+               ?? new IpcResponse(false, Error: "Invalid IPC response");
+    }
+
+    private T Call<T>(string method, object? payload = null, T fallback = default!)
+    {
+        try
+        {
+            string? json = payload == null ? null : JsonSerializer.Serialize(payload, IpcProtocol.Json);
+            var resp = Send(new IpcRequest(method, json));
+            if (!resp.Ok || string.IsNullOrEmpty(resp.Payload)) return fallback;
+            return JsonSerializer.Deserialize<T>(resp.Payload, IpcProtocol.Json) ?? fallback;
+        }
+        catch { return fallback; }
+    }
+
+    private void CallVoid(string method, object? payload = null)
+    {
+        try
+        {
+            string? json = payload == null ? null : JsonSerializer.Serialize(payload, IpcProtocol.Json);
+            Send(new IpcRequest(method, json));
+        }
+        catch { }
+    }
+
+    public BackendSnapshot GetSnapshot() =>
+        Call<BackendSnapshot>("snapshot", fallback: new BackendSnapshot(
+            0, 0, 0, 0, false, false, false, "Service disconnected",
+            false, false, LimiterProfile.Normal, true, 100,
+            new(), new(), new(), new(), new()));
+
+    public List<ActiveConnection> GetConnections() => Call("connections", fallback: new List<ActiveConnection>());
+    public bool CloseConnection(ActiveConnection conn) => Call("close_connection", conn, false);
+    public void UpsertRule(LimitRule rule) => CallVoid("upsert_rule", rule);
+    public void RemoveRule(string app) => CallVoid("remove_rule", app);
+    public void ManualUnblock(string app) => CallVoid("manual_unblock", app);
+    public void ApplyProfile(LimiterProfile profile) => CallVoid("apply_profile", new ApplyProfileCmd(profile));
+    public void SetKillSwitch(bool enabled) => CallVoid("set_kill_switch", new SetKillSwitchCmd(enabled));
+    public void SetAskToConnect(bool enabled) => CallVoid("set_ask_to_connect", new SetAskToConnectCmd(enabled));
+    public void ResolveAsk(string app, bool allow, bool remember = true) => CallVoid("resolve_ask", new ResolveAskCmd(app, allow, remember));
+    public void UpsertFilter(NetworkFilterRule rule) => CallVoid("upsert_filter", rule);
+    public void RemoveFilter(string id) => CallVoid("remove_filter", id);
+    public void AcknowledgeAlerts() => CallVoid("ack_alerts");
+    public void ApplySettings(AppSettings settings) => CallVoid("apply_settings", new ReloadSettingsCmd(settings));
+    public void ClearAllLimitsFromSystem() => CallVoid("clear_limits");
+    public void Dispose() { }
+}

@@ -1,0 +1,41 @@
+using System.Text.Json;
+using TrafficMonitor.Services.Net;
+
+namespace TrafficMonitor.Services;
+
+public static class IpcProtocol
+{
+    public const string PipeName = "NetMeter.Service.Pipe";
+    public static readonly JsonSerializerOptions Json = new() { PropertyNameCaseInsensitive = true };
+}
+
+public sealed record IpcRequest(string Method, string? Payload = null);
+public sealed record IpcResponse(bool Ok, string? Payload = null, string? Error = null);
+
+public sealed record AppRowDto(string Name, string? Path, double DownBps, double UpBps, long TodayDown, long TodayUp, string LimitText, bool Blocked);
+
+public sealed record BackendSnapshot(
+    double DownBps,
+    double UpBps,
+    long TodayDown,
+    long TodayUp,
+    bool EtwActive,
+    bool WinDivertActive,
+    bool Elevated,
+    string? Error,
+    bool KillSwitch,
+    bool AskToConnect,
+    LimiterProfile ActiveProfile,
+    bool IsOnline,
+    double TodayUptimePercent,
+    List<AppRowDto> Apps,
+    List<LimitRule> Rules,
+    List<NetworkFilterRule> Filters,
+    List<AskPendingItem> PendingAsks,
+    List<AlertItem> Alerts);
+
+public sealed record ResolveAskCmd(string App, bool Allow, bool Remember);
+public sealed record SetKillSwitchCmd(bool Enabled);
+public sealed record SetAskToConnectCmd(bool Enabled);
+public sealed record ApplyProfileCmd(LimiterProfile Profile);
+public sealed record ReloadSettingsCmd(AppSettings Settings);

@@ -1,0 +1,28 @@
+<Window x:Class="TrafficMonitor.WidgetWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:v="clr-namespace:TrafficMonitor.Views"
+        Title="NetMeter"
+        WindowStyle="None" AllowsTransparency="True" Background="Transparent"
+        ResizeMode="NoResize" SizeToContent="WidthAndHeight"
+        Topmost="True" ShowInTaskbar="False" ShowActivated="False"
+        WindowStartupLocation="Manual" Left="-10000" Top="-10000"
+        UseLayoutRounding="True" SnapsToDevicePixels="True" FontFamily="Segoe UI">
+    <!-- Root: sichqoncha hodisalari va masshtab (Fit) uchun; tashqi ko'rinish IndicatorView'da -->
+    <Border x:Name="Root" Background="#01000000"
+            MouseLeftButtonDown="OnLeftDown" MouseLeftButtonUp="OnLeftUp"
+            MouseMove="OnMouseMoveWidget" MouseRightButtonUp="OnRightUp"
+            PreviewMouseWheel="OnWheel">
+        <Border.LayoutTransform>
+            <ScaleTransform x:Name="Fit" ScaleX="1" ScaleY="1" />
+        </Border.LayoutTransform>
+        <Grid>
+            <v:IndicatorView x:Name="View" />
+            <!-- Cho'zish tutqichlari: panelga yopishgan rejimda chap chet, erkin rejimda o'ng chet -->
+            <Border x:Name="GripL" Width="7" HorizontalAlignment="Left" Cursor="SizeWE" Background="#01000000" Visibility="Collapsed"
+                    MouseLeftButtonDown="OnGripDown" MouseMove="OnGripMove" MouseLeftButtonUp="OnGripUp" />
+            <Border x:Name="GripR" Width="7" HorizontalAlignment="Right" Cursor="SizeWE" Background="#01000000" Visibility="Collapsed"
+                    MouseLeftButtonDown="OnGripDown" MouseMove="OnGripMove" MouseLeftButtonUp="OnGripUp" />
+        </Grid>
+    </Border>
+</Window>

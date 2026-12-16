@@ -1,0 +1,467 @@
+using System.Diagnostics;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Text.RegularExpressions;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Shapes;
+using TrafficMonitor.Services;
+
+namespace TrafficMonitor.Views;
+
+/// <summary>Sozlamalar: ixcham, ustiga bosganda ochiladigan bo'limlar (interfeys, indikator, joylashuv, yaltirash, animatsiya, ma'lumotlar, umumiy).</summary>
+public partial class SettingsPage : UserControl
+{
+    private static readonly string[] Palette =
+    {
+        "#38BDF8", "#22D3EE", "#34D399", "#A3E635", "#FACC15", "#FB923C",
+        "#F87171", "#F472B6", "#C084FC", "#818CF8", "#FFFFFF", "#94A3B8"
+    };
+
+    private readonly App _app = (App)Application.Current;
+    private bool _loading = true;
+    private AppTheme? _styleChipsTheme;
+    private bool? _widgetChipsNight;
+    private AppLanguage? _layoutChipsLang;
+
+    private AppSettings S => _app.Settings;
+
+    public SettingsPage()
+    {
+        InitializeComponent();
+
+        BuildSwatches(DownSwatches, "dl");
+        BuildSwatches(UpSwatches, "ul");
+        BuildGlowSwatches();
+        BuildFontChips(UiFontPanel, FontCatalog.Interface, "uifont", "Aa Bb 0123");
+        BuildFontChips(WidgetFontPanel, FontCatalog.Widget, "wfont", "12.34 MB/s");
+
+        AboutText.Text = "NetMeter " + (typeof(App).Assembly.GetName().Version?.ToString(3) ?? "1.0");
+
+        foreach (var sec in Sections()) sec.Opened += OnSectionOpened;
+
+        Loaded += (_, _) =>
+        {
+            S.Changed -= OnSettingsChanged;
+            S.Changed += OnSettingsChanged;
+            LoadState();
+        };
+        Unloaded += (_, _) => S.Changed -= OnSettingsChanged;
+    }
+
+    private IEnumerable<SectionExpander> Sections() =>
+        new[] { SecInterface, SecIndicator, SecPosition, SecGlow, SecAnim, SecData, SecGeneral };
+
+    /// <summary>Bir vaqtda bitta bo'lim ochiq turadi: sahifa ixcham qoladi.</summary>
+    private void OnSectionOpened(SectionExpander opened)
+    {
+        foreach (var sec in Sections())
+            if (!ReferenceEquals(sec, opened)) sec.IsExpanded = false;
+    }
+
+    // ---------- Boshqaruv elementlarini qurish ----------
+
+    private static Brush HexBrush(string hex)
+    {
+        var b = new SolidColorBrush((Color)ColorConverter.ConvertFromString(hex));
+        b.Freeze();
+        return b;
+    }
+
+    private void BuildSwatches(WrapPanel panel, string group)
+    {
+        var style = (Style)FindResource("Swatch");
+        foreach (string hex in Palette)
+        {
+            var rb = new RadioButton { GroupName = group, Tag = hex, Style = style, Background = HexBrush(hex), ToolTip = hex };
+            rb.Checked += OnChipChecked;
+            panel.Children.Add(rb);
+        }
+    }
+
+    /// <summary>Yaltirash rangi: "Avto" (yuklab olish/yuborish rangi) yoki palitradan.</summary>
+    private void BuildGlowSwatches()
+    {
+        var auto = new RadioButton
+        {
+            GroupName = "glow", Tag = "", Style = (Style)FindResource("FontChip"),
+            Content = new TextBlock { Text = Loc.T("glow_auto"), FontWeight = FontWeights.SemiBold, FontSize = 13 },
+            Margin = new Thickness(0, 0, 10, 8)
+        };
+        auto.Checked += OnChipChecked;
+        GlowSwatches.Children.Add(auto);
+        BuildSwatches(GlowSwatches, "glow");
+    }
+
+    private Ellipse Dot(string hex)
+    {
+        var dot = new Ellipse { Width = 14, Height = 14, Margin = new Thickness(0, 0, 4, 0), Fill = HexBrush(hex), StrokeThickness = 1 };
+        dot.SetResourceReference(Shape.StrokeProperty, "CardBorder");
+        return dot;
+    }
+
+    /// <summary>Interfeys uslubi kartochkalari: 3 ta rangli nuqta + nom. Mavzuga qarab qayta quriladi.</summary>
+    private void BuildStyleChips()
+    {
+        StylePanel.Children.Clear();
+        var chipStyle = (Style)FindResource("FontChip");
+
+        foreach (UiStyle st in Enum.GetValues<UiStyle>())
+        {
+            var tok = StyleCatalog.Get(st, S.Theme);
+            var dots = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 6) };
+            foreach (string hex in new[] { tok.Bg1, tok.Card, tok.Accent }) dots.Children.Add(Dot(hex));
+
+            var content = new StackPanel();
+            content.Children.Add(dots);
+            content.Children.Add(new TextBlock { Text = StyleCatalog.DisplayName(st), FontSize = 13, FontWeight = FontWeights.SemiBold });
+
+            var rb = new RadioButton { GroupName = "style", Tag = st.ToString(), Style = chipStyle, Content = content };
+            rb.Checked += OnChipChecked;
+            StylePanel.Children.Add(rb);
+        }
+        _styleChipsTheme = S.Theme;
+    }
+
+    /// <summary>Indikator uslublari (10 ta): fon va ramka ranglari kunduz/tun rejimiga mos ko'rsatiladi.</summary>
+    private void BuildWidgetStyleChips()
+    {
+        WidgetStylePanel.Children.Clear();
+        var chipStyle = (Style)FindResource("FontChip");
+        bool night = S.WidgetIsNight;
+
+        foreach (WidgetStyle ws in Enum.GetValues<WidgetStyle>())
+        {
+            var look = WidgetStyleCatalog.Get(ws, night);
+            var dots = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 6) };
+            dots.Children.Add(Dot(look.Bg1));
+            if (look.Bg2 != null) dots.Children.Add(Dot(look.Bg2));
+            dots.Children.Add(Dot(look.Border));
+
+            var content = new StackPanel();
+            content.Children.Add(dots);
+            content.Children.Add(new TextBlock { Text = WidgetStyleCatalog.DisplayName(ws), FontSize = 13, FontWeight = FontWeights.SemiBold });
+
+            var rb = new RadioButton { GroupName = "wstyle", Tag = ws.ToString(), Style = chipStyle, Content = content };
+            rb.Checked += OnChipChecked;
+            WidgetStylePanel.Children.Add(rb);
+        }
+        _widgetChipsNight = night;
+    }
+
+    /// <summary>Indikator ko'rinish turlari (6 ta). Til o'zgarsa, matnlar qayta quriladi.</summary>
+    private void BuildLayoutChips()
+    {
+        LayoutPanel.Children.Clear();
+        var chipStyle = (Style)FindResource("FontChip");
+        var items = new (IndicatorLayout L, string Key)[]
+        {
+            (IndicatorLayout.Stacked, "layout_stacked"), (IndicatorLayout.SideBySide, "layout_side"),
+            (IndicatorLayout.DownMain, "layout_downmain"), (IndicatorLayout.UpMain, "layout_upmain"),
+            (IndicatorLayout.GraphOnly, "layout_graph"), (IndicatorLayout.Gauges, "layout_gauges")
+        };
+        foreach (var (layout, key) in items)
+        {
+            var rb = new RadioButton
+            {
+                GroupName = "layout", Tag = layout.ToString(), Style = chipStyle,
+                Content = new TextBlock { Text = Loc.T(key), FontSize = 13, FontWeight = FontWeights.SemiBold }
+            };
+            rb.Checked += OnChipChecked;
+            LayoutPanel.Children.Add(rb);
+        }
+        _layoutChipsLang = S.Language;
+    }
+
+    /// <summary>Har bir shrift o'z shriftida namuna ko'rsatadi. Kompyuterda yo'q shriftlar o'chirib qo'yiladi.</summary>
+    private void BuildFontChips(WrapPanel panel, FontInfo[] list, string group, string sample)
+    {
+        panel.Children.Clear();
+        var chipStyle = (Style)FindResource("FontChip");
+
+        foreach (FontInfo f in list)
+        {
+            bool available = FontResolver.IsAvailable(f);
+            var content = new StackPanel();
+            content.Children.Add(new TextBlock { Text = f.Display, FontSize = 12, Opacity = 0.75 });
+            content.Children.Add(new TextBlock
+            {
+                Text = sample, FontSize = 17, FontFamily = FontResolver.Get(f),
+                FontWeight = f.Heavy ? FontWeights.Heavy : FontWeights.SemiBold, Margin = new Thickness(0, 2, 0, 0)
+            });
+
+            var rb = new RadioButton
+            {
+                GroupName = group, Tag = f.Id, Style = chipStyle, Content = content,
+                IsEnabled = available, Opacity = available ? 1.0 : 0.45
+            };
+            if (!available) rb.ToolTip = Loc.T("font_missing");
+            rb.Checked += OnChipChecked;
+            panel.Children.Add(rb);
+        }
+    }
+
+    // ---------- Holatni ko'rsatish ----------
+
+    private static IEnumerable<RadioButton> Radios(DependencyObject root)
+    {
+        foreach (object child in LogicalTreeHelper.GetChildren(root))
+        {
+            if (child is RadioButton rb) yield return rb;
+            if (child is DependencyObject d)
+                foreach (var inner in Radios(d)) yield return inner;
+        }
+    }
+
+    private void Select(string group, string tag)
+    {
+        foreach (var rb in Radios(this).Where(r => r.GroupName == group))
+            rb.IsChecked = (rb.Tag as string) == tag;
+    }
+
+    private void OnSettingsChanged() => LoadState();
+
+    private void LoadState()
+    {
+        _loading = true;
+        try
+        {
+            if (_styleChipsTheme != S.Theme) BuildStyleChips();
+            if (_widgetChipsNight != S.WidgetIsNight) BuildWidgetStyleChips();
+            if (_layoutChipsLang != S.Language) BuildLayoutChips();
+
+            Select("style", S.Style.ToString());
+            Select("uifont", S.UiFontId);
+            Select("wfont", S.WidgetFontId);
+            Select("theme", S.Theme.ToString());
+            Select("lang", S.Language.ToString());
+            Select("unit", S.SpeedUnit.ToString());
+            Select("layout", S.Layout.ToString());
+            Select("wstyle", S.IndicatorStyle.ToString());
+            Select("wtheme", S.WidgetTheme.ToString());
+            Select("sunit", S.StatsUnit.ToString());
+            Select("pin", S.Pin.ToString());
+            Select("dl", S.DownloadColor.ToUpperInvariant());
+            Select("ul", S.UploadColor.ToUpperInvariant());
+            Select("glow", (S.GlowColor ?? "").ToUpperInvariant());
+
+            if (!DownHex.IsKeyboardFocused) DownHex.Text = S.DownloadColor.ToUpperInvariant();
+            if (!UpHex.IsKeyboardFocused) UpHex.Text = S.UploadColor.ToUpperInvariant();
+
+            SizeText.Text = S.WidgetFontSize.ToString("0", CultureInfo.InvariantCulture) + " px";
+            OpacityText.Text = (S.WidgetOpacity * 100).ToString("0", CultureInfo.InvariantCulture) + "%";
+            OffsetText.Text = S.DockOffsetPx.ToString(CultureInfo.InvariantCulture) + " px";
+            ScaleText.Text = (S.WidgetScale * 100).ToString("0", CultureInfo.InvariantCulture) + "%";
+            GlowText.Text = (S.GlowIntensity * 100).ToString("0", CultureInfo.InvariantCulture) + "%";
+            ScaleMinus.IsEnabled = ScalePlus.IsEnabled = !S.WidgetSizeLocked; // qulflangan bo'lsa, o'zgartirib bo'lmaydi
+            GlowMinus.IsEnabled = GlowPlus.IsEnabled = S.GlowEnabled;
+
+            var mon = _app.MonitorStatus;
+            AdminText.Text = Loc.T(mon.Elevated ? "set_admin_on" : "set_admin_off");
+            AdminBtn.Visibility = mon.Elevated ? Visibility.Collapsed : Visibility.Visible;
+
+            AnimToggle.IsChecked = S.Animations;
+            GraphToggle.IsChecked = S.ShowGraph;
+            SmoothToggle.IsChecked = S.SmoothGraphs;
+            DockToggle.IsChecked = S.DockToTaskbar;
+            LockToggle.IsChecked = S.WidgetSizeLocked;
+            FitToggle.IsChecked = S.AutoFit;
+            GlowToggle.IsChecked = S.GlowEnabled;
+            IconsToggle.IsChecked = S.LoadSiteIcons;
+            ServiceToggle.IsChecked = S.UseIconService;
+            ServiceToggle.IsEnabled = S.LoadSiteIcons;
+            StartupToggle.IsChecked = Autostart.IsEnabled();
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    // ---------- Hodisalar ----------
+
+    private void OnChipChecked(object sender, RoutedEventArgs e)
+    {
+        var rb = sender as RadioButton;
+        if (rb == null || _loading) return;
+        var tag = rb.Tag as string;
+        if (tag == null) return;
+
+        switch (rb.GroupName)
+        {
+            case "style": if (Enum.TryParse<UiStyle>(tag, out var style)) S.Style = style; break;
+            case "uifont": S.UiFontId = tag; break;
+            case "wfont": S.WidgetFontId = tag; break;
+            case "theme": S.Theme = tag == "Dark" ? AppTheme.Dark : AppTheme.Light; break;
+            case "lang": if (Enum.TryParse<AppLanguage>(tag, out var lang)) S.Language = lang; break;
+            case "unit": if (Enum.TryParse<SpeedUnit>(tag, out var unit)) S.SpeedUnit = unit; break;
+            case "layout": if (Enum.TryParse<IndicatorLayout>(tag, out var lay)) S.Layout = lay; break;
+            case "wstyle": if (Enum.TryParse<WidgetStyle>(tag, out var ws)) S.IndicatorStyle = ws; break;
+            case "wtheme": if (Enum.TryParse<WidgetThemeMode>(tag, out var wt)) S.WidgetTheme = wt; break;
+            case "sunit": if (Enum.TryParse<StatsUnit>(tag, out var su)) S.StatsUnit = su; break;
+            case "pin": S.Pin = tag == "Embedded" ? PinMode.Embedded : PinMode.Overlay; break;
+            case "dl": S.DownloadColor = tag; break;
+            case "ul": S.UploadColor = tag; break;
+            case "glow": S.GlowColor = tag; break;
+            default: return;
+        }
+        S.Commit();
+    }
+
+    private void OnToggleClick(object sender, RoutedEventArgs e)
+    {
+        var box = sender as CheckBox;
+        if (box == null || _loading) return;
+        bool on = box.IsChecked == true;
+
+        if (ReferenceEquals(box, StartupToggle))
+        {
+            if (!Autostart.Set(on)) box.IsChecked = Autostart.IsEnabled(); // yozib bo'lmadi: haqiqiy holatni qaytaramiz
+            return;
+        }
+
+        if (ReferenceEquals(box, AnimToggle)) S.Animations = on;
+        else if (ReferenceEquals(box, GraphToggle)) S.ShowGraph = on;
+        else if (ReferenceEquals(box, SmoothToggle)) S.SmoothGraphs = on;
+        else if (ReferenceEquals(box, DockToggle)) S.DockToTaskbar = on;
+        else if (ReferenceEquals(box, LockToggle)) S.WidgetSizeLocked = on;
+        else if (ReferenceEquals(box, FitToggle)) S.AutoFit = on;
+        else if (ReferenceEquals(box, GlowToggle)) S.GlowEnabled = on;
+        else if (ReferenceEquals(box, IconsToggle)) S.LoadSiteIcons = on;
+        else if (ReferenceEquals(box, ServiceToggle)) S.UseIconService = on;
+        else return;
+        S.Commit();
+    }
+
+    private void OnSizeMinus(object sender, RoutedEventArgs e) => ChangeSize(-1);
+    private void OnSizePlus(object sender, RoutedEventArgs e) => ChangeSize(+1);
+
+    private void ChangeSize(double delta)
+    {
+        S.WidgetFontSize = Math.Clamp(S.WidgetFontSize + delta, AppSettings.MinFontSize, AppSettings.MaxFontSize);
+        S.Commit();
+    }
+
+    private void OnOpacityMinus(object sender, RoutedEventArgs e) => ChangeOpacity(-0.05);
+    private void OnOpacityPlus(object sender, RoutedEventArgs e) => ChangeOpacity(+0.05);
+
+    private void ChangeOpacity(double delta)
+    {
+        double v = Math.Clamp(S.WidgetOpacity + delta, AppSettings.MinOpacity, AppSettings.MaxOpacity);
+        S.WidgetOpacity = Math.Round(v * 20) / 20; // 5% qadam
+        S.Commit();
+    }
+
+    private void OnScaleMinus(object sender, RoutedEventArgs e) => ChangeScale(-0.05);
+    private void OnScalePlus(object sender, RoutedEventArgs e) => ChangeScale(+0.05);
+
+    private void ChangeScale(double delta)
+    {
+        if (S.WidgetSizeLocked) return;
+        S.WidgetScale = Math.Clamp(Math.Round(S.WidgetScale + delta, 2), AppSettings.MinScale, AppSettings.MaxScale);
+        S.Commit();
+    }
+
+    private void OnGlowMinus(object sender, RoutedEventArgs e) => ChangeGlow(-0.1);
+    private void OnGlowPlus(object sender, RoutedEventArgs e) => ChangeGlow(+0.1);
+
+    private void ChangeGlow(double delta)
+    {
+        S.GlowIntensity = Math.Clamp(Math.Round(S.GlowIntensity + delta, 1), 0, 1);
+        S.Commit();
+    }
+
+    private void OnOffsetMinus(object sender, RoutedEventArgs e) => ChangeOffset(-10);
+    private void OnOffsetPlus(object sender, RoutedEventArgs e) => ChangeOffset(+10);
+
+    private void ChangeOffset(int delta)
+    {
+        S.DockOffsetPx = Math.Clamp(S.DockOffsetPx + delta, -400, 4000);
+        S.Commit();
+    }
+
+    private void OnRestartAdmin(object sender, RoutedEventArgs e) => _app.RestartAsAdmin();
+
+    private void OnResetGraphWidth(object sender, RoutedEventArgs e)
+    {
+        S.GraphWidth = 0;
+        S.Commit();
+    }
+
+    private void OnResetPosition(object sender, RoutedEventArgs e)
+    {
+        S.Left = null;
+        S.Top = null;
+        S.DockOffsetPx = 0;
+        S.Commit();
+    }
+
+    private void OnHexLostFocus(object sender, RoutedEventArgs e) => CommitHex((TextBox)sender);
+
+    private void OnHexKeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key != Key.Enter) return;
+        e.Handled = true;
+        Keyboard.ClearFocus(); // LostFocus qiymatni qo'llaydi
+    }
+
+    private void CommitHex(TextBox box)
+    {
+        bool isDown = (box.Tag as string) == "down";
+        string text = box.Text.Trim();
+        if (!text.StartsWith("#")) text = "#" + text;
+
+        if (!Regex.IsMatch(text, "^#[0-9A-Fa-f]{6}$"))
+        {
+            box.Text = (isDown ? S.DownloadColor : S.UploadColor).ToUpperInvariant(); // noto'g'ri: eskisini qaytaramiz
+            return;
+        }
+
+        text = text.ToUpperInvariant();
+        if (isDown) S.DownloadColor = text; else S.UploadColor = text;
+        box.Text = text;
+        S.Commit();
+    }
+
+    // ---------- Ma'lumotlar ----------
+
+    private bool Confirm() =>
+        MessageBox.Show(Loc.T("set_reset_stats_confirm"), "NetMeter", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No)
+        == MessageBoxResult.Yes;
+
+    private void OnClearStats(object sender, RoutedEventArgs e)
+    {
+        if (!Confirm()) return;
+        _app.Store.Clear();
+        S.Commit(); // ochiq sahifalar (statistika) yangilansin
+    }
+
+    private void OnClearAppStats(object sender, RoutedEventArgs e)
+    {
+        if (!Confirm()) return;
+        _app.Hub.Usage.Clear();
+        _app.Hub.ResetToday();
+        S.Commit();
+    }
+
+    private async void OnClearLimits(object sender, RoutedEventArgs e)
+    {
+        // Firewall/QoS qoidalarini tizimdan olib tashlash (netsh/PowerShell): fonda
+        await Task.Run(() => _app.Hub.Limits.ClearAllFromSystem());
+        _app.SyncThrottler();
+        _app.Hub.ApplyRuleChanged(DateTime.Now);
+    }
+
+    private void OnOpenData(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            Directory.CreateDirectory(AppPaths.DataDir);
+            Process.Start(new ProcessStartInfo("explorer.exe", "\"" + AppPaths.DataDir + "\"") { UseShellExecute = true });
+        }
+        catch (Exception ex) when (ex is IOException or System.ComponentModel.Win32Exception or UnauthorizedAccessException) { }
+    }
+}

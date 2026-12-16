@@ -1,0 +1,245 @@
+<UserControl x:Class="TrafficMonitor.Views.SpeedPage"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:v="clr-namespace:TrafficMonitor.Views"
+             xmlns:svc="clr-namespace:TrafficMonitor.Services">
+    <UserControl.Resources>
+        <v:BoolToVisibilityConverter x:Key="BoolVis" />
+    </UserControl.Resources>
+    <Grid>
+        <ScrollViewer x:Name="ContentScroll" VerticalScrollBarVisibility="Auto" Padding="0,0,12,0">
+            <StackPanel>
+                <TextBlock Style="{StaticResource PageTitle}" Margin="0,0,0,20"
+                           Text="{Binding [speed_title], Source={x:Static svc:Loc.Instance}}" />
+
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="1.5*" />
+                        <ColumnDefinition Width="1*" MinWidth="280" />
+                    </Grid.ColumnDefinitions>
+
+                    <!-- Spidometr -->
+                    <Border Grid.Column="0" Style="{StaticResource CardPanel}" Margin="0,0,16,0">
+                        <StackPanel>
+                            <v:GaugeControl x:Name="Gauge" Height="320" />
+                            <TextBlock x:Name="PhaseText" HorizontalAlignment="Center" Margin="0,0,0,14"
+                                       Foreground="{DynamicResource TextSecondary}" />
+                            <Button x:Name="StartBtn" Style="{StaticResource PillButton}" HorizontalAlignment="Center"
+                                    MinWidth="180" Padding="24,10" Click="OnStartClick" />
+                            <TextBlock Style="{StaticResource Hint}" TextWrapping="Wrap" TextAlignment="Center" Margin="0,14,0,0"
+                                       Text="{Binding [speed_note], Source={x:Static svc:Loc.Instance}}" />
+                        </StackPanel>
+                    </Border>
+
+                    <!-- Natijalar va IP -->
+                    <StackPanel Grid.Column="1">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                            </Grid.RowDefinitions>
+
+                            <Border x:Name="ResPing" Grid.Row="0" Grid.Column="0" Style="{StaticResource CardPanel}" Margin="0,0,8,12" Padding="0" RenderTransformOrigin="0.5,0.5">
+                                <Border.RenderTransform>
+                                    <ScaleTransform x:Name="ScalePing" ScaleX="1" ScaleY="1" />
+                                </Border.RenderTransform>
+                                <Grid>
+                                    <Border x:Name="TintPing" Background="{DynamicResource Accent}" Opacity="0" IsHitTestVisible="False"
+                                            CornerRadius="{DynamicResource CardRadius}" />
+                                    <StackPanel Margin="16">
+                                        <TextBlock Style="{StaticResource Label}" Text="Ping" />
+                                        <TextBlock x:Name="PingText" FontSize="22" FontWeight="Bold" Margin="0,4,0,0" Text="—" />
+                                    </StackPanel>
+                                </Grid>
+                            </Border>
+                            <Border x:Name="ResJitter" Grid.Row="0" Grid.Column="1" Style="{StaticResource CardPanel}" Margin="8,0,0,12" Padding="0" RenderTransformOrigin="0.5,0.5">
+                                <Border.RenderTransform>
+                                    <ScaleTransform x:Name="ScaleJitter" ScaleX="1" ScaleY="1" />
+                                </Border.RenderTransform>
+                                <Grid>
+                                    <Border x:Name="TintJitter" Background="{DynamicResource Accent}" Opacity="0" IsHitTestVisible="False"
+                                            CornerRadius="{DynamicResource CardRadius}" />
+                                    <StackPanel Margin="16">
+                                        <TextBlock Style="{StaticResource Label}" Text="Jitter" />
+                                        <TextBlock x:Name="JitterText" FontSize="22" FontWeight="Bold" Margin="0,4,0,0" Text="—" />
+                                    </StackPanel>
+                                </Grid>
+                            </Border>
+                            <Border x:Name="ResDown" Grid.Row="1" Grid.Column="0" Style="{StaticResource CardPanel}" Margin="0,0,8,12" Padding="0" RenderTransformOrigin="0.5,0.5">
+                                <Border.RenderTransform>
+                                    <ScaleTransform x:Name="ScaleDown" ScaleX="1" ScaleY="1" />
+                                </Border.RenderTransform>
+                                <Grid>
+                                    <Border x:Name="TintDown" Background="{DynamicResource Accent}" Opacity="0" IsHitTestVisible="False"
+                                            CornerRadius="{DynamicResource CardRadius}" />
+                                    <StackPanel Margin="16">
+                                        <TextBlock Style="{StaticResource Label}" Text="{Binding [col_down], Source={x:Static svc:Loc.Instance}}" />
+                                        <TextBlock x:Name="DownText" FontSize="22" FontWeight="Bold" Margin="0,4,0,0" Text="—" Foreground="{DynamicResource DownBrush}" />
+                                    </StackPanel>
+                                </Grid>
+                            </Border>
+                            <Border x:Name="ResUp" Grid.Row="1" Grid.Column="1" Style="{StaticResource CardPanel}" Margin="8,0,0,12" Padding="0" RenderTransformOrigin="0.5,0.5">
+                                <Border.RenderTransform>
+                                    <ScaleTransform x:Name="ScaleUp" ScaleX="1" ScaleY="1" />
+                                </Border.RenderTransform>
+                                <Grid>
+                                    <Border x:Name="TintUp" Background="{DynamicResource Accent}" Opacity="0" IsHitTestVisible="False"
+                                            CornerRadius="{DynamicResource CardRadius}" />
+                                    <StackPanel Margin="16">
+                                        <TextBlock Style="{StaticResource Label}" Text="{Binding [col_up], Source={x:Static svc:Loc.Instance}}" />
+                                        <TextBlock x:Name="UpText" FontSize="22" FontWeight="Bold" Margin="0,4,0,0" Text="—" Foreground="{DynamicResource UpBrush}" />
+                                    </StackPanel>
+                                </Grid>
+                            </Border>
+                        </Grid>
+
+                        <Border Style="{StaticResource CardPanel}" Padding="18">
+                            <StackPanel>
+                                <DockPanel>
+                                    <Button DockPanel.Dock="Right" Style="{StaticResource PillButton}" Click="OnRefreshIp"
+                                            Content="{Binding [ip_refresh], Source={x:Static svc:Loc.Instance}}" />
+                                    <TextBlock Style="{StaticResource CardTitle}" VerticalAlignment="Center"
+                                               Text="{Binding [ip_title], Source={x:Static svc:Loc.Instance}}" />
+                                </DockPanel>
+
+                                <TextBlock Style="{StaticResource Label}" Margin="0,14,0,0"
+                                           Text="{Binding [ip_local], Source={x:Static svc:Loc.Instance}}" />
+                                <TextBlock x:Name="LocalIpText" FontSize="16" FontWeight="SemiBold" />
+                                <TextBlock x:Name="AdapterText" Style="{StaticResource Hint}" Margin="0,2,0,0" />
+                                <TextBlock x:Name="GatewayText" Style="{StaticResource Hint}" Margin="0,2,0,0" />
+
+                                <TextBlock Style="{StaticResource Label}" Margin="0,16,0,0"
+                                           Text="{Binding [ip_global], Source={x:Static svc:Loc.Instance}}" />
+                                <TextBlock x:Name="GlobalIpText" FontSize="16" FontWeight="SemiBold" />
+                                <TextBlock x:Name="GeoText" Style="{StaticResource Hint}" Margin="0,2,0,0" />
+                                <TextBlock x:Name="IspText" Style="{StaticResource Hint}" Margin="0,2,0,0" />
+
+                                <TextBlock Style="{StaticResource Hint}" TextWrapping="Wrap" Margin="0,14,0,0"
+                                           Text="{Binding [ip_privacy], Source={x:Static svc:Loc.Instance}}" />
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+                </Grid>
+
+                <!-- Ping bo'limi -->
+                <DockPanel Margin="0,28,0,10">
+                    <Button DockPanel.Dock="Right" Style="{StaticResource PillButton}" Click="OnRefreshPing"
+                            Content="{Binding [ip_refresh], Source={x:Static svc:Loc.Instance}}" />
+                    <TextBlock Style="{StaticResource CardTitle}" VerticalAlignment="Center" FontSize="20"
+                               Text="{Binding [ping_title], Source={x:Static svc:Loc.Instance}}" />
+                </DockPanel>
+                <ItemsControl x:Name="TilesList" Focusable="False">
+                    <ItemsControl.ItemsPanel>
+                        <ItemsPanelTemplate>
+                            <WrapPanel />
+                        </ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <Button Style="{StaticResource TileButton}" Width="128" Click="OnTileClick">
+                                <Button.ContextMenu>
+                                    <ContextMenu>
+                                        <MenuItem Click="OnTileEdit" Header="{Binding [tile_edit], Source={x:Static svc:Loc.Instance}}" />
+                                        <MenuItem Click="OnTileEarlier" Header="{Binding [tile_left], Source={x:Static svc:Loc.Instance}}" />
+                                        <MenuItem Click="OnTileLater" Header="{Binding [tile_right], Source={x:Static svc:Loc.Instance}}" />
+                                        <MenuItem Click="OnTileClear" Header="{Binding [tile_clear], Source={x:Static svc:Loc.Instance}}" />
+                                        <Separator />
+                                        <MenuItem Click="OnTilesReset" Header="{Binding [tile_reset], Source={x:Static svc:Loc.Instance}}" />
+                                    </ContextMenu>
+                                </Button.ContextMenu>
+                                <StackPanel>
+                                    <Grid Height="34">
+                                        <Border Width="34" Height="34" HorizontalAlignment="Left" CornerRadius="9" Background="{Binding AvatarColor}"
+                                                Visibility="{Binding NoIcon, Converter={StaticResource BoolVis}}">
+                                            <TextBlock Text="{Binding Letter}" Foreground="White" FontWeight="Bold" FontSize="15"
+                                                       HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                        </Border>
+                                        <Image Source="{Binding Icon}" Width="{Binding IconSize}" Height="{Binding IconSize}" HorizontalAlignment="Left"
+                                               RenderOptions.BitmapScalingMode="Fant" />
+                                        <Ellipse Width="10" Height="10" HorizontalAlignment="Right" VerticalAlignment="Top"
+                                                 Fill="{Binding DotColor}" />
+                                    </Grid>
+                                    <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" Margin="0,8,0,0" />
+                                    <TextBlock Text="{Binding PingText}" FontSize="12" Foreground="{DynamicResource TextSecondary}" />
+                                </StackPanel>
+                            </Button>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+                <TextBlock Style="{StaticResource Hint}" TextWrapping="Wrap" Margin="4,8,0,16"
+                           Text="{Binding [ping_hint], Source={x:Static svc:Loc.Instance}}" />
+            </StackPanel>
+        </ScrollViewer>
+
+        <!-- Tafsilot kartochkasi: fon xiralashadi, kartochka o'rtada paydo bo'ladi -->
+        <Grid x:Name="Overlay" Visibility="Collapsed">
+            <Border x:Name="Dim" Background="#8C000000" MouseLeftButtonDown="OnOverlayDown" />
+            <Border x:Name="DetailCard" Width="440" HorizontalAlignment="Center" VerticalAlignment="Center"
+                    Background="{DynamicResource Bg}" BorderBrush="{DynamicResource CardBorder}" BorderThickness="1"
+                    CornerRadius="{DynamicResource CardRadius}" Padding="26" RenderTransformOrigin="0.5,0.5">
+                <Border.RenderTransform>
+                    <ScaleTransform x:Name="DetailScale" ScaleX="1" ScaleY="1" />
+                </Border.RenderTransform>
+                <Border.Effect>
+                    <DropShadowEffect BlurRadius="32" ShadowDepth="8" Opacity="0.45" Direction="270" />
+                </Border.Effect>
+                <StackPanel>
+                    <DockPanel>
+                        <Button DockPanel.Dock="Right" Style="{StaticResource IconButton}" VerticalAlignment="Top"
+                                Content="&#xE711;" Click="OnCloseDetail" />
+                        <StackPanel Orientation="Horizontal">
+                            <Grid Width="84" Height="84">
+                                <Border CornerRadius="20" Background="{DynamicResource Card}" BorderBrush="{DynamicResource CardBorder}" BorderThickness="1" />
+                                <Border x:Name="DetailAvatar" Margin="10" CornerRadius="14">
+                                    <TextBlock x:Name="DetailLetter" Foreground="White" FontWeight="Bold" FontSize="30"
+                                               HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                </Border>
+                                <Image x:Name="DetailIcon" Margin="14" RenderOptions.BitmapScalingMode="HighQuality" />
+                            </Grid>
+                            <StackPanel Margin="18,0,0,0" VerticalAlignment="Center">
+                                <TextBlock x:Name="DetailName" FontSize="24" FontWeight="Bold" />
+                                <TextBlock x:Name="DetailHost" Style="{StaticResource Hint}" Margin="0,2,0,0" />
+                                <v:Spinner x:Name="DetailSpinner" Width="22" Height="22" HorizontalAlignment="Left" Margin="0,8,0,0" />
+                            </StackPanel>
+                        </StackPanel>
+                    </DockPanel>
+
+                    <Grid Margin="0,22,0,0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="170" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="Auto" />
+                        </Grid.RowDefinitions>
+
+                        <TextBlock Grid.Row="0" Style="{StaticResource Label}" Margin="0,0,0,12" Text="Ping" />
+                        <TextBlock Grid.Row="0" Grid.Column="1" x:Name="PingVal" FontWeight="SemiBold" Margin="0,0,0,12" />
+                        <TextBlock Grid.Row="1" Style="{StaticResource Label}" Margin="0,0,0,12"
+                                   Text="{Binding [ping_time], Source={x:Static svc:Loc.Instance}}" TextWrapping="Wrap" />
+                        <TextBlock Grid.Row="1" Grid.Column="1" x:Name="TimeVal" FontWeight="SemiBold" Margin="0,0,0,12" />
+                        <TextBlock Grid.Row="2" Style="{StaticResource Label}" Margin="0,0,0,12"
+                                   Text="{Binding [ping_hops], Source={x:Static svc:Loc.Instance}}" />
+                        <TextBlock Grid.Row="2" Grid.Column="1" x:Name="HopVal" FontWeight="SemiBold" Margin="0,0,0,12" />
+                        <TextBlock Grid.Row="3" Style="{StaticResource Label}" Margin="0,0,0,12"
+                                   Text="{Binding [ping_loss], Source={x:Static svc:Loc.Instance}}" />
+                        <TextBlock Grid.Row="3" Grid.Column="1" x:Name="LossVal" FontWeight="SemiBold" Margin="0,0,0,12" />
+                        <TextBlock Grid.Row="4" Style="{StaticResource Label}" Margin="0,0,0,12"
+                                   Text="{Binding [ip_country], Source={x:Static svc:Loc.Instance}}" />
+                        <TextBlock Grid.Row="4" Grid.Column="1" x:Name="CountryVal" FontWeight="SemiBold" Margin="0,0,0,12" TextWrapping="Wrap" />
+                        <TextBlock Grid.Row="5" Style="{StaticResource Label}"
+                                   Text="{Binding [ping_distance], Source={x:Static svc:Loc.Instance}}" />
+                        <TextBlock Grid.Row="5" Grid.Column="1" x:Name="DistVal" FontWeight="SemiBold" />
+                    </Grid>
+
+                    <TextBlock x:Name="DetailNote" Style="{StaticResource Hint}" TextWrapping="Wrap" Margin="0,16,0,0" />
+                </StackPanel>
+            </Border>
+        </Grid>
+    </Grid>
+</UserControl>

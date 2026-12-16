@@ -1,0 +1,192 @@
+using System.IO;
+using System.IO.Pipes;
+using System.Security.AccessControl;
+using System.Security.Principal;
+using System.Text;
+using System.Text.Json;
+using TrafficMonitor.Services;
+using TrafficMonitor.Services.Net;
+
+namespace NetMeter.Service;
+
+/// <summary>
+/// Named Pipe ("NetMeter.Service.Pipe") serveri: LocalSystem xizmatidan asInvoker UI mijozlarga xizmat ko'rsatadi.
+/// </summary>
+public sealed class IpcServer : IDisposable
+{
+    private readonly ITrafficBackend _backend;
+    private readonly string _pipeName;
+    private CancellationTokenSource? _cts;
+    private Task? _acceptTask;
+
+    public IpcServer(ITrafficBackend backend, string? pipeName = null)
+    {
+        _backend = backend;
+        _pipeName = pipeName ?? IpcProtocol.PipeName;
+    }
+
+    public void Start()
+    {
+        if (_cts != null) return;
+        _cts = new CancellationTokenSource();
+        _acceptTask = Task.Run(() => AcceptLoopAsync(_cts.Token), _cts.Token);
+    }
+
+    private PipeSecurity CreatePipeSecurity()
+    {
+        var ps = new PipeSecurity();
+        using var cur = WindowsIdentity.GetCurrent();
+        if (cur.User != null)
+            ps.AddAccessRule(new PipeAccessRule(cur.User, PipeAccessRights.FullControl, AccessControlType.Allow));
+        ps.AddAccessRule(new PipeAccessRule(
+            new SecurityIdentifier(WellKnownSidType.AuthenticatedUserSid, null),
+            PipeAccessRights.ReadWrite,
+            AccessControlType.Allow));
+        return ps;
+    }
+
+    private async Task AcceptLoopAsync(CancellationToken ct)
+    {
+        var security = CreatePipeSecurity();
+        while (!ct.IsCancellationRequested)
+        {
+            NamedPipeServerStream? server = null;
+            try
+            {
+                server = NamedPipeServerStreamAcl.Create(
+                    _pipeName,
+                    PipeDirection.InOut,
+                    NamedPipeServerStream.MaxAllowedServerInstances,
+                    PipeTransmissionMode.Byte,
+                    PipeOptions.Asynchronous,
+                    0, 0,
+                    security);
+
+                await server.WaitForConnectionAsync(ct).ConfigureAwait(false);
+                var client = server;
+                server = null;
+                _ = Task.Run(() => HandleClientAsync(client, ct), ct);
+            }
+            catch (OperationCanceledException)
+            {
+                server?.Dispose();
+                break;
+            }
+            catch
+            {
+                server?.Dispose();
+                try { await Task.Delay(200, ct).ConfigureAwait(false); }
+                catch (OperationCanceledException) { break; }
+            }
+        }
+    }
+
+    private async Task HandleClientAsync(NamedPipeServerStream pipe, CancellationToken ct)
+    {
+        using (pipe)
+        using (var reader = new StreamReader(pipe, new UTF8Encoding(false), leaveOpen: true))
+        using (var writer = new StreamWriter(pipe, new UTF8Encoding(false), leaveOpen: true) { AutoFlush = true })
+        {
+            try
+            {
+                string? line = await reader.ReadLineAsync(ct).ConfigureAwait(false);
+                if (string.IsNullOrEmpty(line)) return;
+
+                var req = JsonSerializer.Deserialize<IpcRequest>(line, IpcProtocol.Json);
+                IpcResponse resp = req == null
+                    ? new IpcResponse(false, Error: "Invalid request")
+                    : Dispatch(req);
+
+                await writer.WriteLineAsync(JsonSerializer.Serialize(resp, IpcProtocol.Json)).ConfigureAwait(false);
+            }
+            catch { }
+        }
+    }
+
+    private IpcResponse Dispatch(IpcRequest req)
+    {
+        try
+        {
+            switch (req.Method)
+            {
+                case "ping":
+                    return new IpcResponse(true, "pong");
+                case "snapshot":
+                    return Ok(_backend.GetSnapshot());
+                case "connections":
+                    return Ok(_backend.GetConnections());
+                case "close_connection":
+                    var conn = Deserialize<ActiveConnection>(req.Payload);
+                    return Ok(conn != null && _backend.CloseConnection(conn));
+                case "upsert_rule":
+                    var rule = Deserialize<LimitRule>(req.Payload);
+                    if (rule != null) _backend.UpsertRule(rule);
+                    return new IpcResponse(true);
+                case "remove_rule":
+                    var app = Deserialize<string>(req.Payload);
+                    if (app != null) _backend.RemoveRule(app);
+                    return new IpcResponse(true);
+                case "manual_unblock":
+                    var uapp = Deserialize<string>(req.Payload);
+                    if (uapp != null) _backend.ManualUnblock(uapp);
+                    return new IpcResponse(true);
+                case "apply_profile":
+                    var prof = Deserialize<ApplyProfileCmd>(req.Payload);
+                    if (prof != null) _backend.ApplyProfile(prof.Profile);
+                    return new IpcResponse(true);
+                case "set_kill_switch":
+                    var ks = Deserialize<SetKillSwitchCmd>(req.Payload);
+                    if (ks != null) _backend.SetKillSwitch(ks.Enabled);
+                    return new IpcResponse(true);
+                case "set_ask_to_connect":
+                    var ask = Deserialize<SetAskToConnectCmd>(req.Payload);
+                    if (ask != null) _backend.SetAskToConnect(ask.Enabled);
+                    return new IpcResponse(true);
+                case "resolve_ask":
+                    var ra = Deserialize<ResolveAskCmd>(req.Payload);
+                    if (ra != null) _backend.ResolveAsk(ra.App, ra.Allow, ra.Remember);
+                    return new IpcResponse(true);
+                case "upsert_filter":
+                    var f = Deserialize<NetworkFilterRule>(req.Payload);
+                    if (f != null) _backend.UpsertFilter(f);
+                    return new IpcResponse(true);
+                case "remove_filter":
+                    var fid = Deserialize<string>(req.Payload);
+                    if (fid != null) _backend.RemoveFilter(fid);
+                    return new IpcResponse(true);
+                case "ack_alerts":
+                    _backend.AcknowledgeAlerts();
+                    return new IpcResponse(true);
+                case "apply_settings":
+                    var rs = Deserialize<ReloadSettingsCmd>(req.Payload);
+                    if (rs?.Settings != null) _backend.ApplySettings(rs.Settings);
+                    return new IpcResponse(true);
+                case "clear_limits":
+                    _backend.ClearAllLimitsFromSystem();
+                    return new IpcResponse(true);
+                default:
+                    return new IpcResponse(false, Error: $"Unknown method: {req.Method}");
+            }
+        }
+        catch (Exception ex)
+        {
+            return new IpcResponse(false, Error: ex.Message);
+        }
+    }
+
+    private static IpcResponse Ok<T>(T value) =>
+        new(true, JsonSerializer.Serialize(value, IpcProtocol.Json));
+
+    private static T? Deserialize<T>(string? json) =>
+        string.IsNullOrEmpty(json) ? default : JsonSerializer.Deserialize<T>(json, IpcProtocol.Json);
+
+    public void Stop()
+    {
+        try { _cts?.Cancel(); } catch { }
+        try { _acceptTask?.Wait(1000); } catch { }
+        _cts?.Dispose();
+        _cts = null;
+    }
+
+    public void Dispose() => Stop();
+}

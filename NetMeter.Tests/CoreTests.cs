@@ -1,0 +1,301 @@
+using System.Buffers.Binary;
+using System.IO;
+using System.Text;
+using NetMeter.Service;
+using TrafficMonitor.Services;
+using TrafficMonitor.Services.Net;
+using Xunit;
+
+namespace NetMeter.Tests;
+
+public sealed class CoreTests : IDisposable
+{
+    private readonly string _tempDir;
+
+    public CoreTests()
+    {
+        _tempDir = Path.Combine(Path.GetTempPath(), "NetMeterTests_" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(_tempDir);
+    }
+
+    public void Dispose()
+    {
+        try { Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools(); } catch { }
+        try { if (Directory.Exists(_tempDir)) Directory.Delete(_tempDir, true); } catch { }
+    }
+
+    private NetMeterDb NewDb(string name = "test.db")
+    {
+        var db = new NetMeterDb(Path.Combine(_tempDir, name));
+        db.Initialize();
+        return db;
+    }
+
+    [Fact]
+    public void Sqlite_MigratesOldColumnNames_Works()
+    {
+        string dbFile = Path.Combine(_tempDir, "oldcols.db");
+        using (var raw = new NetMeterDb(dbFile).OpenConnection())
+        using (var cmd = raw.CreateCommand())
+        {
+            cmd.CommandText = """
+                CREATE TABLE minute_history (minute_utc INTEGER PRIMARY KEY, down REAL NOT NULL, up REAL NOT NULL);
+                CREATE TABLE uptime_daily (day TEXT PRIMARY KEY, ok_count INTEGER NOT NULL, fail_count INTEGER NOT NULL);
+                CREATE TABLE ask_decisions (app TEXT PRIMARY KEY, allow INTEGER NOT NULL, updated_utc TEXT NOT NULL);
+                CREATE TABLE alerts (id INTEGER PRIMARY KEY AUTOINCREMENT, created_utc TEXT NOT NULL, kind TEXT NOT NULL, title TEXT NOT NULL, message TEXT NOT NULL, ack INTEGER NOT NULL DEFAULT 0);
+                """;
+            cmd.ExecuteNonQuery();
+        }
+
+        using var db = new NetMeterDb(dbFile);
+        db.Initialize();
+        var hist = new MinuteHistory(db);
+        hist.Load(DateTime.UtcNow);
+        var alerts = new AlertEngine(db);
+        Assert.Empty(alerts.Recent());
+    }
+
+    [Fact]
+    public void Sqlite_DailyHourly_And_LegacyJsonImport_Works()
+    {
+        File.WriteAllText(Path.Combine(_tempDir, "usage.json"),
+            """{"2026-11-09":{"Down":500,"Up":100},"2026-11-30":{"Down":2000,"Up":400}}""");
+        File.WriteAllText(Path.Combine(_tempDir, "apps.json"),
+            """{"2026-11-30":{"Apps":{"chrome":{"Down":1500,"Up":300}},"Sites":{"youtube.com":{"Down":1000,"Up":100}}}}""");
+        File.WriteAllText(Path.Combine(_tempDir, "apps.json.paths"),
+            """{"chrome":"C:\\Program Files\\Google\\Chrome\\chrome.exe"}""");
+        File.WriteAllText(Path.Combine(_tempDir, "history.json"),
+            """[{"M":29934000,"D":1234.5,"U":567.5}]""");
+        File.WriteAllText(Path.Combine(_tempDir, "limits.json"),
+            """[{"App":"Telegram","ExePath":"C:\\tg\\Telegram.exe","Period":"Day","QuotaBytes":0,"UploadCapKBps":0,"UploadCapBps":0,"DownloadCapBps":0,"Enabled":true}]""");
+
+        using var db = NewDb("import.db");
+        db.ImportLegacyJsonIfEmpty(_tempDir);
+
+        var usage = new UsageStore(db);
+        usage.Load();
+        var (dn, up) = usage.Range(new DateTime(2026, 11, 1), new DateTime(2026, 11, 30));
+        Assert.Equal(2500, dn);
+        Assert.Equal(500, up);
+
+        var now = new DateTime(2026, 12, 1, 14, 20, 0);
+        usage.AddAt(now, 1024, 512);
+        usage.Save();
+        var hourly = usage.Hourly(now.Date);
+        Assert.Equal(24, hourly.Count);
+        Assert.Equal(1024, hourly[14].Down);
+        Assert.Equal(512, hourly[14].Up);
+
+        var apps = new AppUsageStore(db);
+        apps.Load();
+        Assert.Equal(@"C:\Program Files\Google\Chrome\chrome.exe", apps.GetPath("chrome"));
+        var (appList, siteList) = apps.Range(new DateTime(2026, 11, 30), new DateTime(2026, 11, 30));
+        Assert.Single(appList);
+        Assert.Equal("chrome", appList[0].Name);
+        Assert.Single(siteList);
+        Assert.Equal("youtube.com", siteList[0].Name);
+    }
+
+    [Fact]
+    public void MinuteHistory_PersistsAndComputesStats()
+    {
+        using var db = NewDb("hist.db");
+        var utc = new DateTime(2026, 12, 1, 12, 0, 0, DateTimeKind.Utc);
+        var h1 = new MinuteHistory(db);
+        h1.Add(utc.AddMinutes(-2), 100, 20);
+        h1.Add(utc.AddMinutes(-2).AddSeconds(30), 200, 40);
+        h1.Add(utc.AddMinutes(-1), 300, 60);
+        h1.Save();
+
+        var h2 = new MinuteHistory(db);
+        h2.Load(utc);
+        var (d, u) = h2.Last(3, utc);
+        Assert.Equal(150, d[0], 1);
+        Assert.Equal(300, d[1], 1);
+        Assert.Equal(0, d[2], 1);
+
+        var (peak, avg) = h2.Stats(d);
+        Assert.Equal(300, peak, 1);
+        Assert.Equal(150, avg, 1);
+    }
+
+    [Fact]
+    public void PacketShaper_KillSwitch_AskToConnect_Filters_And_Caps()
+    {
+        using var db = NewDb("shaper.db");
+        var shaper = new PacketShaper(db);
+
+        // Protected process bypasses KillSwitch
+        shaper.KillSwitch = true;
+        Assert.Equal(PacketVerdict.Allow, shaper.Evaluate("svchost", "1.1.1.1", 443, "TCP", true, 1000, 1.0));
+        Assert.Equal(PacketVerdict.Drop, shaper.Evaluate("chrome", "1.1.1.1", 443, "TCP", true, 1000, 1.0));
+        shaper.KillSwitch = false;
+
+        // Ask-to-Connect
+        shaper.AskToConnect = true;
+        Assert.Equal(PacketVerdict.Pending, shaper.Evaluate("discord", "8.8.8.8", 443, "TCP", true, 500, 1.0));
+        Assert.Single(shaper.PendingApps);
+        shaper.ResolveAsk("discord", allow: true, remember: true);
+        Assert.Equal(PacketVerdict.Allow, shaper.Evaluate("discord", "8.8.8.8", 443, "TCP", true, 500, 1.0));
+        shaper.AskToConnect = false;
+
+        // Custom Filter
+        shaper.UpsertFilter(new NetworkFilterRule { Id = "f1", App = "torrent", Port = 6881, Action = FilterAction.Block, Enabled = true });
+        Assert.Equal(PacketVerdict.Drop, shaper.Evaluate("torrent", "5.5.5.5", 6881, "TCP", true, 100, 1.0));
+        shaper.RemoveFilter("f1");
+
+        // Token-bucket cap
+        shaper.UpdateCaps(new Dictionary<string, (double, double)> { ["curl"] = (10_000, 10_000) });
+        Assert.Equal(PacketVerdict.Allow, shaper.Evaluate("curl", "1.1.1.1", 443, "TCP", false, 2000, 1.0));
+        Assert.Equal(PacketVerdict.Drop, shaper.Evaluate("curl", "1.1.1.1", 443, "TCP", false, 50_000, 1.0));
+    }
+
+    [Fact]
+    public void TlsSniParser_ExtractsSniFromIpv4TcpClientHello()
+    {
+        string host = "example.com";
+        byte[] hostBytes = Encoding.ASCII.GetBytes(host);
+
+        // Build minimal TLS ClientHello with SNI extension
+        var ext = new List<byte>();
+        // Extension type 0x0000
+        ext.Add(0x00); ext.Add(0x00);
+        int listLen = 3 + hostBytes.Length;
+        int extLen = 2 + listLen;
+        ext.Add((byte)(extLen >> 8)); ext.Add((byte)extLen);
+        ext.Add((byte)(listLen >> 8)); ext.Add((byte)listLen);
+        ext.Add(0x00); // host_name
+        ext.Add((byte)(hostBytes.Length >> 8)); ext.Add((byte)hostBytes.Length);
+        ext.AddRange(hostBytes);
+
+        var ch = new List<byte>();
+        ch.Add(0x01); // ClientHello
+        ch.Add(0); ch.Add(0); ch.Add(0); // placeholder length
+        ch.Add(0x03); ch.Add(0x03); // TLS 1.2
+        ch.AddRange(new byte[32]); // Random
+        ch.Add(0x00); // SessionId len
+        ch.Add(0x00); ch.Add(0x02); ch.Add(0x13); ch.Add(0x01); // CipherSuites
+        ch.Add(0x01); ch.Add(0x00); // Compression
+        ch.Add((byte)(ext.Count >> 8)); ch.Add((byte)ext.Count);
+        ch.AddRange(ext);
+
+        var rec = new List<byte> { 0x16, 0x03, 0x01, (byte)(ch.Count >> 8), (byte)ch.Count };
+        rec.AddRange(ch);
+
+        // IPv4 (20 bytes) + TCP (20 bytes) + TLS
+        byte[] pkt = new byte[40 + rec.Count];
+        pkt[0] = 0x45; // IPv4, IHL=5
+        BinaryPrimitives.WriteUInt16BigEndian(pkt.AsSpan(2, 2), (ushort)pkt.Length);
+        pkt[9] = 6; // TCP
+        pkt[12] = 192; pkt[13] = 168; pkt[14] = 1; pkt[15] = 10;
+        pkt[16] = 93; pkt[17] = 184; pkt[18] = 216; pkt[19] = 34;
+        BinaryPrimitives.WriteUInt16BigEndian(pkt.AsSpan(20, 2), 54321);
+        BinaryPrimitives.WriteUInt16BigEndian(pkt.AsSpan(22, 2), 443);
+        pkt[32] = 0x50; // TCP header = 20 bytes
+        rec.CopyTo(pkt, 40);
+
+        Assert.True(TlsSniParser.TryParsePacket(pkt, out var parsed));
+        Assert.Equal(443, parsed.DstPort);
+        Assert.Equal("93.184.216.34", parsed.DstIp);
+        Assert.True(TlsSniParser.TryExtractSni(pkt.AsSpan(parsed.PayloadOffset, parsed.PayloadLength), out string sni));
+        Assert.Equal("example.com", sni);
+    }
+
+    private sealed class FakeFirewall : IFirewall
+    {
+        public readonly HashSet<string> Blocked = new(StringComparer.OrdinalIgnoreCase);
+        public bool Block(string app, string exePath) { Blocked.Add(app); return true; }
+        public bool Unblock(string app) { Blocked.Remove(app); return true; }
+        public bool SetUploadCap(string app, string exePath, int kbps) => true;
+        public bool ClearUploadCap(string app) => true;
+    }
+
+    [Fact]
+    public void LimitEngine_ProfilesAndShaperCaps_Work()
+    {
+        using var db = NewDb("limits.db");
+        var fw = new FakeFirewall();
+        var engine = new LimitEngine(fw, (_, _, _) => 0, db: db);
+        var now = new DateTime(2026, 12, 1, 10, 0, 0);
+
+        engine.ApplyProfile(LimiterProfile.Gaming, now);
+        var caps = engine.ShaperCaps(now);
+        Assert.True(caps.ContainsKey("OneDrive"));
+        Assert.True(caps.ContainsKey("qbittorrent"));
+        Assert.Equal(256 * 1024, caps["OneDrive"].DownBps);
+    }
+
+    [Fact]
+    public void BillingPeriod_And_AlertEngine_Work()
+    {
+        var s = new AppSettings
+        {
+            PlanBillingDay = 15,
+            DataPlanEnabled = true,
+            PlanLimitBytes = 1000,
+            PlanWarnPercent = 80,
+            AlertsEnabled = true,
+            AlertDailyLimitBytes = 500
+        };
+        s.Normalize();
+
+        var (from, to) = s.BillingPeriodRange(new DateTime(2026, 12, 1));
+        Assert.Equal(new DateTime(2026, 11, 15), from);
+        Assert.Equal(new DateTime(2026, 12, 14), to);
+
+        using var db = NewDb("alerts.db");
+        var alerts = new AlertEngine(db);
+        alerts.Evaluate(s, todayTotalBytes: 600, billingPeriodTotalBytes: 850, new DateTime(2026, 12, 1));
+        var list = alerts.Recent(10);
+        Assert.Equal(2, list.Count);
+        Assert.Contains(list, a => a.Kind == "DailyLimit");
+        Assert.Contains(list, a => a.Kind == "DataPlanWarn");
+    }
+
+    [Fact]
+    public void UpdateChecker_And_ExportService_Work()
+    {
+        Assert.True(UpdateChecker.IsNewer("1.4.1", "v2.0.0"));
+        Assert.False(UpdateChecker.IsNewer("2.0.0", "v2.0.0"));
+        var info = UpdateChecker.ParseReleaseJson(
+            """{"tag_name":"v2.1.0","html_url":"https://github.com/incolb/Netmeter/releases/tag/v2.1.0","body":"Fixes","assets":[{"name":"NetMeter-Installer.exe","browser_download_url":"https://github.com/incolb/Netmeter/releases/download/v2.1.0/NetMeter-Installer.exe"}]}""",
+            "2.0.0");
+        Assert.NotNull(info);
+        Assert.Equal("2.1.0", info!.Version);
+        Assert.Equal("https://github.com/incolb/Netmeter/releases/download/v2.1.0/NetMeter-Installer.exe", info.DownloadUrl);
+
+        string csv = ExportService.ConnectionsToCsv([
+            new ActiveConnection("TCP", "chrome", 1234, "127.0.0.1", 5000, "1.1.1.1", 443, "ESTABLISHED")
+        ]);
+        Assert.Contains("TCP,chrome,1234,127.0.0.1,5000,1.1.1.1,443,ESTABLISHED", csv);
+
+        string settingsFile = Path.Combine(_tempDir, "exp_settings.json");
+        var orig = new AppSettings { Theme = AppTheme.Light, PlanBillingDay = 20 };
+        ExportService.ExportSettings(orig, settingsFile);
+        var loaded = ExportService.ImportSettings(settingsFile);
+        Assert.NotNull(loaded);
+        Assert.Equal(AppTheme.Light, loaded!.Theme);
+        Assert.Equal(20, loaded.PlanBillingDay);
+    }
+
+    [Fact]
+    public void IpcServer_And_RemotePipeBackend_Roundtrip_Works()
+    {
+        using var db = NewDb("ipc.db");
+        using var local = new LocalBackend(startLoops: false, db: db, settings: new AppSettings());
+        string pipeName = "NetMeter.Test.Pipe." + Guid.NewGuid().ToString("N");
+        using var server = new IpcServer(local, pipeName);
+        server.Start();
+
+        using var client = new RemotePipeBackend(pipeName, connectTimeoutMs: 2000);
+        Assert.True(client.TryPing());
+
+        client.SetKillSwitch(true);
+        client.ApplyProfile(LimiterProfile.Strict);
+
+        var snap = client.GetSnapshot();
+        Assert.True(snap.KillSwitch);
+        Assert.Equal(LimiterProfile.Strict, snap.ActiveProfile);
+        Assert.Contains(snap.Rules, r => r.App.Equals("steam", StringComparison.OrdinalIgnoreCase));
+    }
+}

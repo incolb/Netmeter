@@ -1,0 +1,129 @@
+<UserControl x:Class="TrafficMonitor.Views.AppsPage"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:v="clr-namespace:TrafficMonitor.Views"
+             xmlns:svc="clr-namespace:TrafficMonitor.Services">
+    <UserControl.Resources>
+        <v:BoolToVisibilityConverter x:Key="BoolVis" />
+    </UserControl.Resources>
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <TextBlock Grid.Row="0" Style="{StaticResource PageTitle}" Margin="0,0,0,16"
+                   Text="{Binding [apps_title], Source={x:Static svc:Loc.Instance}}" />
+
+        <!-- Administrator huquqi kerak bo'lsa ko'rsatiladigan xabar -->
+        <Border x:Name="AdminBanner" Grid.Row="1" Style="{StaticResource CardPanel}" Margin="0,0,0,16" Padding="18" Visibility="Collapsed">
+            <DockPanel>
+                <Button DockPanel.Dock="Right" Style="{StaticResource PillButton}" VerticalAlignment="Center"
+                        Click="OnRestartAdmin"
+                        Content="{Binding [admin_restart], Source={x:Static svc:Loc.Instance}}" />
+                <StackPanel Margin="0,0,16,0">
+                    <TextBlock Style="{StaticResource CardTitle}"
+                               Text="{Binding [admin_needed_title], Source={x:Static svc:Loc.Instance}}" />
+                    <TextBlock x:Name="BannerText" Style="{StaticResource Hint}" TextWrapping="Wrap" />
+                </StackPanel>
+            </DockPanel>
+        </Border>
+
+        <WrapPanel Grid.Row="2" Margin="0,0,0,12">
+            <Border Style="{StaticResource SegContainer}" Margin="0,0,16,8">
+                <StackPanel Orientation="Horizontal">
+                    <RadioButton x:Name="PToday" GroupName="ap" Tag="today" Style="{StaticResource SegButton}" Checked="OnPeriodChecked"
+                                 Content="{Binding [today], Source={x:Static svc:Loc.Instance}}" />
+                    <RadioButton GroupName="ap" Tag="week" Style="{StaticResource SegButton}" Checked="OnPeriodChecked"
+                                 Content="{Binding [this_week], Source={x:Static svc:Loc.Instance}}" />
+                    <RadioButton GroupName="ap" Tag="month" Style="{StaticResource SegButton}" Checked="OnPeriodChecked"
+                                 Content="{Binding [this_month], Source={x:Static svc:Loc.Instance}}" />
+                </StackPanel>
+            </Border>
+            <Border Style="{StaticResource SegContainer}" Margin="0,0,0,8">
+                <StackPanel Orientation="Horizontal">
+                    <RadioButton x:Name="VApps" GroupName="av" Tag="apps" Style="{StaticResource SegButton}" Checked="OnViewChecked"
+                                 Content="{Binding [apps_tab_apps], Source={x:Static svc:Loc.Instance}}" />
+                    <RadioButton GroupName="av" Tag="sites" Style="{StaticResource SegButton}" Checked="OnViewChecked"
+                                 Content="{Binding [apps_tab_sites], Source={x:Static svc:Loc.Instance}}" />
+                    <RadioButton GroupName="av" Tag="platforms" Style="{StaticResource SegButton}" Checked="OnViewChecked"
+                                 Content="{Binding [apps_tab_platforms], Source={x:Static svc:Loc.Instance}}" />
+                </StackPanel>
+            </Border>
+        </WrapPanel>
+
+        <Border Grid.Row="3" Style="{StaticResource CardPanel}" Padding="0">
+            <DockPanel>
+                <Border DockPanel.Dock="Top" Padding="22,13" BorderBrush="{DynamicResource RowLine}" BorderThickness="0,0,0,1">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="110" />
+                            <ColumnDefinition Width="110" />
+                            <ColumnDefinition Width="110" />
+                            <ColumnDefinition Width="120" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Style="{StaticResource Label}" Margin="0" Text="{Binding [col_name], Source={x:Static svc:Loc.Instance}}" />
+                        <TextBlock Style="{StaticResource Label}" Margin="0" Grid.Column="1" Text="{Binding [col_down], Source={x:Static svc:Loc.Instance}}" />
+                        <TextBlock Style="{StaticResource Label}" Margin="0" Grid.Column="2" Text="{Binding [col_up], Source={x:Static svc:Loc.Instance}}" />
+                        <TextBlock Style="{StaticResource Label}" Margin="0" Grid.Column="3" Text="{Binding [col_total], Source={x:Static svc:Loc.Instance}}" />
+                        <TextBlock Style="{StaticResource Label}" Margin="0" Grid.Column="4" Text="{Binding [col_share], Source={x:Static svc:Loc.Instance}}" />
+                    </Grid>
+                </Border>
+                <Grid>
+                    <ScrollViewer VerticalScrollBarVisibility="Auto">
+                        <ItemsControl x:Name="RowsList" Focusable="False">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Border Padding="22,11" BorderBrush="{DynamicResource RowLine}" BorderThickness="0,0,0,1">
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="110" />
+                                                <ColumnDefinition Width="110" />
+                                                <ColumnDefinition Width="110" />
+                                                <ColumnDefinition Width="120" />
+                                            </Grid.ColumnDefinitions>
+                                            <StackPanel Orientation="Horizontal">
+                                                <Grid Width="30" Height="30">
+                                                    <Border CornerRadius="8" Background="{Binding AvatarColor}"
+                                                            Visibility="{Binding NoIcon, Converter={StaticResource BoolVis}}">
+                                                        <TextBlock Text="{Binding Letter}" Foreground="White" FontWeight="Bold" FontSize="13"
+                                                                   HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                                    </Border>
+                                                    <Image Source="{Binding Icon}" Width="{Binding IconSize}" Height="{Binding IconSize}" RenderOptions.BitmapScalingMode="Fant"
+                                                           HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                                </Grid>
+                                                <StackPanel Margin="10,0,0,0" VerticalAlignment="Center">
+                                                    <TextBlock Text="{Binding Display}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                                                    <TextBlock Text="{Binding Sub}" FontSize="11" Foreground="{DynamicResource TextSecondary}"
+                                                               TextTrimming="CharacterEllipsis" Visibility="{Binding HasSub, Converter={StaticResource BoolVis}}" />
+                                                </StackPanel>
+                                            </StackPanel>
+                                            <TextBlock Grid.Column="1" Text="{Binding Down}" FontWeight="SemiBold"
+                                                       Foreground="{DynamicResource DownBrush}" VerticalAlignment="Center" />
+                                            <TextBlock Grid.Column="2" Text="{Binding Up}" FontWeight="SemiBold"
+                                                       Foreground="{DynamicResource UpBrush}" VerticalAlignment="Center" />
+                                            <TextBlock Grid.Column="3" Text="{Binding Total}" FontWeight="Bold" VerticalAlignment="Center" />
+                                            <ProgressBar Grid.Column="4" Style="{StaticResource ShareBar}" Value="{Binding Share, Mode=OneWay}"
+                                                         VerticalAlignment="Center" Margin="0,0,6,0" />
+                                        </Grid>
+                                    </Border>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </ScrollViewer>
+                    <TextBlock x:Name="EmptyText" HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="Collapsed"
+                               Foreground="{DynamicResource TextSecondary}"
+                               Text="{Binding [empty], Source={x:Static svc:Loc.Instance}}" />
+                </Grid>
+            </DockPanel>
+        </Border>
+
+        <TextBlock Grid.Row="4" Style="{StaticResource Hint}" TextWrapping="Wrap" Margin="4,12,0,0"
+                   Text="{Binding [apps_hint], Source={x:Static svc:Loc.Instance}}" />
+    </Grid>
+</UserControl>

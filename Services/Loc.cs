@@ -1,0 +1,345 @@
+using System.ComponentModel;
+
+namespace TrafficMonitor.Services;
+
+/// <summary>Ko'p tilli matnlar. XAML: {Binding [kalit], Source={x:Static svc:Loc.Instance}}</summary>
+public sealed class Loc : INotifyPropertyChanged
+{
+    public static Loc Instance { get; } = new();
+    public event PropertyChangedEventHandler? PropertyChanged;
+
+    private int _idx = 2;
+    public AppLanguage Language { get; private set; } = AppLanguage.En;
+    public char DecimalSeparator => Language == AppLanguage.En ? '.' : ',';
+
+    public void SetLanguage(AppLanguage lang)
+    {
+        Language = lang;
+        _idx = (int)lang;
+        Format.DecimalSeparator = DecimalSeparator;
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs("Item[]"));
+    }
+
+    public string this[string key] => Table.TryGetValue(key, out var v) ? v[_idx] : key;
+
+    public static string T(string key) => Instance[key];
+
+    public static string Weekday(DayOfWeek d) => Weekdays[(int)Instance.Language][(int)d];
+    public static string Month(int month) => Months[(int)Instance.Language][month - 1];
+
+    // DayOfWeek tartibi: Sunday = 0
+    private static readonly string[][] Weekdays =
+    {
+        new[] { "Yakshanba", "Dushanba", "Seshanba", "Chorshanba", "Payshanba", "Juma", "Shanba" },
+        new[] { "Воскресенье", "Понедельник", "Вторник", "Среда", "Четверг", "Пятница", "Суббота" },
+        new[] { "Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday" }
+    };
+
+    private static readonly string[][] Months =
+    {
+        new[] { "Yanvar", "Fevral", "Mart", "Aprel", "May", "Iyun", "Iyul", "Avgust", "Sentabr", "Oktabr", "Noyabr", "Dekabr" },
+        new[] { "Январь", "Февраль", "Март", "Апрель", "Май", "Июнь", "Июль", "Август", "Сентябрь", "Октябрь", "Ноябрь", "Декабрь" },
+        new[] { "January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December" }
+    };
+
+    // [uz, ru, en]
+    private static readonly Dictionary<string, string[]> Table = new()
+    {
+        ["nav_stats"] = new[] { "Statistika", "Статистика", "Statistics" },
+        ["nav_settings"] = new[] { "Sozlamalar", "Настройки", "Settings" },
+        ["stats_title"] = new[] { "Trafik statistikasi", "Статистика трафика", "Traffic statistics" },
+        ["settings_title"] = new[] { "Sozlamalar", "Настройки", "Settings" },
+        ["today"] = new[] { "Bugun", "Сегодня", "Today" },
+        ["this_week"] = new[] { "Shu hafta", "Эта неделя", "This week" },
+        ["this_month"] = new[] { "Shu oy", "Этот месяц", "This month" },
+        ["tab_days"] = new[] { "Kunlar", "Дни", "Days" },
+        ["tab_weeks"] = new[] { "Haftalar", "Недели", "Weeks" },
+        ["tab_months"] = new[] { "Oylar", "Месяцы", "Months" },
+        ["col_period"] = new[] { "Davr", "Период", "Period" },
+        ["col_down"] = new[] { "Yuklab olish", "Загрузка", "Download" },
+        ["col_up"] = new[] { "Yuborish", "Отправка", "Upload" },
+        ["col_total"] = new[] { "Jami", "Всего", "Total" },
+        ["empty"] = new[] { "Hali ma'lumot yo'q", "Данных пока нет", "No data yet" },
+        ["week_fmt"] = new[] { "{0}-hafta", "Неделя {0}", "Week {0}" },
+
+        ["set_speed"] = new[] { "Tezlik birligi", "Единица скорости", "Speed unit" },
+        ["set_speed_hint"] = new[]
+        {
+            "Real vaqt ko'rsatkichida tanlangan birlik o'zgarmaydi. 1 MB = 1024² bayt; Mbit/s = 1 000 000 bit/s.",
+            "В реальном времени выбранная единица не меняется. 1 MB = 1024² байт; Mbit/s = 1 000 000 бит/с.",
+            "The selected unit stays fixed in the live readout. 1 MB = 1024² bytes; Mbit/s = 1,000,000 bits/s."
+        },
+        ["set_colors"] = new[] { "Ranglar", "Цвета", "Colors" },
+        ["set_down_color"] = new[] { "Yuklab olish rangi", "Цвет загрузки", "Download color" },
+        ["set_up_color"] = new[] { "Yuborish rangi", "Цвет отправки", "Upload color" },
+        ["set_font"] = new[] { "Shrift", "Шрифт", "Font" },
+        ["set_font_hint"] = new[] { "Vidjetdagi yozuvlar shrifti", "Шрифт надписей в виджете", "Font of the widget text" },
+        ["set_theme"] = new[] { "Mavzu", "Тема", "Theme" },
+        ["theme_dark"] = new[] { "Tungi", "Тёмная", "Dark" },
+        ["theme_light"] = new[] { "Kunduzgi", "Светлая", "Light" },
+        ["set_language"] = new[] { "Til", "Язык", "Language" },
+        ["set_widget"] = new[] { "Vidjet", "Виджет", "Widget" },
+        ["set_dock"] = new[] { "Vazifalar paneliga joylash", "Закрепить на панели задач", "Dock to taskbar" },
+        ["set_dock_hint"] = new[]
+        {
+            "Vidjet vazifalar paneli ustida joylashadi, sichqoncha bilan surib o'rnini o'zgartirish mumkin. O'chirilsa, ekranda erkin suriladi.",
+            "Виджет размещается на панели задач; положение можно менять перетаскиванием. Если выключить, виджет свободно перемещается по экрану.",
+            "The widget sits on the taskbar and can be dragged to adjust its position. When off, it floats freely on screen."
+        },
+        ["set_startup"] = new[] { "Windows bilan ishga tushirish", "Запускать вместе с Windows", "Start with Windows" },
+        ["set_startup_hint"] = new[]
+        {
+            "Kompyuter yoqilganda dastur avtomatik ochiladi.",
+            "Программа запускается автоматически при включении компьютера.",
+            "The app starts automatically when you sign in."
+        },
+        ["set_reset"] = new[] { "Joylashuvni tiklash", "Сбросить положение", "Reset position" },
+
+
+        // ---- 1.2: jonli monitoring ----
+        ["nav_live"] = new[] { "Jonli", "Онлайн", "Live" },
+        ["live_title"] = new[] { "Jonli monitoring", "Мониторинг онлайн", "Live monitoring" },
+        ["range_1"] = new[] { "1 daqiqa", "1 мин", "1 min" },
+        ["range_5"] = new[] { "5 daqiqa", "5 мин", "5 min" },
+        ["range_15"] = new[] { "15 daqiqa", "15 мин", "15 min" },
+        ["live_now"] = new[] { "Hozir", "Сейчас", "Now" },
+        ["live_peak"] = new[] { "Eng yuqori", "Пик", "Peak" },
+        ["live_avg"] = new[] { "O'rtacha", "Среднее", "Average" },
+        ["live_hint"] = new[]
+        {
+            "Grafik oyna o'lchamiga qarab cho'ziladi. Oynani kattalashtirib, to'liq ekranda ham ko'rishingiz mumkin.",
+            "График растягивается вместе с окном. Окно можно развернуть на весь экран.",
+            "The graph stretches with the window. You can maximize the window for a full-screen view."
+        },
+
+        // ---- 1.2: kengaytirilgan sozlamalar ----
+        ["set_interface"] = new[] { "Interfeys", "Интерфейс", "Interface" },
+        ["set_style"] = new[] { "Interfeys uslubi", "Стиль интерфейса", "Interface style" },
+        ["set_style_hint"] = new[]
+        {
+            "Glassmorphism va Aurora yarim shaffof qatlamlar bilan chiziladi (haqiqiy xiralashtirishsiz).",
+            "Glassmorphism и Aurora рисуются полупрозрачными слоями (без настоящего размытия).",
+            "Glassmorphism and Aurora use translucent layers (no real background blur)."
+        },
+        ["set_ui_font"] = new[] { "Interfeys shrifti", "Шрифт интерфейса", "Interface font" },
+        ["set_widget_font"] = new[] { "Vidjet shrifti", "Шрифт виджета", "Widget font" },
+        ["set_widget_font_hint"] = new[]
+        {
+            "Trafik tezligi yozuvi shrifti. O'chirilgan shriftlar kompyuterda o'rnatilmagan.",
+            "Шрифт надписей скорости. Недоступные шрифты не установлены на компьютере.",
+            "Font of the speed text. Disabled fonts are not installed on this computer."
+        },
+        ["font_missing"] = new[] { "Kompyuterda o'rnatilmagan", "Не установлен на компьютере", "Not installed on this computer" },
+        ["set_size"] = new[] { "Yozuv o'lchami", "Размер текста", "Text size" },
+        ["set_opacity"] = new[] { "Vidjet shaffofligi", "Прозрачность виджета", "Widget opacity" },
+        ["set_graph"] = new[] { "Vidjetda grafikni ko'rsatish", "Показывать график в виджете", "Show graph in widget" },
+        ["set_graph_hint"] = new[]
+        {
+            "Tezlik yozuvi yonidagi kichik grafik.",
+            "Небольшой график рядом с надписью скорости.",
+            "The small graph next to the speed text."
+        },
+        ["set_anim"] = new[] { "Animatsiyalar", "Анимации", "Animations" },
+        ["set_anim_hint"] = new[]
+        {
+            "Yuklanish, ochilish va yopilish animatsiyalari. O'chirilsa, hammasi bir zumda almashadi.",
+            "Анимации загрузки, открытия и закрытия. Если выключить, всё меняется мгновенно.",
+            "Loading, opening and closing animations. When off, everything changes instantly."
+        },
+        ["set_data"] = new[] { "Ma'lumotlar", "Данные", "Data" },
+        ["set_reset_stats"] = new[] { "Statistikani tozalash", "Очистить статистику", "Clear statistics" },
+        ["set_reset_stats_confirm"] = new[]
+        {
+            "Barcha sarf tarixi o'chiriladi. Davom etasizmi?",
+            "Вся история расхода будет удалена. Продолжить?",
+            "All usage history will be deleted. Continue?"
+        },
+        ["set_open_data"] = new[] { "Ma'lumotlar papkasini ochish", "Открыть папку данных", "Open data folder" },
+        ["set_about"] = new[] { "Dastur haqida", "О программе", "About" },
+        ["splash_loading"] = new[] { "Yuklanmoqda…", "Загрузка…", "Loading…" },
+
+
+        // ---- 1.3: ilovalar, NetLimiter, tezlik testi, joylashtirish ----
+        ["nav_apps"] = new[] { "Ilovalar", "Приложения", "Apps" },
+        ["nav_speed"] = new[] { "Tezlik testi", "Тест скорости", "Speed test" },
+        ["nav_limiter"] = new[] { "NetLimiter", "NetLimiter", "NetLimiter" },
+        ["tray_pin_overlay"] = new[] { "Joylashuv: panel ustida", "Закрепление: поверх панели", "Pin: overlay on taskbar" },
+        ["tray_pin_embed"] = new[] { "Joylashuv: panelga o'rnatish", "Закрепление: встроить в панель", "Pin: embed in taskbar" },
+        ["apps_title"] = new[] { "Ilovalar va saytlar sarfi", "Расход по приложениям и сайтам", "Usage by apps and sites" },
+        ["apps_hint"] = new[] { "Har bir ilova va sayt qancha trafik sarflagani. Saytlar DNS ma'lumotidan aniqlanadi, shuning uchun qiymatlar taxminiy: CDN va shifrlangan trafik umumiy domen ostida ko'rinishi mumkin.", "Сколько трафика потратило каждое приложение и сайт. Сайты определяются по данным DNS, поэтому значения приблизительные: CDN и шифрованный трафик могут отображаться под общим доменом.", "How much traffic each app and site used. Sites are resolved from DNS data, so figures are approximate: CDN and encrypted traffic may show under a shared domain." },
+        ["apps_tab_apps"] = new[] { "Ilovalar", "Приложения", "Apps" },
+        ["apps_tab_sites"] = new[] { "Saytlar", "Сайты", "Sites" },
+        ["apps_tab_platforms"] = new[] { "Platformalar", "Платформы", "Platforms" },
+        ["col_name"] = new[] { "Nomi", "Название", "Name" },
+        ["col_share"] = new[] { "Ulush", "Доля", "Share" },
+        ["admin_needed_title"] = new[] { "Administrator huquqi kerak", "Требуются права администратора", "Administrator rights required" },
+        ["admin_needed_text"] = new[] { "Ilova va saytlar bo'yicha monitoring hamda cheklovlar Windows tizim hodisalaridan foydalanadi, shuning uchun dastur administrator sifatida ishlashi kerak.", "Мониторинг по приложениям и сайтам и ограничения используют системные события Windows, поэтому программа должна работать от имени администратора.", "Per-app and per-site monitoring and limits use Windows system events, so the app must run as administrator." },
+        ["admin_restart"] = new[] { "Administrator sifatida qayta ishga tushirish", "Перезапустить от имени администратора", "Restart as administrator" },
+        ["monitor_error"] = new[] { "Monitoring ishga tushmadi", "Мониторинг не запустился", "Monitoring failed to start" },
+        ["limiter_title"] = new[] { "NetLimiter", "NetLimiter", "NetLimiter" },
+        ["limiter_hint"] = new[] { "Real vaqt jadvalidan ilovani tanlang va unga kvota yoki yuborish tezligi chegarasini qo'ying.", "Выберите приложение в таблице реального времени и задайте квоту или ограничение скорости отправки.", "Pick an app from the live table and set a quota or an upload speed cap." },
+        ["limiter_note"] = new[]
+        {
+            "Kvota oshganda ilova Windows Firewall orqali bloklanadi va yangi davrda qayta ochiladi. Yuborish tezligi QoS orqali aniq cheklanadi. Yuklab olish tezligi taxminiy cheklanadi (eksperimental).",
+            "При превышении квоты приложение блокируется через брандмауэр Windows и разблокируется в новом периоде. Скорость отправки ограничивается через QoS точно. Скорость загрузки ограничивается приблизительно (экспериментально).",
+            "When the quota is exceeded the app is blocked through Windows Firewall and unblocked in the next period. Upload speed is capped precisely through QoS. Download speed is capped approximately (experimental)."
+        },
+        ["col_down_speed"] = new[] { "▼ Tezlik", "▼ Скорость", "▼ Speed" },
+        ["col_up_speed"] = new[] { "▲ Tezlik", "▲ Скорость", "▲ Speed" },
+        ["col_limit"] = new[] { "Cheklov", "Ограничение", "Limit" },
+        ["limiter_selected"] = new[] { "Tanlangan ilova", "Выбранное приложение", "Selected app" },
+        ["limiter_none"] = new[] { "Jadvaldan ilovani tanlang", "Выберите приложение в таблице", "Select an app in the table" },
+        ["period_day"] = new[] { "Kun", "День", "Day" },
+        ["period_week"] = new[] { "Hafta", "Неделя", "Week" },
+        ["period_month"] = new[] { "Oy", "Месяц", "Month" },
+        ["limiter_quota"] = new[] { "Kvota (jami trafik)", "Квота (общий трафик)", "Quota (total traffic)" },
+        ["limiter_empty_hint"] = new[] { "bo'sh = cheklovsiz", "пусто = без ограничения", "empty = no limit" },
+        ["limiter_cap"] = new[] { "Yuborish tezligi chegarasi (KB/s)", "Лимит скорости отправки (КБ/с)", "Upload speed cap (KB/s)" },
+        ["limiter_apply"] = new[] { "Qo'llash", "Применить", "Apply" },
+        ["limiter_remove"] = new[] { "Cheklovni olib tashlash", "Снять ограничение", "Remove limit" },
+        ["limiter_unblock"] = new[] { "Blokdan chiqarish", "Разблокировать", "Unblock" },
+        ["limiter_blocked"] = new[] { "Bloklangan", "Заблокировано", "Blocked" },
+        ["limiter_no_path"] = new[] { "Bu ilovaning yo'li noma'lum, shuning uchun cheklov qo'yib bo'lmaydi.", "Путь к этому приложению неизвестен, поэтому ограничение задать нельзя.", "The path of this app is unknown, so a limit cannot be set." },
+        ["limiter_saved"] = new[] { "Cheklov saqlandi", "Ограничение сохранено", "Limit saved" },
+        ["limiter_invalid"] = new[] { "Qiymat noto'g'ri", "Неверное значение", "Invalid value" },
+        ["speed_title"] = new[] { "Internet tezligini tekshirish", "Проверка скорости интернета", "Internet speed test" },
+        ["speed_start"] = new[] { "Boshlash", "Начать", "Start" },
+        ["speed_stop"] = new[] { "To'xtatish", "Остановить", "Stop" },
+        ["speed_again"] = new[] { "Qayta tekshirish", "Проверить снова", "Test again" },
+        ["speed_phase_ping"] = new[] { "Ping o'lchanmoqda…", "Измерение пинга…", "Measuring ping…" },
+        ["speed_phase_down"] = new[] { "Yuklab olish tezligi…", "Скорость загрузки…", "Download speed…" },
+        ["speed_phase_up"] = new[] { "Yuborish tezligi…", "Скорость отправки…", "Upload speed…" },
+        ["speed_done"] = new[] { "Tayyor", "Готово", "Done" },
+        ["speed_failed"] = new[] { "Test bajarilmadi. Internet ulanishini tekshiring.", "Не удалось выполнить тест. Проверьте подключение к интернету.", "The test failed. Check your internet connection." },
+        ["speed_note"] = new[] { "Test Cloudflare serverlariga ulanadi va ikki bosqichning har birida taxminan 8 soniya ma'lumot uzatadi (trafik sarflanadi).", "Тест подключается к серверам Cloudflare и около 8 секунд на каждом из двух этапов передаёт данные (расходует трафик).", "The test connects to Cloudflare servers and transfers data for about 8 seconds in each of two phases (it uses data)." },
+        ["ip_title"] = new[] { "IP manzillar", "IP-адреса", "IP addresses" },
+        ["ip_local"] = new[] { "Mahalliy IP", "Локальный IP", "Local IP" },
+        ["ip_global"] = new[] { "Global IP", "Глобальный IP", "Global IP" },
+        ["ip_gateway"] = new[] { "Shlyuz", "Шлюз", "Gateway" },
+        ["ip_adapter"] = new[] { "Tarmoq adapteri", "Сетевой адаптер", "Network adapter" },
+        ["ip_country"] = new[] { "Mamlakat", "Страна", "Country" },
+        ["ip_isp"] = new[] { "Provayder", "Провайдер", "Provider" },
+        ["ip_refresh"] = new[] { "Yangilash", "Обновить", "Refresh" },
+        ["ip_loading"] = new[] { "Aniqlanmoqda…", "Определяется…", "Detecting…" },
+        ["ip_unknown"] = new[] { "Aniqlanmadi", "Не определён", "Not detected" },
+        ["ip_privacy"] = new[] { "Global IP faqat shu bo'lim ochilganda yoki «Yangilash» bosilganda ipwho.is xizmatidan so'raladi.", "Глобальный IP запрашивается у сервиса ipwho.is только при открытии раздела или нажатии «Обновить».", "The global IP is requested from ipwho.is only when this section is opened or Refresh is pressed." },
+        ["set_pin"] = new[] { "Joylashtirish usuli", "Способ закрепления", "Pin mode" },
+        ["pin_embedded"] = new[] { "Panelga o'rnatish (soat kabi)", "Встроить в панель (как часы)", "Embed in taskbar (like the clock)" },
+        ["pin_overlay"] = new[] { "Panel ustida", "Поверх панели", "Overlay" },
+        ["set_pin_hint"] = new[] { "O'rnatish usuli vidjetni vazifalar panelining o'ziga yopishtiradi. Ko'rinmasa, «Panel ustida» ni tanlang yoki tray menyusidan almashtiring.", "Встроенный режим закрепляет виджет в самой панели задач. Если виджет не виден, выберите «Поверх панели» или переключите режим в меню в трее.", "Embedded mode pins the widget into the taskbar itself. If it is not visible, choose Overlay or switch it from the tray menu." },
+        ["set_offset"] = new[] { "Joy siljishi", "Смещение", "Position offset" },
+        ["set_admin"] = new[] { "Administrator rejimi", "Режим администратора", "Administrator mode" },
+        ["set_admin_on"] = new[] { "Yoqilgan: ilova/sayt monitoringi va NetLimiter ishlaydi", "Включён: работают мониторинг приложений/сайтов и NetLimiter", "On: per-app/site monitoring and NetLimiter are available" },
+        ["set_admin_off"] = new[] { "O'chiq: faqat umumiy trafik. Qo'shimcha imkoniyatlar uchun administrator sifatida ishga tushiring.", "Выключен: только общий трафик. Для дополнительных функций запустите от имени администратора.", "Off: total traffic only. Run as administrator for the extra features." },
+        ["set_clear_limits"] = new[] { "Barcha cheklovlarni tizimdan olib tashlash", "Снять все ограничения в системе", "Remove all limits from the system" },
+        ["set_reset_apps"] = new[] { "Ilova va sayt statistikasini tozalash", "Очистить статистику приложений и сайтов", "Clear app and site statistics" },
+
+
+        // ---- 1.4 ----
+        ["range_30m"] = new[] { "30 daqiqa", "30 мин", "30 min" },
+        ["range_1h"] = new[] { "1 soat", "1 ч", "1 h" },
+        ["range_5h"] = new[] { "5 soat", "5 ч", "5 h" },
+        ["range_12h"] = new[] { "12 soat", "12 ч", "12 h" },
+        ["range_24h"] = new[] { "24 soat", "24 ч", "24 h" },
+
+
+        // ---- 1.4: ping ----
+        ["ping_title"] = new[] { "Ping", "Пинг", "Ping" },
+        ["ping_hint"] = new[] { "Katakni bosing: batafsil ma'lumot. O'ng tugma: manzilni o'zgartirish yoki joyini almashtirish.", "Нажмите на плитку для подробностей. Правая кнопка: изменить адрес или переставить.", "Click a tile for details. Right-click: edit the address or move it." },
+        ["ping_time"] = new[] { "Borish-kelish vaqti (min / o'rt / maks)", "Время отклика (мин / сред / макс)", "Round-trip time (min / avg / max)" },
+        ["ping_hops"] = new[] { "Marshrutdagi tugunlar (hop)", "Узлов в маршруте (хопов)", "Hop count" },
+        ["ping_loss"] = new[] { "Yo'qotilgan paketlar", "Потери пакетов", "Packet loss" },
+        ["ping_distance"] = new[] { "Taxminiy masofa", "Примерное расстояние", "Approx. distance" },
+        ["ping_unavailable"] = new[] { "Mavjud emas", "Недоступно", "Unavailable" },
+        ["ping_method_tcp"] = new[] { "ICMP bloklangan: TCP ulanish vaqti o'lchandi.", "ICMP заблокирован: измерено время TCP-соединения.", "ICMP is blocked: TCP connect time was measured." },
+        ["ping_anycast_note"] = new[] { "Yirik platformalar ko'p serverlar orqali ishlaydi, shuning uchun masofa taxminiy.", "Крупные платформы работают через множество серверов, поэтому расстояние приблизительное.", "Large platforms use many servers, so the distance is approximate." },
+        ["tile_edit"] = new[] { "Manzilni o'zgartirish…", "Изменить адрес…", "Edit address…" },
+        ["tile_left"] = new[] { "Oldinga surish", "Сдвинуть раньше", "Move earlier" },
+        ["tile_right"] = new[] { "Orqaga surish", "Сдвинуть позже", "Move later" },
+        ["tile_reset"] = new[] { "Ro'yxatni asl holiga qaytarish", "Сбросить список", "Reset the list" },
+        ["tile_name"] = new[] { "Nomi", "Название", "Name" },
+        ["tile_host"] = new[] { "Manzil (sayt yoki IP)", "Адрес (сайт или IP)", "Address (site or IP)" },
+        ["tile_invalid"] = new[] { "Manzil noto'g'ri", "Неверный адрес", "Invalid address" },
+        ["dlg_ok"] = new[] { "OK", "OK", "OK" },
+        ["dlg_cancel"] = new[] { "Bekor qilish", "Отмена", "Cancel" },
+
+
+        // ---- 1.4: NetLimiter ----
+        ["limiter_down_cap"] = new[] { "Yuklab olish tezligi chegarasi", "Лимит скорости загрузки", "Download speed cap" },
+        ["limiter_up_cap"] = new[] { "Yuborish tezligi chegarasi", "Лимит скорости отправки", "Upload speed cap" },
+        ["limiter_timer"] = new[] { "Qo'llash muddati (taymer)", "Срок действия (таймер)", "Apply timer" },
+        ["timer_always"] = new[] { "Doimiy", "Постоянно", "Always" },
+        ["timer_3h"] = new[] { "3 soat", "3 ч", "3 h" },
+        ["limiter_down_note"] = new[] { "Yuklab olish chegarasi taxminiy: ilova qisqa muddatga to'xtatib turiladi, oynasi bir lahza qotishi mumkin. Tizim jarayonlari cheklanmaydi.", "Ограничение загрузки приблизительное: приложение кратковременно приостанавливается, его окно может на миг зависать. Системные процессы не ограничиваются.", "The download cap is approximate: the app is briefly paused, so its window may stutter. System processes are never limited." },
+
+
+        // ---- 1.4: sozlamalar bo'limlari ----
+        ["set_sec_indicator"] = new[] { "Trafik indikatori", "Индикатор трафика", "Traffic indicator" },
+        ["set_sec_position"] = new[] { "Joylashuv va o'lcham", "Положение и размер", "Position and size" },
+        ["set_sec_glow"] = new[] { "Podsvetka (yaltirash)", "Подсветка (свечение)", "Backlight (glow)" },
+        ["set_sec_general"] = new[] { "Umumiy", "Общие", "General" },
+        ["set_layout"] = new[] { "Ko'rinish turi", "Вид индикатора", "Indicator layout" },
+        ["layout_stacked"] = new[] { "Ustma-ust", "Друг под другом", "Stacked" },
+        ["layout_side"] = new[] { "Yonma-yon", "Рядом", "Side by side" },
+        ["layout_downmain"] = new[] { "Yuklab olish asosiy", "Загрузка крупно", "Download emphasized" },
+        ["layout_upmain"] = new[] { "Yuborish asosiy", "Отправка крупно", "Upload emphasized" },
+        ["layout_graph"] = new[] { "Faqat grafik", "Только график", "Graph only" },
+        ["layout_gauges"] = new[] { "Spidometrlar", "Спидометры", "Gauges" },
+        ["set_widget_style"] = new[] { "Indikator uslubi", "Стиль индикатора", "Indicator style" },
+        ["set_widget_theme"] = new[] { "Indikator rejimi", "Режим индикатора", "Indicator mode" },
+        ["widget_theme_follow"] = new[] { "Interfeysga ergashish", "Как интерфейс", "Follow interface" },
+        ["set_scale"] = new[] { "O'lcham (masshtab)", "Масштаб", "Scale" },
+        ["set_lock"] = new[] { "O'lchamni qulflash", "Заблокировать размер", "Lock size" },
+        ["set_lock_hint"] = new[] { "Yoqilsa, o'lchamni tasodifan o'zgartirib bo'lmaydi (Ctrl + sichqoncha g'ildiragi ham ishlamaydi).", "Если включено, размер нельзя изменить случайно (Ctrl + колесо мыши тоже не работает).", "When on, the size cannot be changed by accident (Ctrl + mouse wheel is disabled too)." },
+        ["set_autofit"] = new[] { "Panelga avtomatik moslash", "Автоподгонка под панель", "Auto-fit to taskbar" },
+        ["set_autofit_hint"] = new[] { "Indikator vazifalar paneliga sig'masa, o'zi kichrayadi.", "Если индикатор не помещается на панели, он уменьшается автоматически.", "If the indicator does not fit the taskbar, it shrinks automatically." },
+        ["set_glow"] = new[] { "Yaltirash (podsvetka)", "Свечение (подсветка)", "Glow (backlight)" },
+        ["set_glow_hint"] = new[] { "Yozuv va grafik atrofida yorug' nur.", "Свет вокруг текста и графика.", "A soft light around the text and graph." },
+        ["set_glow_intensity"] = new[] { "Yorqinlik", "Яркость", "Intensity" },
+        ["set_glow_color"] = new[] { "Yaltirash rangi", "Цвет свечения", "Glow color" },
+        ["glow_auto"] = new[] { "Avto", "Авто", "Auto" },
+        ["set_stats_unit"] = new[] { "Statistika birligi", "Единица статистики", "Statistics unit" },
+        ["set_site_icons"] = new[] { "Sayt ikonkalarini yuklash", "Загружать значки сайтов", "Load site icons" },
+        ["set_site_icons_hint"] = new[] { "Ikonka saytning o'zidan olinadi (sayt/favicon.ico) va kompyuterda saqlanadi. O'chirilsa, harfli belgi ko'rsatiladi.", "Значок берётся с самого сайта (сайт/favicon.ico) и сохраняется на компьютере. Если выключить, показывается буква.", "The icon is taken from the site itself (site/favicon.ico) and cached on this computer. When off, a letter badge is shown." },
+
+
+        // ---- 1.4.1 ----
+        ["tile_add"] = new[] { "Qo'shish", "Добавить", "Add" },
+        ["tile_clear"] = new[] { "Katakni tozalash", "Очистить ячейку", "Clear slot" },
+
+
+        // ---- 1.4.1: grafik uslubi, ikonka ----
+        ["set_smooth"] = new[] { "Silliq grafik chiziqlari", "Плавные линии графиков", "Smooth graph lines" },
+        ["set_smooth_hint"] = new[] { "Yoqilsa, grafiklar egri (silliq), o'chirilsa burchakli chiziq bilan chiziladi. Jonli sahifa, statistika va indikatorga ta'sir qiladi.", "Если включено, графики рисуются плавной кривой, иначе ломаной линией. Влияет на страницу «Онлайн», статистику и индикатор.", "When on, graphs are drawn as smooth curves, otherwise as angular lines. Affects Live, Statistics and the indicator." },
+        ["set_icon_service"] = new[] { "Yuqori aniqlikdagi ikonka xizmati", "Сервис значков высокого разрешения", "High-resolution icon service" },
+        ["set_icon_service_hint"] = new[] { "Saytning o'zida yaxshi ikonka bo'lmasa, aniq ikonka olish uchun faqat domen nomi tashqi xizmatga (Google) yuboriladi.", "Если на самом сайте нет хорошего значка, для чёткого значка во внешний сервис (Google) отправляется только имя домена.", "If the site has no good icon, only the domain name is sent to an external service (Google) to get a sharp icon." },
+
+
+        // ---- 1.4.1: NetLimiter ----
+        ["timer_custom"] = new[] { "Boshqa", "Свой", "Custom" },
+        ["unit_min"] = new[] { "daq", "мин", "min" },
+        ["unit_h"] = new[] { "soat", "ч", "h" },
+        ["unit_d"] = new[] { "kun", "дн", "d" },
+        ["limiter_block"] = new[] { "Bloklash", "Заблокировать", "Block app" },
+        ["bl_title"] = new[] { "Blocklist", "Блок-лист", "Blocklist" },
+        ["bl_empty"] = new[] { "Bloklangan ilova yo'q.", "Заблокированных приложений нет.", "No blocked apps." },
+
+
+        // ---- 1.4.1: grafik kengligi ----
+        ["set_graph_width_reset"] = new[] { "Grafik kengligini avtomatik qilish", "Вернуть автоширину графика", "Reset graph width to auto" },
+        ["set_graph_width_hint"] = new[] { "Indikator grafigini chekkasidan sudrab cho'zing: raqamlar o'lchami o'zgarmaydi, grafik ko'proq vaqtni ko'rsatadi.", "Потяните график индикатора за край: размер цифр не меняется, график показывает больше времени.", "Drag the indicator graph by its edge: digit size stays the same, the graph shows more time." },
+
+        ["tray_toggle"] = new[] { "Vidjetni ko'rsatish / yashirish", "Показать / скрыть виджет", "Show / hide widget" },
+        ["tray_exit"] = new[] { "Chiqish", "Выход", "Exit" },
+
+        // ---- 2.0: Ulanishlar, Kill Switch, Diagnostika ----
+        ["nav_connections"] = new[] { "Ulanishlar", "Соединения", "Connections" },
+        ["tray_kill_switch"] = new[] { "Tarmoq Kill Switch", "Kill Switch сети", "Network Kill Switch" },
+        ["conn_title"] = new[] { "Faol tarmoq ulanishlari", "Активные сетевые соединения", "Active Network Connections" },
+        ["conn_search"] = new[] { "Jarayon, IP yoki port qidirish...", "Поиск процесса, IP или порта...", "Search process, IP or port..." },
+        ["conn_all"] = new[] { "Barchasi", "Все", "All" },
+        ["conn_refresh"] = new[] { "Yangilash", "Обновить", "Refresh" },
+        ["conn_export"] = new[] { "CSV eksport", "Экспорт CSV", "Export CSV" },
+        ["conn_close"] = new[] { "Ulanishni yopish", "Закрыть соединение", "Close Connection" },
+    };
+}

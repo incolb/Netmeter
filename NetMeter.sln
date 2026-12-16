@@ -1,0 +1,40 @@
+﻿
+Microsoft Visual Studio Solution File, Format Version 12.00
+# Visual Studio Version 17
+VisualStudioVersion = 17.0.31903.59
+MinimumVisualStudioVersion = 10.0.40219.1
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "NetMeter.Core", "NetMeter.Core\NetMeter.Core.csproj", "{FFBF2062-C606-4DD4-B70A-4E8C565710CF}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "NetMeter.Service", "NetMeter.Service\NetMeter.Service.csproj", "{B56E5218-4421-4BC8-9975-B66A379E215A}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "NetMeter", "NetMeter.csproj", "{23E7F47C-B9BE-4D90-9895-71CE6FB4DCB1}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "NetMeter.Tests", "NetMeter.Tests\NetMeter.Tests.csproj", "{961669D6-E32E-48F6-B8FB-E9890D870A73}"
+EndProject
+Global
+	GlobalSection(SolutionConfigurationPlatforms) = preSolution
+		Debug|Any CPU = Debug|Any CPU
+		Release|Any CPU = Release|Any CPU
+	EndGlobalSection
+	GlobalSection(SolutionProperties) = preSolution
+		HideSolutionNode = FALSE
+	EndGlobalSection
+	GlobalSection(ProjectConfigurationPlatforms) = postSolution
+		{FFBF2062-C606-4DD4-B70A-4E8C565710CF}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{FFBF2062-C606-4DD4-B70A-4E8C565710CF}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{FFBF2062-C606-4DD4-B70A-4E8C565710CF}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{FFBF2062-C606-4DD4-B70A-4E8C565710CF}.Release|Any CPU.Build.0 = Release|Any CPU
+		{B56E5218-4421-4BC8-9975-B66A379E215A}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{B56E5218-4421-4BC8-9975-B66A379E215A}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{B56E5218-4421-4BC8-9975-B66A379E215A}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{B56E5218-4421-4BC8-9975-B66A379E215A}.Release|Any CPU.Build.0 = Release|Any CPU
+		{23E7F47C-B9BE-4D90-9895-71CE6FB4DCB1}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{23E7F47C-B9BE-4D90-9895-71CE6FB4DCB1}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{23E7F47C-B9BE-4D90-9895-71CE6FB4DCB1}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{23E7F47C-B9BE-4D90-9895-71CE6FB4DCB1}.Release|Any CPU.Build.0 = Release|Any CPU
+		{961669D6-E32E-48F6-B8FB-E9890D870A73}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{961669D6-E32E-48F6-B8FB-E9890D870A73}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{961669D6-E32E-48F6-B8FB-E9890D870A73}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{961669D6-E32E-48F6-B8FB-E9890D870A73}.Release|Any CPU.Build.0 = Release|Any CPU
+	EndGlobalSection
+EndGlobal
