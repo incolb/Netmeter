@@ -86,6 +86,10 @@
                                          Tag="&#xE71D;" Checked="OnNavChecked"
                                          ToolTip="{Binding [nav_apps], Source={x:Static svc:Loc.Instance}}"
                                          Content="{Binding [nav_apps], Source={x:Static svc:Loc.Instance}}" />
+                            <RadioButton x:Name="NavLiveTable" Style="{StaticResource NavButton}" GroupName="nav"
+                                         Tag="&#xE9D2;" Checked="OnNavChecked"
+                                         ToolTip="{Binding [nav_live_table], Source={x:Static svc:Loc.Instance}}"
+                                         Content="{Binding [nav_live_table], Source={x:Static svc:Loc.Instance}}" />
                             <RadioButton x:Name="NavLive" Style="{StaticResource NavButton}" GroupName="nav"
                                          Tag="&#xE895;" Checked="OnNavChecked"
                                          ToolTip="{Binding [nav_live], Source={x:Static svc:Loc.Instance}}"

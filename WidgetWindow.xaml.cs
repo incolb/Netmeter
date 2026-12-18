@@ -23,7 +23,7 @@ public partial class WidgetWindow : Window
 
     private System.Windows.Forms.NotifyIcon? _tray;
     private System.Windows.Forms.ContextMenuStrip? _menu;
-    private System.Windows.Forms.ToolStripItem? _miHome, _miApps, _miSpeed, _miLimiter, _miStats, _miLive, _miConnections, _miKillSwitch, _miHudMode, _miSettings, _miToggle, _miExit;
+    private System.Windows.Forms.ToolStripItem? _miHome, _miApps, _miLiveTable, _miSpeed, _miLimiter, _miStats, _miLive, _miConnections, _miKillSwitch, _miHudMode, _miSettings, _miToggle, _miExit;
 
     private IntPtr _hwnd = IntPtr.Zero;
     private int _tick;
@@ -616,6 +616,7 @@ public partial class WidgetWindow : Window
         _miHome = _menu.Items.Add("", null, (_, _) => ((App)Application.Current).OpenDashboard(DashboardPage.Home));
         _miStats = _menu.Items.Add("", null, (_, _) => ((App)Application.Current).OpenDashboard(DashboardPage.Stats));
         _miApps = _menu.Items.Add("", null, (_, _) => ((App)Application.Current).OpenDashboard(DashboardPage.Apps));
+        _miLiveTable = _menu.Items.Add("", null, (_, _) => ((App)Application.Current).OpenDashboard(DashboardPage.LiveTable));
         _miLive = _menu.Items.Add("", null, (_, _) => ((App)Application.Current).OpenDashboard(DashboardPage.Live));
         _miConnections = _menu.Items.Add("", null, (_, _) => ((App)Application.Current).OpenDashboard(DashboardPage.Connections));
         _miSpeed = _menu.Items.Add("", null, (_, _) => ((App)Application.Current).OpenDashboard(DashboardPage.Speed));
@@ -656,6 +657,7 @@ public partial class WidgetWindow : Window
         _miHome!.Text = Loc.T("nav_home");
         _miStats.Text = Loc.T("nav_stats");
         _miApps!.Text = Loc.T("nav_apps");
+        _miLiveTable!.Text = Loc.T("nav_live_table");
         _miLive!.Text = Loc.T("nav_live");
         _miConnections!.Text = Loc.T("nav_connections");
         _miSpeed!.Text = Loc.T("nav_speed");

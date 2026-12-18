@@ -29,7 +29,21 @@ public sealed class LocalBackend : ITrafficBackend
     private readonly AnomalyDetectorService _anomalies;
     private readonly AutomationEngine _automation;
     private readonly LocalWebHubService _webHub;
+    private sealed class LiveEntityState
+    {
+        public double DownBps;
+        public double UpBps;
+        public double PeakBps;
+        public long SessionDown;
+        public long SessionUp;
+        public string? Related;
+        public DateTime LastActiveUtc;
+    }
+
     private readonly ConcurrentDictionary<string, (double DownBps, double UpBps)> _liveRates = new(StringComparer.OrdinalIgnoreCase);
+    private readonly ConcurrentDictionary<string, LiveEntityState> _liveAppStates = new(StringComparer.OrdinalIgnoreCase);
+    private readonly ConcurrentDictionary<string, LiveEntityState> _livePlatformStates = new(StringComparer.OrdinalIgnoreCase);
+    private readonly ConcurrentDictionary<string, LiveEntityState> _liveSiteStates = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, (long MinuteId, long Bytes)> _minuteAppBytes = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, DateTime> _spikeCooldown = new(StringComparer.OrdinalIgnoreCase);
     private LimiterProfile? _lastScheduledProfile;
@@ -214,6 +228,9 @@ public sealed class LocalBackend : ITrafficBackend
 
         var drain = _etw.Aggregator.Drain();
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var seenSites = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var seenPlatforms = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var utcNow = now.ToUniversalTime();
 
         long curMin = now.Ticks / TimeSpan.TicksPerMinute;
         long spikeLimit = _settings.AlertSpikeBytesPerMin;
@@ -248,6 +265,8 @@ public sealed class LocalBackend : ITrafficBackend
                     double u = prev.UpBps * 0.4 + a.Up * 0.6;
                     return (d < 1 ? 0 : d, u < 1 ? 0 : u);
                 });
+
+            BumpLiveState(_liveAppStates, a.App, a.Down, a.Up, related: null, utcNow);
         }
 
         // Trafik to'xtagan ilovalarning tezligini silliq 0 ga tushiramiz
@@ -262,9 +281,54 @@ public sealed class LocalBackend : ITrafficBackend
                 else _liveRates[k] = (d < 1 ? 0 : d, u < 1 ? 0 : u);
             }
         }
+        DecayLiveStates(_liveAppStates, seen);
+
+        // Sayt va platformalar bo'yicha real-vaqt tezliklar + ilova <-> platforma bog'lanishi
+        var platformTick = new Dictionary<string, (long Down, long Up, string TopApp, long TopAppBytes)>(StringComparer.OrdinalIgnoreCase);
+        var siteTick = new Dictionary<string, (long Down, long Up, string TopApp, long TopAppBytes)>(StringComparer.OrdinalIgnoreCase);
+        var appTopPlatform = new Dictionary<string, (string Platform, long Bytes)>(StringComparer.OrdinalIgnoreCase);
 
         foreach (var s in drain.Sites)
+        {
             _appUsage.AddSiteForApp(now, s.App, s.Site, s.Down, s.Up);
+            long tot = s.Down + s.Up;
+            if (tot <= 0 || string.IsNullOrWhiteSpace(s.Site)) continue;
+
+            string plat = PlatformCatalog.Platform(s.Site);
+            if (siteTick.TryGetValue(s.Site, out var st))
+                siteTick[s.Site] = (st.Down + s.Down, st.Up + s.Up, tot > st.TopAppBytes ? s.App : st.TopApp, Math.Max(tot, st.TopAppBytes));
+            else
+                siteTick[s.Site] = (s.Down, s.Up, s.App, tot);
+
+            if (platformTick.TryGetValue(plat, out var pt))
+                platformTick[plat] = (pt.Down + s.Down, pt.Up + s.Up, tot > pt.TopAppBytes ? s.App : pt.TopApp, Math.Max(tot, pt.TopAppBytes));
+            else
+                platformTick[plat] = (s.Down, s.Up, s.App, tot);
+
+            if (!string.IsNullOrWhiteSpace(s.App) &&
+                (!appTopPlatform.TryGetValue(s.App, out var ap) || tot > ap.Bytes))
+            {
+                appTopPlatform[s.App] = (plat, tot);
+            }
+        }
+
+        foreach (var (appName, (plat, _)) in appTopPlatform)
+        {
+            if (_liveAppStates.TryGetValue(appName, out var st))
+                lock (st) st.Related = plat;
+        }
+        foreach (var (site, v) in siteTick)
+        {
+            seenSites.Add(site);
+            BumpLiveState(_liveSiteStates, site, v.Down, v.Up, v.TopApp, utcNow);
+        }
+        foreach (var (plat, v) in platformTick)
+        {
+            seenPlatforms.Add(plat);
+            BumpLiveState(_livePlatformStates, plat, v.Down, v.Up, v.TopApp, utcNow);
+        }
+        DecayLiveStates(_liveSiteStates, seenSites);
+        DecayLiveStates(_livePlatformStates, seenPlatforms);
 
         _ticks++;
         if (_ticks % 5 == 0)
@@ -317,16 +381,64 @@ public sealed class LocalBackend : ITrafficBackend
         }
     }
 
+    private static void BumpLiveState(ConcurrentDictionary<string, LiveEntityState> map, string key, long down, long up, string? related, DateTime utcNow)
+    {
+        var st = map.GetOrAdd(key, _ => new LiveEntityState());
+        lock (st)
+        {
+            double d = st.DownBps * 0.4 + down * 0.6;
+            double u = st.UpBps * 0.4 + up * 0.6;
+            st.DownBps = d < 1 ? 0 : d;
+            st.UpBps = u < 1 ? 0 : u;
+            double tot = st.DownBps + st.UpBps;
+            if (tot > st.PeakBps) st.PeakBps = tot;
+            st.SessionDown += Math.Max(0, down);
+            st.SessionUp += Math.Max(0, up);
+            if (!string.IsNullOrWhiteSpace(related)) st.Related = related;
+            if (down > 0 || up > 0) st.LastActiveUtc = utcNow;
+        }
+    }
+
+    private static void DecayLiveStates(ConcurrentDictionary<string, LiveEntityState> map, HashSet<string> seen)
+    {
+        foreach (var (k, st) in map)
+        {
+            if (seen.Contains(k)) continue;
+            lock (st)
+            {
+                if (st.DownBps == 0 && st.UpBps == 0) continue;
+                double d = st.DownBps * 0.4;
+                double u = st.UpBps * 0.4;
+                st.DownBps = d < 1 ? 0 : d;
+                st.UpBps = u < 1 ? 0 : u;
+            }
+        }
+        // Xotirani cheklash: 400 dan oshsa faolsiz eng eski yozuvlarni olib tashlaymiz
+        if (map.Count > 400)
+        {
+            foreach (var oldKey in map.Where(kv => kv.Value.DownBps == 0 && kv.Value.UpBps == 0)
+                                      .OrderBy(kv => kv.Value.LastActiveUtc)
+                                      .Take(map.Count - 300)
+                                      .Select(kv => kv.Key)
+                                      .ToList())
+            {
+                map.TryRemove(oldKey, out _);
+            }
+        }
+    }
+
     public BackendSnapshot GetSnapshot()
     {
         var now = DateTime.Now;
         var (td, tu) = _usage.Range(now.Date, now.Date);
-        var (apps, _) = _appUsage.Range(now.Date, now.Date);
+        var (apps, sites) = _appUsage.Range(now.Date, now.Date);
+        var platforms = AppUsageStore.GroupByPlatform(sites);
         var rules = _limits.Rules;
         var ruleMap = rules.ToDictionary(r => r.App, StringComparer.OrdinalIgnoreCase);
 
         var seenNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var appRows = new List<AppRowDto>(apps.Count + rules.Count);
+        var liveApps = new List<LiveEntityRowDto>(apps.Count + rules.Count);
 
         foreach (var a in apps)
         {
@@ -335,7 +447,10 @@ public sealed class LocalBackend : ITrafficBackend
             ruleMap.TryGetValue(a.Name, out var r);
             bool blocked = r != null && (r.BlockedPeriodKey != null || (r.Enabled && r.ManualBlock));
             string limitText = r == null ? "" : TrafficHub.DescribeLimit(r, _limits.Used(r, now), now);
-            appRows.Add(new AppRowDto(a.Name, _appUsage.GetPath(a.Name) ?? r?.ExePath, rate.DownBps, rate.UpBps, a.Down, a.Up, limitText, blocked));
+            string? path = _appUsage.GetPath(a.Name) ?? r?.ExePath;
+            appRows.Add(new AppRowDto(a.Name, path, rate.DownBps, rate.UpBps, a.Down, a.Up, limitText, blocked));
+
+            liveApps.Add(BuildLiveEntityDto("App", a.Name, path, _liveAppStates, rate.DownBps, rate.UpBps, a.Down, a.Up, blocked, limitText));
         }
 
         foreach (var r in rules)
@@ -344,8 +459,48 @@ public sealed class LocalBackend : ITrafficBackend
             _liveRates.TryGetValue(r.App, out var rate);
             bool blocked = r.BlockedPeriodKey != null || (r.Enabled && r.ManualBlock);
             string limitText = TrafficHub.DescribeLimit(r, _limits.Used(r, now), now);
-            appRows.Add(new AppRowDto(r.App, r.ExePath ?? _appUsage.GetPath(r.App), rate.DownBps, rate.UpBps, 0, 0, limitText, blocked));
+            string? path = r.ExePath ?? _appUsage.GetPath(r.App);
+            appRows.Add(new AppRowDto(r.App, path, rate.DownBps, rate.UpBps, 0, 0, limitText, blocked));
+            liveApps.Add(BuildLiveEntityDto("App", r.App, path, _liveAppStates, rate.DownBps, rate.UpBps, 0, 0, blocked, limitText));
         }
+
+        // Real-vaqt platformalar jadvali
+        var platTodayMap = platforms.ToDictionary(p => p.Name, StringComparer.OrdinalIgnoreCase);
+        var seenPlats = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var livePlatforms = new List<LiveEntityRowDto>(platforms.Count + _livePlatformStates.Count);
+        foreach (var p in platforms)
+        {
+            seenPlats.Add(p.Name);
+            string? dom = PlatformCatalog.DomainOf(p.Name);
+            livePlatforms.Add(BuildLiveEntityDto("Platform", p.Name, dom, _livePlatformStates, 0, 0, p.Down, p.Up, false, ""));
+        }
+        foreach (var kv in _livePlatformStates)
+        {
+            if (!seenPlats.Add(kv.Key)) continue;
+            string? dom = PlatformCatalog.DomainOf(kv.Key);
+            livePlatforms.Add(BuildLiveEntityDto("Platform", kv.Key, dom, _livePlatformStates, 0, 0, 0, 0, false, ""));
+        }
+
+        // Real-vaqt saytlar jadvali (top 100 eng faol/sarfli)
+        var seenSiteNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var liveSites = new List<LiveEntityRowDto>(Math.Min(100, sites.Count + _liveSiteStates.Count));
+        foreach (var s in sites.Take(100))
+        {
+            seenSiteNames.Add(s.Name);
+            liveSites.Add(BuildLiveEntityDto("Site", s.Name, s.Name, _liveSiteStates, 0, 0, s.Down, s.Up, false, ""));
+        }
+        foreach (var kv in _liveSiteStates)
+        {
+            if (!seenSiteNames.Add(kv.Key)) continue;
+            liveSites.Add(BuildLiveEntityDto("Site", kv.Key, kv.Key, _liveSiteStates, 0, 0, 0, 0, false, ""));
+        }
+
+        static List<LiveEntityRowDto> TopEntities(List<LiveEntityRowDto> src, int max) =>
+            src.OrderByDescending(e => (e.DownBps + e.UpBps) > 0 ? 1 : 0)
+               .ThenByDescending(e => e.DownBps + e.UpBps)
+               .ThenByDescending(e => e.TodayDown + e.TodayUp)
+               .Take(max)
+               .ToList();
 
         UpdateStatusDto upd;
         lock (_updateLock) upd = _updateStatus;
@@ -361,7 +516,30 @@ public sealed class LocalBackend : ITrafficBackend
             _shaper.KillSwitch, _shaper.AskToConnect, _settings.ActiveProfile,
             _uptime.IsOnline, _uptime.TodayUptimePercent(now),
             appRows, rules, _shaper.Filters, _shaper.PendingApps, _alerts.Recent(30), upd,
-            _schedules.Rules, _uptime.RecentOutages(10), shieldSum);
+            _schedules.Rules, _uptime.RecentOutages(10), shieldSum,
+            TopEntities(liveApps, 100), TopEntities(livePlatforms, 80), TopEntities(liveSites, 100));
+    }
+
+    private static LiveEntityRowDto BuildLiveEntityDto(
+        string kind, string name, string? path,
+        ConcurrentDictionary<string, LiveEntityState> states,
+        double fallbackDown, double fallbackUp,
+        long todayDown, long todayUp,
+        bool blocked, string limitText)
+    {
+        if (states.TryGetValue(name, out var st))
+        {
+            lock (st)
+            {
+                return new LiveEntityRowDto(
+                    kind, name, path, st.Related,
+                    st.DownBps > 0 ? st.DownBps : fallbackDown,
+                    st.UpBps > 0 ? st.UpBps : fallbackUp,
+                    st.PeakBps, st.SessionDown, st.SessionUp,
+                    todayDown, todayUp, blocked, limitText, st.LastActiveUtc);
+            }
+        }
+        return new LiveEntityRowDto(kind, name, path, null, fallbackDown, fallbackUp, fallbackDown + fallbackUp, 0, 0, todayDown, todayUp, blocked, limitText, DateTime.MinValue);
     }
 
     public List<ActiveConnection> GetConnections() => ActiveConnectionsService.GetActiveConnections();

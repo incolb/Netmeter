@@ -14,6 +14,22 @@ public sealed record IpcResponse(bool Ok, string? Payload = null, string? Error 
 
 public sealed record AppRowDto(string Name, string? Path, double DownBps, double UpBps, long TodayDown, long TodayUp, string LimitText, bool Blocked);
 
+public sealed record LiveEntityRowDto(
+    string Kind,
+    string Name,
+    string? Path,
+    string? Related,
+    double DownBps,
+    double UpBps,
+    double PeakBps,
+    long SessionDown,
+    long SessionUp,
+    long TodayDown,
+    long TodayUp,
+    bool Blocked,
+    string LimitText,
+    DateTime LastActiveUtc);
+
 public sealed record ShieldSummaryDto(bool Enabled, long BlockedToday, long QueriesToday, long SavedBytesToday, int TotalRules);
 public sealed record ShieldCustomRuleCmd(string Domain, bool IsAllow);
 public sealed record ShieldListUpdateResult(bool Ok, int AddedDomains, string Message);
@@ -46,7 +62,10 @@ public sealed record BackendSnapshot(
     UpdateStatusDto? Update = null,
     List<ScheduleRule>? Schedules = null,
     List<OutageRecord>? RecentOutages = null,
-    ShieldSummaryDto? Shield = null);
+    ShieldSummaryDto? Shield = null,
+    List<LiveEntityRowDto>? LiveApps = null,
+    List<LiveEntityRowDto>? LivePlatforms = null,
+    List<LiveEntityRowDto>? LiveSites = null);
 
 public sealed record ResolveAskCmd(string App, bool Allow, bool Remember);
 public sealed record SetKillSwitchCmd(bool Enabled);

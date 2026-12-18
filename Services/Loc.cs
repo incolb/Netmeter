@@ -591,5 +591,29 @@ public sealed class Loc : INotifyPropertyChanged
 
         ["stats_timetravel"] = new[] { "⏱ 24s Vaqt sayohati:", "⏱ 24ч Машина времени:", "⏱ 24h Time-Travel:" },
         ["limiter_priority"] = new[] { "Ustuvorlik yo'lagi (1 klik)", "Приоритет канала (1 клик)", "Priority Lane (1 click)" },
+
+        // ---- 4.1: Jonli Trafik Jadvali (Extended Real-Time Monitor) ----
+        ["nav_live_table"] = new[] { "Jonli Jadval", "Онлайн таблица", "Live Table" },
+        ["lt_title"] = new[] { "Jonli Trafik Jadvali", "Онлайн таблица трафика", "Live Traffic Table" },
+        ["lt_pause"] = new[] { "To'xtatish", "Пауза", "Pause" },
+        ["lt_resume"] = new[] { "Davom ettirish", "Продолжить", "Resume" },
+        ["lt_reset_session"] = new[] { "Sessiyani tozalash", "Сбросить сессию", "Reset session" },
+        ["lt_top_consumer"] = new[] { "Eng faol manba", "Лидер трафика", "Top consumer" },
+        ["lt_session_total"] = new[] { "Sessiya jami", "Итого за сессию", "Session total" },
+        ["lt_active_apps_fmt"] = new[] { "Faol ilovalar: {0}", "Активных приложений: {0}", "Active apps: {0}" },
+        ["lt_active_plats_fmt"] = new[] { "Faol platformalar: {0}", "Активных платформ: {0}", "Active platforms: {0}" },
+        ["lt_scope_all"] = new[] { "Barchasi", "Все", "All" },
+        ["lt_active_only"] = new[] { "Faqat faol", "Только активные", "Active only" },
+        ["lt_search"] = new[] { "Ilova, platforma yoki domen qidirish...", "Поиск приложения, платформы или домена...", "Search app, platform, or domain..." },
+        ["lt_col_trend"] = new[] { "Trend (24s)", "Тренд (24с)", "Trend (24s)" },
+        ["lt_col_session"] = new[] { "Sessiya", "Сессия", "Session" },
+        ["lt_kind_app"] = new[] { "Ilova", "Прил.", "App" },
+        ["lt_kind_platform"] = new[] { "Platforma", "Платформа", "Platform" },
+        ["lt_kind_site"] = new[] { "Sayt", "Сайт", "Site" },
+        ["lt_block_short"] = new[] { "Blok", "Блок", "Block" },
+        ["lt_unblock_short"] = new[] { "Ochish", "Снять", "Allow" },
+        ["lt_shield_short"] = new[] { "Qalqon", "Щит", "Shield" },
+        ["lt_shield_block"] = new[] { "DNS Qalqonda bloklash", "Блокировать в DNS Щите", "Block in DNS Shield" },
+        ["lt_empty"] = new[] { "Hozircha mos jonli trafik yo'q", "Нет подходящего онлайн-трафика", "No matching live traffic yet" },
     };
 }

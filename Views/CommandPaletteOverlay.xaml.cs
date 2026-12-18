@@ -46,6 +46,7 @@ public partial class CommandPaletteOverlay : UserControl
             new(Loc.T("nav_home"), "Page", "\uE80F", "home bosh sahifa command center bento focus vpn", () => _owner?.Navigate(DashboardPage.Home)),
             new(Loc.T("nav_stats"), "Page", "\uE81C", "stats statistika", () => _owner?.Navigate(DashboardPage.Stats)),
             new(Loc.T("nav_apps"), "Page", "\uE71D", "apps ilovalar saytlar", () => _owner?.Navigate(DashboardPage.Apps)),
+            new(Loc.T("nav_live_table"), "Page", "\uE9D2", "live table jonli jadval realtime apps platforms monitor", () => _owner?.Navigate(DashboardPage.LiveTable)),
             new(Loc.T("nav_live"), "Page", "\uE895", "live jonli grafik", () => _owner?.Navigate(DashboardPage.Live)),
             new(Loc.T("nav_connections"), "Page", "\uE701", "connections ulanishlar tcp udp flow", () => _owner?.Navigate(DashboardPage.Connections)),
             new(Loc.T("nav_shield"), "Page", "\uEA18", "shield adblock reklama dns blok treker", () => _owner?.Navigate(DashboardPage.Shield)),

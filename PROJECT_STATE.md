@@ -1,6 +1,6 @@
-# NetMeter 4.0.0 — Loyiha Holati
+# NetMeter 4.1.0 — Loyiha Holati
 
-- **Arxitektura:** `NetMeter.sln` (4 ta loyiha: `NetMeter.Core`, `NetMeter.Service`, `NetMeter`, `NetMeter.Tests`), `Version=4.0.0`.
+- **Arxitektura:** `NetMeter.sln` (4 ta loyiha: `NetMeter.Core`, `NetMeter.Service`, `NetMeter`, `NetMeter.Tests`), `Version=4.1.0`.
 - **Ma'lumotlar bazasi:** SQLite WAL (`NetMeterDb`) + `AppPaths.MigrateLegacyData()` (`%ProgramData%\NetMeter`, `AuthenticatedUserSid` Modify ACL) + `ImportLegacyJsonIfEmpty()` + `EnsureColumnNames()`.
 - **NetLimiter 2.1 (Ravon va Aniq):**
   - `WinDivertEngine`: 5-tuple bog'lanish, big-endian port konvertatsiyasi (`HostPort`), oldindan ochiq ulanishlarni ham `ActiveConnectionsService` orqali darhol tutish.
@@ -80,4 +80,11 @@
   12. **VPN Guard + Avto VPN Kill Switch + DNS/IP Leak Test (`HomePage` + `DiagnosticsService`):** VPN adapter nazorati va uzilganda avtomatik Kill Switch.
   13. **Fokus & Pomodoro "Digital Detox" Taymeri (`HomePage`):** 25/45/60 daqiqa davomida DNS Shield orqali ijtimoiy tarmoqlarni avtomatik bloklash.
   14. **LAN AirDrop (`LocalWebHubService` + `RadarPage`):** Kompyuter ↔ Telefon o'rtasida Drag & Drop + QR kod orqali kabelsiz fayl almashish.
-- **Testlar:** `dotnet test -c Release` — 19/19 o'tdi (0 xato, 0 ogohlantirish).
+- **NetMeter 4.1.0 — Jonli Jadval (Extended Real-Time Traffic Monitor):**
+  - **Core & IPC (`IpcProtocol.cs` + `LocalBackend.cs` + `Enums.cs`):** `DashboardPage.LiveTable`, `LiveEntityRowDto` va `BackendSnapshot` da `LiveApps` / `LivePlatforms` / `LiveSites` real-vaqt oqimlari (1 soniyalik EMA tezlik, `PeakBps`, sessiya `Down/Up`, kunlik hajm va `App ↔ Platforma/Sayt` bog'lanishi).
+  - **UI & Vizualizatsiya (`LiveTablePage.xaml` + `LiveTablePage.xaml.cs` + `SparklineControl.cs`):**
+    - `Ilovalar` va `Jonli` orasida yangi **`Jonli jadval`** bo'limi (`AppWindow`, tray menyu, `Ctrl+K`).
+    - 4 ta jonli KPI karta (Yuklab olish/s, Yuborish/s, Eng ko'p sarflayotgan + `%` ulush, Sessiya jami), Pause/Resume, Sessiyani tozalash va CSV eksport.
+    - `Barchasi / Ilovalar / Platformalar / Saytlar` filtri, `Faqat faol`, `Bloklangan`, tezkor qidiruv, barcha ustunlar bo'yicha saralash.
+    - Virtualizatsiyalangan miltillamaydigan (`INotifyPropertyChanged`) jadval, 24 soniyalik GPU `SparklineControl`, qator ichida `Limit / Blok / Qalqon` tezkor tugmalari va pastki **Selected-Row Inspector Bar** (1-klik `NetLimiter da ochish`, `1 MB/s cheklash`, `Bloklash`, `DNS Qalqonda bloklash`).
+- **Testlar:** `dotnet test -c Release` — 20/20 o'tdi (0 xato, 0 ogohlantirish).

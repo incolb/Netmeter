@@ -944,4 +944,49 @@ public sealed class CoreTests : IDisposable
         Assert.Contains(f2, x => x.Action == AutomationAction.EnableKillSwitch);
         Assert.Contains(f2, x => x.Action == AutomationAction.ProfileStrict && x.Rule.Id == "plan80");
     }
+
+    [Fact]
+    public void LocalBackend_LiveTrafficTable_TracksAppsPlatformsSites_PeakAndSession()
+    {
+        using var db = NewDb("livetable.db");
+        using var backend = new LocalBackend(startLoops: false, db: db, settings: new AppSettings());
+
+        // Simulyatsiya: System (pid=4) -> googlevideo.com (YouTube) ga real-vaqt trafik
+        backend.Etw.Dns.Add("142.250.74.206", "rr1---sn.googlevideo.com");
+        backend.Etw.Aggregator.Record(4, download: true, bytes: 500_000, remoteIp: "142.250.74.206");
+        backend.Etw.Aggregator.Record(4, download: false, bytes: 50_000, remoteIp: "142.250.74.206");
+        backend.TickOnce(DateTime.Now);
+
+        var snap = backend.GetSnapshot();
+        Assert.NotNull(snap.LiveApps);
+        Assert.NotNull(snap.LivePlatforms);
+        Assert.NotNull(snap.LiveSites);
+
+        var app = snap.LiveApps!.FirstOrDefault(a => a.Name.Equals("System", StringComparison.OrdinalIgnoreCase));
+        Assert.NotNull(app);
+        Assert.True(app!.DownBps > 0);
+        Assert.True(app.PeakBps >= app.DownBps);
+        Assert.Equal(500_000, app.SessionDown);
+        Assert.Equal(50_000, app.SessionUp);
+        Assert.Equal("YouTube", app.Related);
+
+        var yt = snap.LivePlatforms!.FirstOrDefault(p => p.Name.Equals("YouTube", StringComparison.OrdinalIgnoreCase));
+        Assert.NotNull(yt);
+        Assert.True(yt!.DownBps > 0);
+        Assert.Equal(500_000, yt.SessionDown);
+        Assert.Equal("System", yt.Related);
+
+        var site = snap.LiveSites!.FirstOrDefault(s => s.Name.Contains("googlevideo.com", StringComparison.OrdinalIgnoreCase));
+        Assert.NotNull(site);
+        Assert.True(site!.DownBps > 0);
+        Assert.Equal("System", site.Related);
+
+        // Keyingi bo'sh soniyada tezlik pasayadi, lekin PeakBps va Session saqlanadi
+        backend.TickOnce(DateTime.Now.AddSeconds(1));
+        var snap2 = backend.GetSnapshot();
+        var yt2 = snap2.LivePlatforms!.First(p => p.Name.Equals("YouTube", StringComparison.OrdinalIgnoreCase));
+        Assert.True(yt2.DownBps < yt.DownBps);
+        Assert.Equal(yt.PeakBps, yt2.PeakBps);
+        Assert.Equal(500_000, yt2.SessionDown);
+    }
 }

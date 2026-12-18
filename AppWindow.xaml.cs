@@ -18,6 +18,7 @@ public partial class AppWindow : Window
 
     private HomePage? _home;
     private StatsPage? _stats;
+    private LiveTablePage? _liveTable;
     private LivePage? _live;
     private ConnectionsPage? _connections;
     private ShieldPage? _shield;
@@ -147,6 +148,7 @@ public partial class AppWindow : Window
         {
             DashboardPage.Home => _home ??= new HomePage(),
             DashboardPage.Apps => _apps ??= new AppsPage(),
+            DashboardPage.LiveTable => _liveTable ??= new LiveTablePage(),
             DashboardPage.Live => _live ??= new LivePage(),
             DashboardPage.Connections => _connections ??= new ConnectionsPage(),
             DashboardPage.Shield => _shield ??= new ShieldPage(),
@@ -165,6 +167,7 @@ public partial class AppWindow : Window
         {
             case DashboardPage.Home: NavHome.IsChecked = true; break;
             case DashboardPage.Apps: NavApps.IsChecked = true; break;
+            case DashboardPage.LiveTable: NavLiveTable.IsChecked = true; break;
             case DashboardPage.Live: NavLive.IsChecked = true; break;
             case DashboardPage.Connections: NavConnections.IsChecked = true; break;
             case DashboardPage.Shield: NavShield.IsChecked = true; break;
@@ -199,6 +202,7 @@ public partial class AppWindow : Window
     {
         if (ReferenceEquals(sender, NavHome)) Navigate(DashboardPage.Home);
         else if (ReferenceEquals(sender, NavApps)) Navigate(DashboardPage.Apps);
+        else if (ReferenceEquals(sender, NavLiveTable)) Navigate(DashboardPage.LiveTable);
         else if (ReferenceEquals(sender, NavLive)) Navigate(DashboardPage.Live);
         else if (ReferenceEquals(sender, NavConnections)) Navigate(DashboardPage.Connections);
         else if (ReferenceEquals(sender, NavShield)) Navigate(DashboardPage.Shield);
