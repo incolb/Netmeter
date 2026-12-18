@@ -83,6 +83,10 @@
                                          Checked="OnLimiterViewChanged" Content="QoS Kanban" />
                         </StackPanel>
                     </Border>
+                    <Button Style="{StaticResource PillButton}" Padding="9,4" FontSize="11.5" Margin="0,0,6,0" Click="OnAppGroupsClick"
+                            Content="📦 Guruhlar" ToolTip="#53 Ilovalar guruhi uchun umumiy limit" />
+                    <Button Style="{StaticResource PillButton}" Padding="9,4" FontSize="11.5" Margin="0,0,6,0" Click="OnDomainThrottleClick"
+                            Content="🌐 Domen limiti" ToolTip="#54 Sayt/domen bo'yicha tezlik cheklovi" />
                     <Button Style="{StaticResource PillButton}" Padding="10,4" FontSize="11.5" Click="OnOpenAutopilot"
                             Content="⚡ Autopilot" />
                 </WrapPanel>

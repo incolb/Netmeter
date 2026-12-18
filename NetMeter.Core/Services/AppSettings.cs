@@ -97,6 +97,32 @@ public sealed class AppSettings
     public double IspPromisedUpMbps { get; set; } = 50;
     public string IspName { get; set; } = "";
 
+    // ---- 6.0 Oddiy / Advanced rejimi + 41..70 Pro sozlamalari ----
+    public UiExperienceMode ExperienceMode { get; set; } = UiExperienceMode.Simple;
+    public bool IsAdvanced => ExperienceMode == UiExperienceMode.Advanced;
+
+    public double SpeedAlarmHighMbps { get; set; } = 0;      // #46 (0 = o'chiq)
+    public int SpeedAlarmZeroSec { get; set; } = 0;          // #46
+    public bool GeoWhitelistMode { get; set; }               // #48
+    public string GeoAllowedCountries { get; set; } = "UZ,DE,NL,US,GB,SG";
+    public bool PublicWifiGuardEnabled { get; set; }         // #52
+    public string TrustedWifiSsids { get; set; } = "";
+    public bool AutoReconnectEnabled { get; set; }           // #58
+    public bool AutoMonthlyReportEnabled { get; set; }       // #64
+    public bool CustomThemeEnabled { get; set; }             // #66
+    public string CustomBgHex { get; set; } = "#0D1117";
+    public string CustomCardHex { get; set; } = "#161B22";
+    public string CustomAccentHex { get; set; } = "#38BDF8";
+    public int CustomRadius { get; set; } = 14;
+    public bool GlobalHotkeysEnabled { get; set; } = true;   // #67
+    public bool LiveTrayMeterEnabled { get; set; } = true;   // #68
+    public bool WebhookEnabled { get; set; }                 // #69
+    public string WebhookUrl { get; set; } = "";
+    public string TelegramBotToken { get; set; } = "";
+    public string TelegramChatId { get; set; } = "";
+    public bool LanFleetEnabled { get; set; }                // #70
+    public string LanFleetPeers { get; set; } = "";
+
     public const double MinFontSize = 8, MaxFontSize = 32;
     public const double MinScale = 0.5, MaxScale = 3.0;
     public const double MinOpacity = 0.4, MaxOpacity = 1.0;
@@ -186,6 +212,19 @@ public sealed class AppSettings
         if (string.IsNullOrWhiteSpace(HomeCardOrder)) HomeCardOrder = "Health,Modes,Speed,Tachometer,Stream,Insights,Vpn,Focus";
         HiddenHomeCards ??= "";
         IspName ??= "";
+        if (!Enum.IsDefined(ExperienceMode)) ExperienceMode = UiExperienceMode.Simple;
+        SpeedAlarmHighMbps = Math.Max(0, SpeedAlarmHighMbps);
+        SpeedAlarmZeroSec = Math.Clamp(SpeedAlarmZeroSec, 0, 600);
+        GeoAllowedCountries ??= "UZ,DE,NL,US,GB,SG";
+        TrustedWifiSsids ??= "";
+        CustomRadius = Math.Clamp(CustomRadius, 4, 24);
+        if (!StyleCatalog.HexRx.IsMatch(CustomBgHex ?? "")) CustomBgHex = "#0D1117";
+        if (!StyleCatalog.HexRx.IsMatch(CustomCardHex ?? "")) CustomCardHex = "#161B22";
+        if (!StyleCatalog.HexRx.IsMatch(CustomAccentHex ?? "")) CustomAccentHex = "#38BDF8";
+        WebhookUrl ??= "";
+        TelegramBotToken ??= "";
+        TelegramChatId ??= "";
+        LanFleetPeers ??= "";
     }
 
     public static AppSettings Load()

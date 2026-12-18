@@ -200,9 +200,17 @@
                             </DockPanel>
                             <v:StatsChart x:Name="Shield7DayChart" Height="170" Margin="0,0,0,12" />
 
-                            <!-- #21 Yashirin Trekerlar Xaritasi -->
+                            <!-- #21 Yashirin Trekerlar Xaritasi + #42 Jonli DNS Kechikishi -->
                             <TextBlock Style="{StaticResource Label}" Margin="0,0,0,4" Text="🕵️ TREKERLAR BOG'LANISH GRAFIGI" />
-                            <v:TrackerGraphControl x:Name="TrackerGraph" Height="130" Margin="0,0,0,10" />
+                            <v:TrackerGraphControl x:Name="TrackerGraph" Height="120" Margin="0,0,0,10" />
+                            <v:DnsLatencyChartControl x:Name="DnsLatencyChart" Height="74" Margin="0,0,0,10" />
+                            <!-- #47 Windows Hosts fayli vizual tahrirchisi -->
+                            <DockPanel Margin="0,0,0,8">
+                                <Button DockPanel.Dock="Right" Style="{StaticResource PillButton}" Padding="9,4" FontSize="11"
+                                        Click="OnOpenHostsEditorClick" Content="📝 Hosts Tahrirchi" />
+                                <TextBlock Style="{StaticResource Hint}" Margin="0" VerticalAlignment="Center"
+                                           Text="Tizim hosts faylini ko'rish va xavfsiz tahrirlash" />
+                            </DockPanel>
 
                             <UniformGrid Columns="4">
                                 <Border Margin="0,0,6,0" Padding="8,6" CornerRadius="8" Background="{DynamicResource SegBg}">

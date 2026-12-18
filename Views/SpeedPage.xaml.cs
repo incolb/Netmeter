@@ -88,16 +88,26 @@ public partial class SpeedPage : UserControl
         };
         Loaded += (_, _) =>
         {
+            _app.Settings.Changed -= ApplySpeedModeUi;
+            _app.Settings.Changed += ApplySpeedModeUi;
             if (IspPromisedBox != null) IspPromisedBox.Text = _app.Settings.IspPromisedDownMbps.ToString("0", CultureInfo.InvariantCulture);
+            ApplySpeedModeUi();
             RefreshVpnAndIspCards();
-            _multiPingTimer.Start();
-            _ = Task.Run(async () =>
+            if (_app.Settings.IsAdvanced)
             {
-                var list = await _multiPing.ProbeOnceAsync();
-                await Dispatcher.InvokeAsync(() => MultiPingStrip?.SetSamples(list));
-            });
+                _multiPingTimer.Start();
+                _ = Task.Run(async () =>
+                {
+                    var list = await _multiPing.ProbeOnceAsync();
+                    await Dispatcher.InvokeAsync(() => MultiPingStrip?.SetSamples(list));
+                });
+            }
         };
-        Unloaded += (_, _) => _multiPingTimer.Stop();
+        Unloaded += (_, _) =>
+        {
+            _multiPingTimer.Stop();
+            _app.Settings.Changed -= ApplySpeedModeUi;
+        };
 
         TilesList.ItemsSource = _tiles;
         Gauge.Reset();
@@ -551,7 +561,7 @@ public partial class SpeedPage : UserControl
                 var orange = new SolidColorBrush(Color.FromRgb(0xFB, 0x92, 0x3C));
                 var emerald = new SolidColorBrush(Color.FromRgb(0x34, 0xD3, 0x99));
 
-                dc.DrawText(new FormattedText("NetMeter 5.0  •  Speed Test", CultureInfo.CurrentUICulture, FlowDirection.LeftToRight, tfBold, 20, white, 1.0), new Point(32, 26));
+                dc.DrawText(new FormattedText("NetMeter 6.0  •  Speed Test", CultureInfo.CurrentUICulture, FlowDirection.LeftToRight, tfBold, 20, white, 1.0), new Point(32, 26));
                 dc.DrawText(new FormattedText(DateTime.Now.ToString("yyyy-MM-dd HH:mm"), CultureInfo.CurrentUICulture, FlowDirection.LeftToRight, tfSemi, 13, muted, 1.0), new Point(w - 165, 31));
 
                 // 4 ta metrika kartasi
@@ -768,5 +778,35 @@ public partial class SpeedPage : UserControl
         IspGradeText.Text = isp.Grade;
         IspGradeText.Foreground = new SolidColorBrush(isp.Grade.StartsWith("A") ? Color.FromRgb(0x10, 0xB9, 0x81) : isp.Grade == "B" ? Color.FromRgb(0x38, 0xBD, 0xF8) : Color.FromRgb(0xFB, 0x92, 0x3C));
         IspPassportSummary.Text = $"{isp.Verdict}\nO'rtacha: {isp.ActualAvgDownMbps:0.#} / {isp.PromisedDownMbps:0.#} Mbps ({isp.DeliveryRatioPct:0}%) · Ping {isp.AvgPingMs:0.#} ms · Uptime {isp.UptimePercent30d:0.0}% ({isp.SampleCount} test)";
+    }
+
+    private void ApplySpeedModeUi()
+    {
+        bool adv = _app.Settings.IsAdvanced;
+        if (SpeedProPanel != null) SpeedProPanel.Visibility = adv ? Visibility.Visible : Visibility.Collapsed;
+        if (AutoReconnectToggle != null) AutoReconnectToggle.IsChecked = _app.Settings.AutoReconnectEnabled;
+        if (PingBoostStatusText != null) PingBoostStatusText.Text = PingBoosterService.Inspect().StatusText;
+        if (adv && IsLoaded && !_multiPingTimer.IsEnabled) _multiPingTimer.Start();
+        else if (!adv) _multiPingTimer.Stop();
+    }
+
+    // #55 1-Klik Ping Booster
+    private void OnEnablePingBoostClick(object sender, RoutedEventArgs e)
+    {
+        var r = PingBoosterService.ApplyBoost(true);
+        PingBoostStatusText.Text = r.Message;
+    }
+
+    private void OnResetPingBoostClick(object sender, RoutedEventArgs e)
+    {
+        var r = PingBoosterService.ApplyBoost(false);
+        PingBoostStatusText.Text = r.Message;
+    }
+
+    // #58 Avto-Qayta Ulanish
+    private void OnAutoReconnectToggle(object sender, RoutedEventArgs e)
+    {
+        _app.Settings.AutoReconnectEnabled = AutoReconnectToggle.IsChecked == true;
+        _app.Settings.Commit();
     }
 }

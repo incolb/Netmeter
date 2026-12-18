@@ -283,6 +283,21 @@ public partial class SettingsPage : UserControl
             TaskbarPillToggle.IsChecked = S.TaskbarPillEnabled;
             BreathingGlassToggle.IsChecked = S.BreathingGlassEnabled;
             SoundAlertsToggle.IsChecked = S.SoundAlertsEnabled;
+            SetModeSimple.IsChecked = !S.IsAdvanced;
+            SetModeAdvanced.IsChecked = S.IsAdvanced;
+            if (ProGeneralPanel != null) ProGeneralPanel.Visibility = S.IsAdvanced ? Visibility.Visible : Visibility.Collapsed;
+            GlobalHotkeysToggle.IsChecked = S.GlobalHotkeysEnabled;
+            LiveTrayMeterToggle.IsChecked = S.LiveTrayMeterEnabled;
+            AutoMonthlyArchiveToggle.IsChecked = S.AutoMonthlyReportEnabled;
+            CustomThemeToggle.IsChecked = S.CustomThemeEnabled;
+            if (!CustomBgBox.IsKeyboardFocused) CustomBgBox.Text = S.CustomBgHex;
+            if (!CustomCardBox.IsKeyboardFocused) CustomCardBox.Text = S.CustomCardHex;
+            if (!CustomAccentBox.IsKeyboardFocused) CustomAccentBox.Text = S.CustomAccentHex;
+            if (!CustomRadiusBox.IsKeyboardFocused) CustomRadiusBox.Text = S.CustomRadius.ToString(CultureInfo.InvariantCulture);
+            WebhookToggle.IsChecked = S.WebhookEnabled;
+            if (!TgTokenBox.IsKeyboardFocused) TgTokenBox.Text = S.TelegramBotToken;
+            if (!TgChatBox.IsKeyboardFocused) TgChatBox.Text = S.TelegramChatId;
+            if (!DiscordUrlBox.IsKeyboardFocused) DiscordUrlBox.Text = S.WebhookUrl;
             if (!PricePerGbBox.IsKeyboardFocused) PricePerGbBox.Text = S.PricePerGb.ToString("0.##", CultureInfo.InvariantCulture);
             if (!CurrencyBox.IsKeyboardFocused) CurrencyBox.Text = S.CurrencySymbol;
             if (!_updateActionActive) RenderUpdateStatus(_app.LatestSnapshot?.Update);
@@ -331,6 +346,7 @@ public partial class SettingsPage : UserControl
             case "dl": S.DownloadColor = tag; break;
             case "ul": S.UploadColor = tag; break;
             case "glow": S.GlowColor = tag; break;
+            case "expmode_set": S.ExperienceMode = tag == "Advanced" ? UiExperienceMode.Advanced : UiExperienceMode.Simple; break;
             default: return;
         }
         S.Commit();
@@ -374,6 +390,11 @@ public partial class SettingsPage : UserControl
         else if (ReferenceEquals(box, TaskbarPillToggle)) S.TaskbarPillEnabled = on;
         else if (ReferenceEquals(box, BreathingGlassToggle)) S.BreathingGlassEnabled = on;
         else if (ReferenceEquals(box, SoundAlertsToggle)) S.SoundAlertsEnabled = on;
+        else if (ReferenceEquals(box, GlobalHotkeysToggle)) S.GlobalHotkeysEnabled = on;
+        else if (ReferenceEquals(box, LiveTrayMeterToggle)) S.LiveTrayMeterEnabled = on;
+        else if (ReferenceEquals(box, AutoMonthlyArchiveToggle)) S.AutoMonthlyReportEnabled = on;
+        else if (ReferenceEquals(box, CustomThemeToggle)) S.CustomThemeEnabled = on;
+        else if (ReferenceEquals(box, WebhookToggle)) S.WebhookEnabled = on;
         else return;
         S.Commit();
     }
@@ -585,7 +606,7 @@ public partial class SettingsPage : UserControl
     // #39 1-faylli shifrlangan zaxira (.nmbackup) Eksport & Import
     private void OnExportBackupBundle(object sender, RoutedEventArgs e)
     {
-        var pwd = PromptWindow.Ask(Window.GetWindow(this), "Shifrlangan zaxira (.nmbackup)", "Zaxira fayli uchun parol kiriting:");
+        var pwd = PromptWindow.Ask(Window.GetWindow(this), "Shifrlangan zaxira (.nmbackup)", "Zaxira fayli uchun parol kiriting:", isPassword: true);
         if (string.IsNullOrWhiteSpace(pwd)) return;
         var dlg = new SaveFileDialog { Filter = "NetMeter Backup (*.nmbackup)|*.nmbackup", FileName = $"NetMeter-Backup-{DateTime.Now:yyyyMMdd}.nmbackup" };
         if (dlg.ShowDialog() != true) return;
@@ -611,7 +632,7 @@ public partial class SettingsPage : UserControl
     {
         var dlg = new OpenFileDialog { Filter = "NetMeter Backup (*.nmbackup)|*.nmbackup" };
         if (dlg.ShowDialog() != true) return;
-        var pwd = PromptWindow.Ask(Window.GetWindow(this), "Zaxirani tiklash", "Zaxira fayli parolini kiriting:");
+        var pwd = PromptWindow.Ask(Window.GetWindow(this), "Zaxirani tiklash", "Zaxira fayli parolini kiriting:", isPassword: true);
         if (string.IsNullOrWhiteSpace(pwd)) return;
         try
         {
@@ -634,5 +655,65 @@ public partial class SettingsPage : UserControl
             MessageBox.Show("Zaxira muvaffaqiyatli tiklandi!", "NetMeter", MessageBoxButton.OK, MessageBoxImage.Information);
         }
         catch (Exception ex) { MessageBox.Show("Parol noto'g'ri yoki fayl buzilgan:\n" + ex.Message, "NetMeter", MessageBoxButton.OK, MessageBoxImage.Warning); }
+    }
+
+    // #65 Ish stoli mini-vidjetlari
+    private void OnToggleSpeedGadget(object sender, RoutedEventArgs e) => _app.ToggleDesktopGadget(DesktopGadgetKind.Speedometer);
+    private void OnToggleShieldGadget(object sender, RoutedEventArgs e) => _app.ToggleDesktopGadget(DesktopGadgetKind.ShieldCounter);
+    private void OnToggleTopAppsGadget(object sender, RoutedEventArgs e) => _app.ToggleDesktopGadget(DesktopGadgetKind.TopApps);
+
+    // #66 Maxsus Mavzu Studiyasi (.nmtheme)
+    private void OnApplyCustomTheme(object sender, RoutedEventArgs e)
+    {
+        S.CustomBgHex = CustomBgBox.Text.Trim();
+        S.CustomCardHex = CustomCardBox.Text.Trim();
+        S.CustomAccentHex = CustomAccentBox.Text.Trim();
+        if (int.TryParse(CustomRadiusBox.Text, out int r)) S.CustomRadius = r;
+        S.CustomThemeEnabled = true;
+        S.Commit();
+    }
+
+    private void OnExportThemeFile(object sender, RoutedEventArgs e)
+    {
+        var dlg = new SaveFileDialog { Filter = "NetMeter Theme (*.nmtheme)|*.nmtheme", FileName = "my-theme.nmtheme" };
+        if (dlg.ShowDialog() != true) return;
+        string json = System.Text.Json.JsonSerializer.Serialize(new { Bg = S.CustomBgHex, Card = S.CustomCardHex, Accent = S.CustomAccentHex, Radius = S.CustomRadius });
+        File.WriteAllText(dlg.FileName, json);
+    }
+
+    private void OnImportThemeFile(object sender, RoutedEventArgs e)
+    {
+        var dlg = new OpenFileDialog { Filter = "NetMeter Theme (*.nmtheme)|*.nmtheme" };
+        if (dlg.ShowDialog() != true) return;
+        try
+        {
+            using var doc = System.Text.Json.JsonDocument.Parse(File.ReadAllText(dlg.FileName));
+            var r = doc.RootElement;
+            if (r.TryGetProperty("Bg", out var bg)) S.CustomBgHex = bg.GetString() ?? S.CustomBgHex;
+            if (r.TryGetProperty("Card", out var c)) S.CustomCardHex = c.GetString() ?? S.CustomCardHex;
+            if (r.TryGetProperty("Accent", out var a)) S.CustomAccentHex = a.GetString() ?? S.CustomAccentHex;
+            if (r.TryGetProperty("Radius", out var rad)) S.CustomRadius = rad.GetInt32();
+            S.CustomThemeEnabled = true;
+            S.Commit();
+        }
+        catch (Exception ex) { MessageBox.Show(ex.Message, "NetMeter", MessageBoxButton.OK, MessageBoxImage.Warning); }
+    }
+
+    // #69 Telegram / Discord Webhook saqlash va sinash
+    private void OnSaveWebhook(object sender, RoutedEventArgs e)
+    {
+        S.TelegramBotToken = (TgTokenBox.Text ?? "").Trim();
+        S.TelegramChatId = (TgChatBox.Text ?? "").Trim();
+        S.WebhookUrl = (DiscordUrlBox.Text ?? "").Trim();
+        S.Commit();
+        WebhookStatusText.Text = "✓ Webhook sozlamalari saqlandi.";
+    }
+
+    private async void OnTestWebhook(object sender, RoutedEventArgs e)
+    {
+        OnSaveWebhook(sender, e);
+        WebhookStatusText.Text = "Test xabar yuborilmoqda...";
+        var res = await WebhookNotifierService.SendAsync(S, "Test", "NetMeter bildirishnoma aloqasi faol!", forceTest: true);
+        WebhookStatusText.Text = res.Message;
     }
 }

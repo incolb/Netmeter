@@ -13,6 +13,8 @@ public partial class LivePage : UserControl
 {
     private readonly App _app = (App)Application.Current;
     private readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromSeconds(1) };
+    private readonly Services.Net.TcpQualityService _tcpQual = new();
+    private readonly Services.Net.MultiNicSampler _multiNic = new();
     private RadioButton[] _rangeButtons = Array.Empty<RadioButton>();
     private bool _minuteMode;
     private int _window = 60;
@@ -39,6 +41,9 @@ public partial class LivePage : UserControl
             _app.Settings.Changed -= OnSettingsChanged;
             _app.Settings.Changed += OnSettingsChanged;
             ApplyColors();
+            ApplyModeUi();
+            if (AlarmHighBox != null) AlarmHighBox.Text = _app.Settings.SpeedAlarmHighMbps.ToString("0.#", CultureInfo.InvariantCulture);
+            if (AlarmZeroBox != null) AlarmZeroBox.Text = _app.Settings.SpeedAlarmZeroSec.ToString(CultureInfo.InvariantCulture);
             Refresh();
             _timer.Start();
         };
@@ -89,7 +94,26 @@ public partial class LivePage : UserControl
     private void OnSettingsChanged()
     {
         ApplyColors();
+        ApplyModeUi();
         Refresh();
+    }
+
+    private void ApplyModeUi()
+    {
+        bool adv = _app.Settings.IsAdvanced;
+        var v = adv ? Visibility.Visible : Visibility.Collapsed;
+        if (TachoPanel != null) TachoPanel.Visibility = v;
+        if (SpectrumCard != null) SpectrumCard.Visibility = v;
+        if (LiveProStrip != null) LiveProStrip.Visibility = v;
+    }
+
+    private void OnSaveSpeedAlarm(object sender, RoutedEventArgs e)
+    {
+        if (double.TryParse((AlarmHighBox.Text ?? "0").Replace(',', '.'), NumberStyles.Any, CultureInfo.InvariantCulture, out double hi))
+            _app.Settings.SpeedAlarmHighMbps = Math.Max(0, hi);
+        if (int.TryParse(AlarmZeroBox.Text ?? "0", out int z))
+            _app.Settings.SpeedAlarmZeroSec = Math.Max(0, z);
+        _app.Settings.Commit();
     }
 
     private void ApplyColors()
@@ -166,6 +190,29 @@ public partial class LivePage : UserControl
         UpNow.Text = Format.Speed(nu, unit);
         TachoGauge.Update(nd + nu, unit, _app.Settings.LinkCapacityDownMbps);
         Spectrum.Push(nd, nu);
+
+        if (_app.Settings.IsAdvanced)
+        {
+            // #56 Multi-NIC Dual View
+            var nics = _multiNic.Sample();
+            MultiNicText.Text = nics.Count > 0
+                ? string.Join("  |  ", nics.Take(3).Select(n => $"{n.Kind} ({n.Ip}): ↓{Format.Speed(n.DownBps, unit)} ↑{Format.Speed(n.UpBps, unit)}"))
+                : "Faol adapter topilmadi";
+
+            // #43 TCP Retransmission & Handshake (har 5 soniyada)
+            if (++_ticks % 5 == 1)
+            {
+                _ = Task.Run(async () =>
+                {
+                    var q = await _tcpQual.SampleAsync();
+                    await Dispatcher.InvokeAsync(() =>
+                    {
+                        TcpQualityText.Text = $"Retransmit: {q.RetransmitPct:0.##}%  ·  SYN: {q.HandshakeMs:0.#} ms";
+                        TcpVerdictText.Text = q.Verdict;
+                    });
+                });
+            }
+        }
 
         var (dPeak, dAvg) = _app.Minutes.Stats(down);
         var (uPeak, uAvg) = _app.Minutes.Stats(up);

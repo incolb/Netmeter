@@ -34,6 +34,10 @@ public partial class StatsPage : UserControl
     private bool _loading;
     private int _reloadBusy;
     private int _ticks;
+    // #62 Ish sessiyasi trafik taymeri
+    private string? _activeSessionName;
+    private DateTime _activeSessionStartUtc;
+    private long _activeSessionStartDown, _activeSessionStartUp;
 
     public StatsPage()
     {
@@ -259,8 +263,9 @@ public partial class StatsPage : UserControl
             double ratio = Math.Clamp((double)used / s.PlanLimitBytes, 0, 1);
             PlanBar.Value = ratio;
             PlanValueText.Text = $"{Format.Volume(used, StatsUnit.GB)} / {Format.Volume(s.PlanLimitBytes, StatsUnit.GB)} ({Math.Round(ratio * 100):0}%)";
-            int daysLeft = Math.Max(0, (to.Date - today).Days + 1);
-            PlanDaysText.Text = string.Format(Loc.T("plan_days_left"), daysLeft);
+            // #59 Aqlli Kunlik Tarif Byudjeti
+            var budget = ProAnalyticsExtras.ComputeDailyBudget(s, store, DateTime.Now);
+            PlanDaysText.Text = $"{budget.Summary}";
         }
         else
         {
@@ -307,6 +312,14 @@ public partial class StatsPage : UserControl
 
     private void UpdateChart(UsageStore store)
     {
+        bool adv = _app.Settings.IsAdvanced;
+        var proV = adv ? Visibility.Visible : Visibility.Collapsed;
+        if (StatsProButtons != null) StatsProButtons.Visibility = proV;
+        if (ComparePanel != null) ComparePanel.Visibility = proV;
+        if (ModeMatrix7x24 != null) ModeMatrix7x24.Visibility = proV;
+        if (TimeTravelBar != null) TimeTravelBar.Visibility = proV;
+        if (!adv && _visualMode == VisualMode.Matrix7x24) { _visualMode = VisualMode.Line; ModeLine.IsChecked = true; }
+
         bool isCal = _visualMode == VisualMode.Calendar;
         bool isMat = _visualMode == VisualMode.Matrix7x24;
         Chart.Visibility = (isCal || isMat) ? Visibility.Collapsed : Visibility.Visible;
@@ -597,6 +610,53 @@ public partial class StatsPage : UserControl
         catch (Exception ex)
         {
             MessageBox.Show(ex.Message, "NetMeter", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+    }
+
+    // #61 Eng tez vaqt tavsiyasi
+    private void OnBestTimeClick(object sender, RoutedEventArgs e)
+    {
+        var tests = new SpeedHistoryStore(NetMeterDb.Default).Recent(40);
+        var adv = ProAnalyticsExtras.RecommendBestSpeedWindow(tests, _app.Store);
+        MessageBox.Show($"⏰ ENG YAXSHI TEZLIK VAQTI: {adv.BestWindow}\n\n{adv.Detail}", "Best Speed Time", MessageBoxButton.OK, MessageBoxImage.Information);
+    }
+
+    // #62 Ish sessiyasi trafik taymeri (Session Traffic Tagging)
+    private void OnSessionTagClick(object sender, RoutedEventArgs e)
+    {
+        var store = new SessionTagStore(NetMeterDb.Default);
+        if (_activeSessionName == null)
+        {
+            string? name = PromptWindow.Ask(Window.GetWindow(this), "Ish sessiyasini boshlash", "Sessiya nomini kiriting (masalan: Revit yuklash, Zoom majlis):");
+            if (string.IsNullOrWhiteSpace(name))
+            {
+                // Bo'sh qoldirilsa oxirgi sessiyalar tarixini ko'rsatamiz
+                var hist = store.Recent(12);
+                var sb = new StringBuilder("Oxirgi saqlangan sessiyalar:\n\n");
+                if (hist.Count == 0) sb.AppendLine("Hali sessiya yozilmagan.");
+                foreach (var h in hist)
+                    sb.AppendLine($"• {h.StartedUtc.ToLocalTime():dd.MM HH:mm}  {h.Name} — {Format.Volume(h.Total, _app.Settings.StatsUnit)} ({(h.EndedUtc - h.StartedUtc).TotalMinutes:0.#} daq)");
+                MessageBox.Show(sb.ToString(), "Sessiyalar tarixi", MessageBoxButton.OK, MessageBoxImage.Information);
+                return;
+            }
+            var (td, tu) = _app.Store.Range(DateTime.Today, DateTime.Today);
+            _activeSessionName = name.Trim();
+            _activeSessionStartUtc = DateTime.UtcNow;
+            _activeSessionStartDown = td;
+            _activeSessionStartUp = tu;
+            SessionTagBtn.Content = $"⏹ {_activeSessionName}";
+        }
+        else
+        {
+            var (td, tu) = _app.Store.Range(DateTime.Today, DateTime.Today);
+            long dd = Math.Max(0, td - _activeSessionStartDown);
+            long du = Math.Max(0, tu - _activeSessionStartUp);
+            var top = _app.Hub.Rows.OrderByDescending(r => r.DownBps + r.UpBps).Take(3).Select(r => r.Display);
+            store.Save(_activeSessionName, _activeSessionStartUtc, DateTime.UtcNow, dd, du, string.Join(", ", top));
+            string doneMsg = $"✓ Sessiya saqlandi: {_activeSessionName}\nDavomiyligi: {(DateTime.UtcNow - _activeSessionStartUtc).TotalMinutes:0.#} daq\nTrafik: {Format.Volume(dd + du, _app.Settings.StatsUnit)} (↓ {Format.Volume(dd, _app.Settings.StatsUnit)} / ↑ {Format.Volume(du, _app.Settings.StatsUnit)})";
+            _activeSessionName = null;
+            SessionTagBtn.Content = "▶ Sessiya";
+            MessageBox.Show(doneMsg, "Sessiya yakunlandi", MessageBoxButton.OK, MessageBoxImage.Information);
         }
     }
 }

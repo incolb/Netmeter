@@ -136,19 +136,23 @@
                             </StackPanel>
                         </Border>
 
-                        <!-- #2 #3 #5 Ko'rinish rejimlari: Jadval | Pufak | Treemap | Sankey | Paketlar -->
-                        <Border Style="{StaticResource SegContainer}" Margin="0,0,8,0">
+                        <!-- #2 #3 #5 #41 #44 Ko'rinish rejimlari (Advanced) -->
+                        <Border x:Name="ProViewModeBar" Style="{StaticResource SegContainer}" Margin="0,0,8,0">
                             <StackPanel Orientation="Horizontal">
                                 <RadioButton x:Name="ViewTable" GroupName="ltview" Tag="Table" Style="{StaticResource SegButton}"
-                                             Padding="9,5" Checked="OnViewModeChecked" Content="Jadval" />
+                                             Padding="8,5" Checked="OnViewModeChecked" Content="Jadval" />
                                 <RadioButton x:Name="ViewBubbles" GroupName="ltview" Tag="Bubbles" Style="{StaticResource SegButton}"
-                                             Padding="9,5" Checked="OnViewModeChecked" Content="Pufaklar" />
+                                             Padding="8,5" Checked="OnViewModeChecked" Content="Pufaklar" />
                                 <RadioButton x:Name="ViewTreemap" GroupName="ltview" Tag="Treemap" Style="{StaticResource SegButton}"
-                                             Padding="9,5" Checked="OnViewModeChecked" Content="Treemap" />
+                                             Padding="8,5" Checked="OnViewModeChecked" Content="Treemap" />
                                 <RadioButton x:Name="ViewSankey" GroupName="ltview" Tag="Sankey" Style="{StaticResource SegButton}"
-                                             Padding="9,5" Checked="OnViewModeChecked" Content="Sankey" />
+                                             Padding="8,5" Checked="OnViewModeChecked" Content="Sankey" />
+                                <RadioButton x:Name="ViewCity3d" GroupName="ltview" Tag="City3D" Style="{StaticResource SegButton}"
+                                             Padding="8,5" Checked="OnViewModeChecked" Content="3D Shahar" />
+                                <RadioButton x:Name="ViewEkg" GroupName="ltview" Tag="EKG" Style="{StaticResource SegButton}"
+                                             Padding="8,5" Checked="OnViewModeChecked" Content="EKG" />
                                 <RadioButton x:Name="ViewPackets" GroupName="ltview" Tag="Packets" Style="{StaticResource SegButton}"
-                                             Padding="9,5" Checked="OnViewModeChecked" Content="Paketlar" />
+                                             Padding="8,5" Checked="OnViewModeChecked" Content="Paketlar" />
                             </StackPanel>
                         </Border>
 
@@ -174,15 +178,18 @@
                     </Grid>
                 </DockPanel>
 
-                <!-- #8 Live DVR 60s orqaga qaytarish lentasi -->
-                <DockPanel Margin="0,8,0,0">
-                    <TextBlock DockPanel.Dock="Left" Text="⏪ DVR 60s:" FontSize="11" FontWeight="SemiBold"
-                               Foreground="{DynamicResource TextSecondary}" VerticalAlignment="Center" Margin="2,0,8,0" />
-                    <TextBlock x:Name="DvrLabel" DockPanel.Dock="Right" Text="● JONLI" FontSize="11" FontWeight="Bold"
-                               Foreground="#10B981" VerticalAlignment="Center" Margin="10,0,4,0" MinWidth="78" TextAlignment="Right" />
-                    <Slider x:Name="DvrSlider" Minimum="0" Maximum="59" Value="59" IsSnapToTickEnabled="True" TickFrequency="1"
-                            VerticalAlignment="Center" ValueChanged="OnDvrSliderChanged" />
-                </DockPanel>
+                <!-- #8 Live DVR 60s + #45 Protokol Ulushi (Advanced) -->
+                <StackPanel x:Name="ProDvrProtoPanel">
+                    <DockPanel Margin="0,8,0,0">
+                        <TextBlock DockPanel.Dock="Left" Text="⏪ DVR 60s:" FontSize="11" FontWeight="SemiBold"
+                                   Foreground="{DynamicResource TextSecondary}" VerticalAlignment="Center" Margin="2,0,8,0" />
+                        <TextBlock x:Name="DvrLabel" DockPanel.Dock="Right" Text="● JONLI" FontSize="11" FontWeight="Bold"
+                                   Foreground="#10B981" VerticalAlignment="Center" Margin="10,0,4,0" MinWidth="78" TextAlignment="Right" />
+                        <Slider x:Name="DvrSlider" Minimum="0" Maximum="59" Value="59" IsSnapToTickEnabled="True" TickFrequency="1"
+                                VerticalAlignment="Center" ValueChanged="OnDvrSliderChanged" />
+                    </DockPanel>
+                    <v:ProtocolMixBarControl x:Name="ProtocolMixBar" Height="32" Margin="0,6,0,0" />
+                </StackPanel>
             </StackPanel>
         </Border>
 
@@ -376,6 +383,8 @@
 
                 <v:LiveBubbleTreemapControl x:Name="BubbleTreemap" Visibility="Collapsed" Margin="10" />
                 <v:SankeyFlowControl x:Name="SankeyView" Visibility="Collapsed" Margin="12" />
+                <v:IsometricCityControl x:Name="City3dView" Visibility="Collapsed" Margin="10" />
+                <v:EkgPulseGridControl x:Name="EkgPulseView" Visibility="Collapsed" Margin="10" />
                 <ListView x:Name="PacketsList" Visibility="Collapsed" Background="Transparent" BorderThickness="0"
                           Foreground="{DynamicResource TextPrimary}" ItemContainerStyle="{StaticResource TableListViewItem}">
                     <ListView.View>
@@ -402,6 +411,8 @@
         <Border x:Name="DetailBar" Grid.Row="6" Style="{StaticResource CardPanel}" Padding="14,10" Margin="0,10,0,0" Visibility="Collapsed">
             <DockPanel>
                 <WrapPanel DockPanel.Dock="Right" VerticalAlignment="Center">
+                    <Button x:Name="DetailIntelBtn" Style="{StaticResource PillButton}" Padding="9,5" FontSize="11.5" Margin="0,0,6,0"
+                            Click="OnDetailWhoisClick" Content="🔎 Whois" ToolTip="#51 IP / Domen Whois + Abuse tekshiruvi" />
                     <Button x:Name="DetailPinBtn" Style="{StaticResource PillButton}" Padding="10,5" FontSize="11.5" Margin="0,0,6,0"
                             Click="OnDetailPinToggle" Content="📌 Qadash" />
                     <Button x:Name="DetailLimiterBtn" Style="{StaticResource PillButton}" Padding="10,5" FontSize="11.5" Margin="0,0,6,0"

@@ -216,6 +216,22 @@
                         </StackPanel>
                     </Grid>
                 </Border>
+
+                <!-- #70 Ofis / Uy Ko'p Kompyuterli LAN Fleet Monitor -->
+                <Border Style="{StaticResource CardPanel}" Padding="20" Margin="0,14,0,0">
+                    <StackPanel>
+                        <DockPanel Margin="0,0,0,8">
+                            <Button x:Name="PollFleetBtn" DockPanel.Dock="Right" Style="{StaticResource PillButton}" Padding="10,5" FontSize="11.5"
+                                    Click="OnPollFleetClick" Content="🖥 PC larni tekshirish" />
+                            <TextBlock Style="{StaticResource CardTitle}" Margin="0" VerticalAlignment="Center"
+                                       Text="🖥 LAN Fleet — Ko'p Kompyuterli Monitor" />
+                        </DockPanel>
+                        <TextBlock Style="{StaticResource Hint}" Margin="0,0,0,6"
+                                   Text="Tarmoqdagi boshqa NetMeter kompyuterlarning Remote URL manzillarini vergul bilan kiriting (masalan: 192.168.1.25:47821?t=TOKEN):" />
+                        <TextBox x:Name="FleetPeersBox" Padding="8,5" Margin="0,0,0,8" />
+                        <TextBlock x:Name="FleetSummaryText" FontSize="11.5" Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap" />
+                    </StackPanel>
+                </Border>
             </StackPanel>
         </StackPanel>
     </ScrollViewer>

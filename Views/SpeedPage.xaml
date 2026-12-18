@@ -181,6 +181,37 @@
                 <TextBlock Style="{StaticResource Hint}" TextWrapping="Wrap" Margin="4,8,0,16"
                            Text="{Binding [ping_hint], Source={x:Static svc:Loc.Instance}}" />
 
+                <!-- ==================== ADVANCED DIAGNOSTIKA BLOKI ==================== -->
+                <StackPanel x:Name="SpeedProPanel">
+                <!-- #55 1-Klik Ping Booster & #58 Avto-Qayta Ulanish -->
+                <Border Style="{StaticResource CardPanel}" Padding="16" Margin="0,4,0,14">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="1.25*" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <DockPanel Grid.Column="0" Margin="0,0,14,0">
+                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                                <Button Style="{StaticResource PillButton}" Padding="10,5" FontSize="11.5" Margin="0,0,6,0"
+                                        Click="OnEnablePingBoostClick" Content="⚡ Boost Yoqish" />
+                                <Button Style="{StaticResource PillButton}" Padding="9,5" FontSize="11.5"
+                                        Click="OnResetPingBoostClick" Content="Tiklash" />
+                            </StackPanel>
+                            <StackPanel VerticalAlignment="Center" Margin="0,0,10,0">
+                                <TextBlock Style="{StaticResource CardTitle}" Margin="0,0,0,2" Text="🚀 1-Klik Ping Booster (TCP/NIC)" />
+                                <TextBlock x:Name="PingBoostStatusText" FontSize="11" Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap" />
+                            </StackPanel>
+                        </DockPanel>
+                        <DockPanel Grid.Column="1" VerticalAlignment="Center">
+                            <CheckBox x:Name="AutoReconnectToggle" DockPanel.Dock="Right" Style="{StaticResource Toggle}" Click="OnAutoReconnectToggle" />
+                            <StackPanel Margin="0,0,10,0">
+                                <TextBlock Text="🔄 Avto-Qayta Ulanish (Watchdog)" FontWeight="SemiBold" FontSize="12.5" />
+                                <TextBlock Text="Wi-Fi uzilganda avtomatik qayta ulash" FontSize="11" Foreground="{DynamicResource TextSecondary}" />
+                            </StackPanel>
+                        </DockPanel>
+                    </Grid>
+                </Border>
+
                 <!-- 1-Click Network Doctor & Visual Multi-Hop Traceroute -->
                 <DockPanel Margin="0,8,0,10">
                     <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
@@ -319,6 +350,7 @@
                         </StackPanel>
                     </Border>
                 </Grid>
+                </StackPanel>
 
                 <!-- Tezlik testi tarixi va dinamikasi -->
                 <DockPanel Margin="0,12,0,10">

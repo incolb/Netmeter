@@ -622,4 +622,96 @@ public partial class LimiterPage : UserControl
         await _app.RefreshSnapshotAsync();
         RebuildKanban();
     }
+
+    // #53 Ilovalar Guruhi (App Groups) uchun umumiy limit
+    private void OnAppGroupsClick(object sender, RoutedEventArgs e)
+    {
+        var store = new AppGroupStore(NetMeterDb.Default);
+        var dlg = new Window
+        {
+            Title = "Ilovalar Guruhi (Umumiy limit)",
+            Width = 480, Height = 360, WindowStartupLocation = WindowStartupLocation.CenterOwner,
+            Owner = Window.GetWindow(this), ShowInTaskbar = false
+        };
+        dlg.SetResourceReference(BackgroundProperty, "Bg");
+        dlg.SetResourceReference(ForegroundProperty, "TextPrimary");
+        var dp = new DockPanel { Margin = new Thickness(16) };
+        var top = new WrapPanel { Margin = new Thickness(0, 0, 0, 10) };
+        var nameBox = new TextBox { Width = 95, Text = "Brauzerlar", Padding = new Thickness(6, 4, 6, 4), Margin = new Thickness(0, 0, 6, 4) };
+        var appsBox = new TextBox { Width = 175, Text = "chrome,msedge,browser,firefox", Padding = new Thickness(6, 4, 6, 4), Margin = new Thickness(0, 0, 6, 4) };
+        var capBox = new TextBox { Width = 62, Text = "5", Padding = new Thickness(6, 4, 6, 4), Margin = new Thickness(0, 0, 6, 4), ToolTip = "MB/s" };
+        var addBtn = new Button { Content = "+ Saqlash (MB/s)", Style = (Style)FindResource("PillButton"), Padding = new Thickness(9, 4, 9, 4) };
+        top.Children.Add(nameBox); top.Children.Add(appsBox); top.Children.Add(capBox); top.Children.Add(addBtn);
+        DockPanel.SetDock(top, Dock.Top);
+
+        var delBtn = new Button { Content = "Tanlangan guruhni o'chirish", Style = (Style)FindResource("DangerPillButton"), Padding = new Thickness(10, 4, 10, 4), Margin = new Thickness(0, 8, 0, 0), HorizontalAlignment = HorizontalAlignment.Right };
+        DockPanel.SetDock(delBtn, Dock.Bottom);
+
+        var list = new ListBox { Background = System.Windows.Media.Brushes.Transparent };
+        void Reload() => list.ItemsSource = store.GetAll().Select(g => $"{g.Name}  —  {Format.Speed(g.CapBps, SpeedUnit.MBps)}  [{g.AppsCsv}]").ToList();
+        addBtn.Click += (_, _) =>
+        {
+            if (TryNumber(capBox.Text, out double mb) && mb > 0)
+            {
+                store.Upsert(new AppGroupRule(nameBox.Text, appsBox.Text, (long)(mb * MiB), true));
+                Reload();
+            }
+        };
+        delBtn.Click += (_, _) =>
+        {
+            if (list.SelectedItem is string s)
+            {
+                string n = s.Split("  —  ")[0];
+                store.Remove(n);
+                Reload();
+            }
+        };
+        Reload();
+        dp.Children.Add(top); dp.Children.Add(delBtn); dp.Children.Add(list);
+        dlg.Content = dp;
+        dlg.ShowDialog();
+    }
+
+    // #54 Domen / Sayt bo'yicha tezlik cheklovi
+    private void OnDomainThrottleClick(object sender, RoutedEventArgs e)
+    {
+        var store = new DomainThrottleStore(NetMeterDb.Default);
+        var dlg = new Window
+        {
+            Title = "Domen bo'yicha tezlik cheklovi",
+            Width = 440, Height = 340, WindowStartupLocation = WindowStartupLocation.CenterOwner,
+            Owner = Window.GetWindow(this), ShowInTaskbar = false
+        };
+        dlg.SetResourceReference(BackgroundProperty, "Bg");
+        dlg.SetResourceReference(ForegroundProperty, "TextPrimary");
+        var dp = new DockPanel { Margin = new Thickness(16) };
+        var top = new WrapPanel { Margin = new Thickness(0, 0, 0, 10) };
+        var domBox = new TextBox { Width = 175, Text = "youtube.com", Padding = new Thickness(6, 4, 6, 4), Margin = new Thickness(0, 0, 6, 4) };
+        var capBox = new TextBox { Width = 66, Text = "2", Padding = new Thickness(6, 4, 6, 4), Margin = new Thickness(0, 0, 6, 4), ToolTip = "MB/s" };
+        var addBtn = new Button { Content = "+ Cheklash (MB/s)", Style = (Style)FindResource("PillButton"), Padding = new Thickness(9, 4, 9, 4) };
+        top.Children.Add(domBox); top.Children.Add(capBox); top.Children.Add(addBtn);
+        DockPanel.SetDock(top, Dock.Top);
+
+        var delBtn = new Button { Content = "O'chirish", Style = (Style)FindResource("DangerPillButton"), Padding = new Thickness(10, 4, 10, 4), Margin = new Thickness(0, 8, 0, 0), HorizontalAlignment = HorizontalAlignment.Right };
+        DockPanel.SetDock(delBtn, Dock.Bottom);
+
+        var list = new ListBox { Background = System.Windows.Media.Brushes.Transparent };
+        void Reload() => list.ItemsSource = store.GetAll().Select(d => $"{d.Domain}  —  {Format.Speed(d.CapBps, SpeedUnit.MBps)}").ToList();
+        addBtn.Click += (_, _) =>
+        {
+            if (TryNumber(capBox.Text, out double mb) && mb > 0)
+            {
+                store.Upsert(new DomainThrottleRule(domBox.Text, (long)(mb * MiB), true));
+                Reload();
+            }
+        };
+        delBtn.Click += (_, _) =>
+        {
+            if (list.SelectedItem is string s) { store.Remove(s.Split("  —  ")[0]); Reload(); }
+        };
+        Reload();
+        dp.Children.Add(top); dp.Children.Add(delBtn); dp.Children.Add(list);
+        dlg.Content = dp;
+        dlg.ShowDialog();
+    }
 }

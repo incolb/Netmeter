@@ -97,6 +97,17 @@ public static class ThemeManager
         r[SystemColors.HighlightTextBrushKey] = Br(accentTextHex);
 
         r["UiFontFamily"] = FontResolver.Get(FontCatalog.Find(FontCatalog.Interface, s.UiFontId));
+
+        // #66 Maxsus Mavzu Studiyasi (Custom Theme Studio) ustuvor qo'llanishi
+        if (s.CustomThemeEnabled)
+        {
+            r["Bg"] = Br(s.CustomBgHex);
+            r["Sidebar"] = Br(s.CustomCardHex);
+            r["Card"] = Br(s.CustomCardHex);
+            r["Accent"] = Br(s.CustomAccentHex);
+            r["CardRadius"] = new CornerRadius(s.CustomRadius);
+            r["CtlRadius"] = new CornerRadius(Math.Max(6, s.CustomRadius - 4));
+        }
     }
 
     /// <summary>

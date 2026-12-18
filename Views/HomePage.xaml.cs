@@ -118,11 +118,34 @@ public partial class HomePage : UserControl
 
     private void ApplyHiddenBentoCards()
     {
+        bool adv = _app.Settings.IsAdvanced;
+        if (HomeProQuickBar != null) HomeProQuickBar.Visibility = adv ? Visibility.Visible : Visibility.Collapsed;
+        if (VpnGuardCard != null) VpnGuardCard.Visibility = adv ? Visibility.Visible : Visibility.Collapsed;
+        if (VpnCol != null) VpnCol.Width = adv ? new GridLength(1.15, GridUnitType.Star) : new GridLength(0);
+        if (BentoRow2 != null) BentoRow2.Visibility = adv ? Visibility.Visible : Visibility.Collapsed;
+        if (BentoRow3 != null) BentoRow3.Visibility = adv ? Visibility.Visible : Visibility.Collapsed;
+        if (!adv) return;
+
         var hidden = (_app.Settings.HiddenHomeCards ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries)
             .Select(x => x.Trim()).ToHashSet(StringComparer.OrdinalIgnoreCase);
         if (TachoCard != null) TachoCard.Visibility = hidden.Contains("Tachometer") ? Visibility.Collapsed : Visibility.Visible;
         if (StreamCard != null) StreamCard.Visibility = hidden.Contains("Stream") ? Visibility.Collapsed : Visibility.Visible;
         if (InsightsCard != null) InsightsCard.Visibility = hidden.Contains("Insights") ? Visibility.Collapsed : Visibility.Visible;
+    }
+
+    // #65 Ish stoli mini-vidjetlari (Desktop Gadgets)
+    private void OnOpenGadgetsClick(object sender, RoutedEventArgs e)
+    {
+        var menu = new ContextMenu();
+        var m1 = new MenuItem { Header = "⚡ Mini Spidometr (yoqish/o'chirish)" };
+        m1.Click += (_, _) => _app.ToggleDesktopGadget(DesktopGadgetKind.Speedometer);
+        var m2 = new MenuItem { Header = "🛡 DNS Qalqon Hisoblagich" };
+        m2.Click += (_, _) => _app.ToggleDesktopGadget(DesktopGadgetKind.ShieldCounter);
+        var m3 = new MenuItem { Header = "📊 Top-3 Ilova Vidjeti" };
+        m3.Click += (_, _) => _app.ToggleDesktopGadget(DesktopGadgetKind.TopApps);
+        menu.Items.Add(m1); menu.Items.Add(m2); menu.Items.Add(m3);
+        menu.PlacementTarget = sender as UIElement;
+        menu.IsOpen = true;
     }
 
     // #32 Moslanuvchan Bento Boshqaruv Markazi

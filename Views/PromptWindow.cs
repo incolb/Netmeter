@@ -68,8 +68,8 @@ public sealed class PromptWindow : Window
         DialogResult = true;
     }
 
-    /// <summary>Sodda bir qatorli matn/parol so'rash oynasi (#39 shifrlangan zaxira uchun).</summary>
-    public static string? Ask(Window? owner, string title, string prompt)
+    /// <summary>Sodda bir qatorli matn yoki parol so'rash oynasi.</summary>
+    public static string? Ask(Window? owner, string title, string prompt, bool isPassword = false)
     {
         var dlg = new Window
         {
@@ -86,22 +86,23 @@ public sealed class PromptWindow : Window
         dlg.SetResourceReference(FontFamilyProperty, "UiFontFamily");
         dlg.SourceInitialized += (_, _) => ThemeManager.ApplyTitleBar(dlg, ((App)Application.Current).Settings.Theme);
 
-        var input = new PasswordBox { Padding = new Thickness(8, 6, 8, 6), Margin = new Thickness(0, 8, 0, 14) };
+        PasswordBox? pwdBox = isPassword ? new PasswordBox { Padding = new Thickness(8, 6, 8, 6), Margin = new Thickness(0, 8, 0, 14) } : null;
+        TextBox? txtBox = isPassword ? null : new TextBox { Padding = new Thickness(8, 6, 8, 6), Margin = new Thickness(0, 8, 0, 14) };
         var pill = (Style)dlg.FindResource("PillButton");
         var ok = new Button { Content = Loc.T("dlg_ok"), Style = pill, IsDefault = true, Margin = new Thickness(0, 0, 8, 0) };
         var cancel = new Button { Content = Loc.T("dlg_cancel"), Style = pill, IsCancel = true };
         string? res = null;
-        ok.Click += (_, _) => { res = input.Password; dlg.DialogResult = true; };
+        ok.Click += (_, _) => { res = isPassword ? pwdBox!.Password : txtBox!.Text; dlg.DialogResult = true; };
 
         var sp = new StackPanel { Margin = new Thickness(20) };
         sp.Children.Add(new TextBlock { Text = prompt, TextWrapping = TextWrapping.Wrap });
-        sp.Children.Add(input);
+        sp.Children.Add((UIElement?)pwdBox ?? txtBox!);
         var btns = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
         btns.Children.Add(ok);
         btns.Children.Add(cancel);
         sp.Children.Add(btns);
         dlg.Content = sp;
-        dlg.Loaded += (_, _) => input.Focus();
+        dlg.Loaded += (_, _) => { if (isPassword) pwdBox!.Focus(); else txtBox!.Focus(); };
         return dlg.ShowDialog() == true ? res : null;
     }
 }

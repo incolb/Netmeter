@@ -130,6 +130,8 @@ public partial class ShieldPage : UserControl
 
     private readonly App _app = (App)Application.Current;
     private readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromSeconds(1.5) };
+    private readonly DnsLatencyTracker _dnsLatency = new();
+    private int _dnsProbeTick;
     private readonly Dictionary<string, int> _dnsLatencies = new(StringComparer.OrdinalIgnoreCase);
     private ShieldSnapshot? _snap;
     private List<ShieldDailyPoint> _last7 = new();
@@ -199,6 +201,52 @@ public partial class ShieldPage : UserControl
         await Task.Run(() => _app.Backend.SetParanoiaMode(next));
         await _app.RefreshSnapshotAsync();
         await RefreshAsync();
+    }
+
+    // #47 Windows hosts fayli vizual tahrirchisi
+    private void OnOpenHostsEditorClick(object sender, RoutedEventArgs e)
+    {
+        var dlg = new Window
+        {
+            Title = "Windows Hosts Tahrirchisi",
+            Width = 520, Height = 420, WindowStartupLocation = WindowStartupLocation.CenterOwner,
+            Owner = Window.GetWindow(this), ShowInTaskbar = false
+        };
+        dlg.SetResourceReference(BackgroundProperty, "Bg");
+        dlg.SetResourceReference(ForegroundProperty, "TextPrimary");
+        var dp = new DockPanel { Margin = new Thickness(16) };
+        var top = new WrapPanel { Margin = new Thickness(0, 0, 0, 10) };
+        var ipBox = new TextBox { Width = 110, Text = "0.0.0.0", Padding = new Thickness(6, 4, 6, 4), Margin = new Thickness(0, 0, 6, 0) };
+        var hostBox = new TextBox { Width = 190, Text = "ads.example.com", Padding = new Thickness(6, 4, 6, 4), Margin = new Thickness(0, 0, 6, 0) };
+        var addBtn = new Button { Content = "+ Qo'shish", Style = (Style)FindResource("PillButton"), Padding = new Thickness(10, 4, 10, 4), Margin = new Thickness(0, 0, 6, 0) };
+        var delBtn = new Button { Content = "O'chirish", Style = (Style)FindResource("DangerPillButton"), Padding = new Thickness(10, 4, 10, 4) };
+        top.Children.Add(ipBox); top.Children.Add(hostBox); top.Children.Add(addBtn); top.Children.Add(delBtn);
+        DockPanel.SetDock(top, Dock.Top);
+
+        var statusTxt = new TextBlock { FontSize = 11, Margin = new Thickness(0, 8, 0, 0) };
+        statusTxt.SetResourceReference(TextBlock.ForegroundProperty, "TextSecondary");
+        DockPanel.SetDock(statusTxt, Dock.Bottom);
+
+        var list = new ListBox { Background = Brushes.Transparent };
+        void Reload()
+        {
+            var entries = HostsFileService.ReadEntries();
+            list.ItemsSource = entries.Select(x => $"{x.Ip,-16} {x.Host} {(string.IsNullOrEmpty(x.Comment) ? "" : "# " + x.Comment)}").ToList();
+            statusTxt.Text = $"Jami {entries.Count} ta yozuv ({HostsFileService.HostsPath})";
+        }
+        addBtn.Click += (_, _) => { var r = HostsFileService.AddEntry(ipBox.Text, hostBox.Text); statusTxt.Text = r.Message; Reload(); };
+        delBtn.Click += (_, _) =>
+        {
+            if (list.SelectedItem is string s)
+            {
+                var parts = s.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+                if (parts.Length >= 2) { var r = HostsFileService.RemoveEntry(parts[1]); statusTxt.Text = r.Message; Reload(); }
+            }
+        };
+        Reload();
+        dp.Children.Add(top); dp.Children.Add(statusTxt); dp.Children.Add(list);
+        dlg.Content = dp;
+        dlg.ShowDialog();
     }
 
     private void LoadDetectedBrowsers()
@@ -316,8 +364,16 @@ public partial class ShieldPage : UserControl
             bool paranoia = _app.LatestSnapshot?.ParanoiaMode == true || _app.Settings.ParanoiaMode;
             ParanoiaBtn.Content = paranoia ? "🔒 Paranoia: YOQIQ" : "🔒 Paranoia";
 
-            // #21 Trekerlar bog'lanish grafigi
+            // #21 Trekerlar bog'lanish grafigi & #42 Jonli DNS kechikishi
             TrackerGraph?.SetLinks(AdvancedAnalyticsService.BuildTrackerGraph(NetMeterDb.Default, snap.RecentQueries));
+            if (++_dnsProbeTick % 2 == 1)
+            {
+                _ = Task.Run(async () =>
+                {
+                    var dl = await _dnsLatency.ProbeAsync();
+                    await Dispatcher.InvokeAsync(() => DnsLatencyChart?.Update(dl));
+                });
+            }
 
             // 7 kunlik grafik + 4 modul hisoblagichi (Umumiy ekranda)
             StatAntiBannerText.Text = snap.AntiBannerBlockedToday.ToString("N0");

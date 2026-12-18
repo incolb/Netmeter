@@ -226,6 +226,26 @@ public sealed class NetMeterDb : IDisposable
                     ping_ms REAL NOT NULL,
                     external_ip TEXT NOT NULL DEFAULT ''
                 );
+                CREATE TABLE IF NOT EXISTS traffic_sessions (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    name TEXT NOT NULL,
+                    started_utc TEXT NOT NULL,
+                    ended_utc TEXT NOT NULL,
+                    down_bytes INTEGER NOT NULL DEFAULT 0,
+                    up_bytes INTEGER NOT NULL DEFAULT 0,
+                    top_apps TEXT NOT NULL DEFAULT ''
+                );
+                CREATE TABLE IF NOT EXISTS app_groups (
+                    name TEXT PRIMARY KEY,
+                    apps_csv TEXT NOT NULL DEFAULT '',
+                    cap_bps INTEGER NOT NULL DEFAULT 0,
+                    enabled INTEGER NOT NULL DEFAULT 1
+                );
+                CREATE TABLE IF NOT EXISTS domain_throttles (
+                    domain TEXT PRIMARY KEY,
+                    cap_bps INTEGER NOT NULL DEFAULT 0,
+                    enabled INTEGER NOT NULL DEFAULT 1
+                );
                 """;
             cmd.ExecuteNonQuery();
             EnsureColumnNames(conn);

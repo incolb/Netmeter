@@ -95,6 +95,29 @@ public partial class SecurityPage : UserControl
                 ? "Ochiq ulanishlar: " + string.Join(" · ", encRep.InsecureItems.Take(5).Select(x => $"{x.App} -> {x.Remote} ({x.Protocol})"))
                 : "Barcha tashqi ulanishlar xavfsiz shifrlangan.";
 
+            // #49 Kripto-Mayner & #57 LISTENING Portlar Radari
+            var miners = MinerBeaconDetector.Scan(conns, _app.LatestSnapshot?.LiveSites?.Select(s => s.Name));
+            MinerStatusText.Text = miners.Count == 0
+                ? "✓ Kripto-mayner (Stratum) va C2 beacon aniqlanmadi"
+                : $"⚠ {miners.Count} ta shubhali faollik: " + string.Join(" · ", miners.Take(4).Select(m => $"{m.App} ({m.Detail})"));
+            MinerStatusText.Foreground = new SolidColorBrush(miners.Count == 0 ? Color.FromRgb(0x10, 0xB9, 0x81) : Color.FromRgb(0xF4, 0x3F, 0x5E));
+
+            var listeners = await Task.Run(() => ListeningPortsService.GetListeningPorts(conns));
+            int pubCount = listeners.Count(l => l.Exposure.StartsWith("Tashqi"));
+            ListeningPortsText.Text = $"Jami {listeners.Count} port (Tashqi 0.0.0.0: {pubCount}) — " +
+                string.Join(", ", listeners.Take(10).Select(l => $"{l.Protocol}:{l.Port} ({l.App})"));
+
+            // #48 Geo-Fence & #52 Public Wi-Fi UI sync
+            _syncing = true;
+            try
+            {
+                if (GeoWhitelistToggle != null) GeoWhitelistToggle.IsChecked = _app.Settings.GeoWhitelistMode;
+                if (GeoAllowedBox != null && !GeoAllowedBox.IsKeyboardFocused) GeoAllowedBox.Text = _app.Settings.GeoAllowedCountries;
+                if (PublicWifiToggle != null) PublicWifiToggle.IsChecked = _app.Settings.PublicWifiGuardEnabled;
+                if (TrustedSsidsBox != null && !TrustedSsidsBox.IsKeyboardFocused) TrustedSsidsBox.Text = _app.Settings.TrustedWifiSsids;
+            }
+            finally { _syncing = false; }
+
             var ap = await Task.Run(() => _app.Backend.GetAutopilotStatus());
             _syncing = true;
             try
@@ -136,6 +159,35 @@ public partial class SecurityPage : UserControl
     private void OnResetMapZoomClick(object sender, RoutedEventArgs e) => WorldMap.ResetZoom();
 
     private async void OnCheckArpGuardClick(object sender, RoutedEventArgs e) => await RefreshAllAsync();
+
+    // #48 Geo-Fence Whitelist saqlash
+    private void OnGeoWhitelistSave(object sender, RoutedEventArgs e)
+    {
+        if (_syncing) return;
+        _app.Settings.GeoWhitelistMode = GeoWhitelistToggle.IsChecked == true;
+        _app.Settings.GeoAllowedCountries = (GeoAllowedBox.Text ?? "").Trim().ToUpperInvariant();
+        _app.Settings.Commit();
+        GeoInfoText.Text = _app.Settings.GeoWhitelistMode
+            ? $"🔒 Geo-Fence Whitelist FAOL — faqat [{_app.Settings.GeoAllowedCountries}] davlatlariga ruxsat."
+            : "Standart GeoFirewall rejimi (faqat bloklangan davlatlar to'siladi).";
+    }
+
+    // #51 IP / Domen Whois + Abuse Razvedka
+    private async void OnWhoisLookupClick(object sender, RoutedEventArgs e)
+    {
+        WhoisOutText.Text = "Tekshirilmoqda...";
+        var res = await IpIntelService.LookupAsync(WhoisQueryBox.Text);
+        WhoisOutText.Text = $"{res.Query} -> {res.Ip} | {res.Country}, {res.City} | {res.Isp} ({res.Asn}) | Xavf: {res.RiskLevel}";
+    }
+
+    // #52 Ochiq Wi-Fi qalqoni saqlash
+    private void OnSavePublicWifiGuard(object sender, RoutedEventArgs e)
+    {
+        if (_syncing) return;
+        _app.Settings.PublicWifiGuardEnabled = PublicWifiToggle.IsChecked == true;
+        _app.Settings.TrustedWifiSsids = (TrustedSsidsBox.Text ?? "").Trim();
+        _app.Settings.Commit();
+    }
 
     private void OnToggleCountryBlockClick(object sender, RoutedEventArgs e)
     {

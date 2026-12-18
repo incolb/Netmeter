@@ -33,11 +33,16 @@ public sealed class LocalBackend : ITrafficBackend
     private readonly DownloadHistoryStore _downloadHistory;
     private readonly IdleUsageStore _idleUsage;
     private readonly AppQuotaStore _appQuotas;
+    private readonly AppGroupStore _appGroups;
+    private readonly DomainThrottleStore _domainThrottles;
     private readonly ArpGuardService _arpGuard = new();
     private ArpGuardStatus? _lastArpStatus;
     private readonly ConcurrentQueue<LivePacketEventDto> _recentPackets = new();
     private bool _paranoiaMode;
     private bool _antiBufferbloatActive;
+    private string _lastKnownWifiSsid = "";
+    private int _zeroSpeedSec;
+    private DateTime _lastSpeedAlarmUtc = DateTime.MinValue;
 
     private sealed class LiveEntityState
     {
@@ -118,6 +123,7 @@ public sealed class LocalBackend : ITrafficBackend
 
         _geoFirewall = new GeoFirewallService(_db);
         _geoFirewall.Load();
+        _geoFirewall.ConfigureWhitelist(_settings.GeoWhitelistMode, _settings.GeoAllowedCountries);
 
         _anomalies = new AnomalyDetectorService();
         _automation = new AutomationEngine(_db);
@@ -126,6 +132,8 @@ public sealed class LocalBackend : ITrafficBackend
         _idleUsage = new IdleUsageStore(_db);
         _appQuotas = new AppQuotaStore(_db);
         _appQuotas.Load();
+        _appGroups = new AppGroupStore(_db);
+        _domainThrottles = new DomainThrottleStore(_db);
         _paranoiaMode = _settings.ParanoiaMode;
 
         _winDivert = new WinDivertEngine(_shaper, _etw.Dns, _shield, _geoFirewall);
@@ -166,9 +174,20 @@ public sealed class LocalBackend : ITrafficBackend
 
         _uptime.StatusChanged += (online, rec) =>
         {
+            if (!online && _settings.AutoReconnectEnabled && !string.IsNullOrWhiteSpace(_lastKnownWifiSsid))
+                _ = Task.Run(() => AutoReconnectService.TryReconnectWifi(_lastKnownWifiSsid));
+
             if (!_settings.AlertOutage) return;
-            if (!online) _alerts.Raise("Outage", "Internet connection lost", $"Target {_settings.UptimeTarget} unreachable");
-            else if (rec != null) _alerts.Raise("Restored", "Internet connection restored", $"Outage duration: {rec.DurationSec:0}s");
+            if (!online)
+            {
+                _alerts.Raise("Outage", "Internet connection lost", $"Target {_settings.UptimeTarget} unreachable");
+                _ = WebhookNotifierService.SendAsync(_settings, "Internet uzildi", $"Manzil: {_settings.UptimeTarget}");
+            }
+            else if (rec != null)
+            {
+                _alerts.Raise("Restored", "Internet connection restored", $"Outage duration: {rec.DurationSec:0}s");
+                _ = WebhookNotifierService.SendAsync(_settings, "Internet tiklandi", $"Uzilish davomiyligi: {rec.DurationSec:0}s");
+            }
         };
 
         if (startLoops) Start();
@@ -198,6 +217,7 @@ public sealed class LocalBackend : ITrafficBackend
             {
                 await Task.Delay(3000, ct).ConfigureAwait(false);
                 _shield.PruneOldStats(90);
+                try { MonthlyReportArchiver.EnsurePreviousMonthArchived(_usage, _appUsage, _settings, _db); } catch { }
                 while (!ct.IsCancellationRequested)
                 {
                     if (_shield.IsEnabled && _shield.NeedsAutoUpdate)
@@ -213,7 +233,44 @@ public sealed class LocalBackend : ITrafficBackend
     private void SyncShaperNow(DateTime now)
     {
         _limits.SkipQosCaps = _winDivert.IsRunning;
-        _shaper.UpdateCaps(_limits.ShaperCaps(now));
+        var caps = new Dictionary<string, (double DownBps, double UpBps)>(_limits.ShaperCaps(now), StringComparer.OrdinalIgnoreCase);
+
+        // #53 App Groups: guruh umumiy limitini a'zo faol ilovalarga taqsimlash
+        foreach (var grp in _appGroups.GetAll())
+        {
+            if (!grp.Enabled || grp.CapBps <= 0 || grp.Apps.Count == 0) continue;
+            var activeMembers = grp.Apps.Where(a => _liveRates.TryGetValue(a, out var lr) && (lr.DownBps + lr.UpBps) > 1024).ToList();
+            int div = Math.Max(1, activeMembers.Count);
+            double perApp = Math.Max(64 * 1024, (double)grp.CapBps / div);
+            foreach (string app in grp.Apps)
+            {
+                if (caps.TryGetValue(app, out var ex))
+                    caps[app] = (ex.DownBps > 0 ? Math.Min(ex.DownBps, perApp) : perApp, ex.UpBps > 0 ? Math.Min(ex.UpBps, perApp) : perApp);
+                else
+                    caps[app] = (perApp, perApp);
+            }
+        }
+
+        // #54 Per-Domain Throttle: ayni soniyada cheklangan domendan yuklayotgan ilovaga cheklov qo'llash
+        var domRules = _domainThrottles.GetAll().Where(d => d.Enabled && d.CapBps > 0).ToList();
+        if (domRules.Count > 0)
+        {
+            foreach (var (site, st) in _liveSiteStates)
+            {
+                if (st.DownBps + st.UpBps < 1024 || string.IsNullOrWhiteSpace(st.Related)) continue;
+                var hit = domRules.FirstOrDefault(dr => site.Contains(dr.Domain, StringComparison.OrdinalIgnoreCase));
+                if (hit != null)
+                {
+                    string app = st.Related!;
+                    if (caps.TryGetValue(app, out var ex))
+                        caps[app] = (ex.DownBps > 0 ? Math.Min(ex.DownBps, hit.CapBps) : hit.CapBps, ex.UpBps);
+                    else
+                        caps[app] = (hit.CapBps, 0);
+                }
+            }
+        }
+
+        _shaper.UpdateCaps(caps);
         _shaper.SetBlockedApps(_limits.BlockedApps(now));
         _throttler.SetCaps(_winDivert.IsRunning ? new Dictionary<string, double>() : _limits.DownloadCaps(now), DateTime.UtcNow);
     }
@@ -404,15 +461,52 @@ public sealed class LocalBackend : ITrafficBackend
             EvaluateAppQuotas(now);
             EvaluateAntiBufferbloat();
         }
-        // #22 ARP Spoofing / Evil Twin davriy tekshiruv (har 60s)
+        // #46 Tezlik chegarasi signali (High Mbps yoki 0 KB/s uzoq turishi)
+        if (_settings.SpeedAlarmHighMbps > 0 && (_lastDownBps / 125_000.0) >= _settings.SpeedAlarmHighMbps &&
+            (utcNow - _lastSpeedAlarmUtc).TotalMinutes >= 3)
+        {
+            _lastSpeedAlarmUtc = utcNow;
+            _alerts.Raise("SpeedAlarm", "Tezlik chegarasidan oshdi", $"Yuklab olish: {_lastDownBps / 125_000.0:0.1} Mbps >= {_settings.SpeedAlarmHighMbps:0.#} Mbps");
+            _ = WebhookNotifierService.SendAsync(_settings, "Tezlik chegarasi", $"{_lastDownBps / 125_000.0:0.1} Mbps");
+        }
+        if (_settings.SpeedAlarmZeroSec > 0)
+        {
+            if (_lastDownBps + _lastUpBps < 128) _zeroSpeedSec++; else _zeroSpeedSec = 0;
+            if (_zeroSpeedSec == _settings.SpeedAlarmZeroSec)
+                _alerts.Raise("SpeedZero", "Trafik to'xtab qoldi", $"{_zeroSpeedSec} soniya davomida 0 KB/s.");
+        }
+
+        // #22 ARP Spoofing / Evil Twin & #52 Public/Cafe Wi-Fi Auto-Shield (har 60s)
         if (_ticks % 60 == 5)
         {
             try
             {
                 var arp = _arpGuard.CheckNow();
                 _lastArpStatus = arp;
+                if (!string.IsNullOrWhiteSpace(arp.ActiveSsid)) _lastKnownWifiSsid = arp.ActiveSsid;
                 if (!arp.Safe)
+                {
                     _alerts.Raise("ArpSpoof", "Tarmoq hujumi ogohlantirishi", arp.AlertMessage);
+                    _ = WebhookNotifierService.SendAsync(_settings, "ARP/Evil-Twin xavfi", arp.AlertMessage);
+                }
+
+                // #52 Noma'lum ochiq Wi-Fi aniqlansa Paranoia + Ask-to-Connect yoqish
+                if (_settings.PublicWifiGuardEnabled && !string.IsNullOrWhiteSpace(arp.ActiveSsid))
+                {
+                    var trusted = (_settings.TrustedWifiSsids ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+                    bool isTrusted = trusted.Any(t => t.Equals(arp.ActiveSsid, StringComparison.OrdinalIgnoreCase));
+                    if (!isTrusted && !_paranoiaMode)
+                    {
+                        SetParanoiaMode(true);
+                        SetAskToConnect(true);
+                        _alerts.Raise("PublicWifi", $"Ochiq Wi-Fi qalqoni: {arp.ActiveSsid}", "Noma'lum Wi-Fi — Paranoia va Ask-to-Connect avtomatik yoqildi.");
+                    }
+                    else if (isTrusted && _paranoiaMode && !_settings.ParanoiaMode)
+                    {
+                        SetParanoiaMode(false);
+                        SetAskToConnect(false);
+                    }
+                }
             }
             catch { }
         }
@@ -790,6 +884,7 @@ public sealed class LocalBackend : ITrafficBackend
         _etw.CountLanTraffic = settings.CountLanTraffic;
         _shaper.KillSwitch = settings.KillSwitch;
         _shaper.AskToConnect = settings.AskToConnect;
+        _geoFirewall.ConfigureWhitelist(settings.GeoWhitelistMode, settings.GeoAllowedCountries);
         if (settings.UseWinDivert && !_winDivert.IsRunning) _winDivert.Start();
         else if (!settings.UseWinDivert && _winDivert.IsRunning) _winDivert.Stop();
         SyncShaperNow(DateTime.Now);

@@ -18,9 +18,11 @@ public partial class App : Application
     private TaskbarPillWindow? _taskbarPill;
     private AppWindow? _dashboard;
     private SplashWindow? _splash;
+    private GlobalHotkeyService? _hotkeys;
+    private readonly Dictionary<DesktopGadgetKind, DesktopGadgetWindow> _gadgets = new();
     private DispatcherTimer? _hubTimer;
     private int _hubTicks;
-    private (UiStyle Style, AppTheme Theme, string Font)? _appliedLook;
+    private (UiStyle Style, AppTheme Theme, string Font, bool Custom, string Bg, string Card, string Acc, int Rad)? _appliedLook;
 
     public AppSettings Settings { get; private set; } = null!;
     public UsageStore Store { get; private set; } = null!;
@@ -108,6 +110,7 @@ public partial class App : Application
 
             CreateWidget(startTransparent: splash);
             SyncTaskbarPill();
+            InitHotkeys();
 
             if (splash)
             {
@@ -301,11 +304,51 @@ public partial class App : Application
     /// <summary>Uslub, mavzu yoki interfeys shrifti o'zgargandagina resurslarni qayta yozadi.</summary>
     private void ApplyLook()
     {
-        var look = (Settings.Style, Settings.Theme, Settings.UiFontId);
+        var look = (Settings.Style, Settings.Theme, Settings.UiFontId, Settings.CustomThemeEnabled, Settings.CustomBgHex, Settings.CustomCardHex, Settings.CustomAccentHex, Settings.CustomRadius);
         ThemeManager.ApplyColors(Settings);
         if (_appliedLook == look) return;
         ThemeManager.Apply(Settings);
         _appliedLook = look;
+    }
+
+    private void InitHotkeys()
+    {
+        _hotkeys = new GlobalHotkeyService();
+        _hotkeys.KillSwitchPressed += () =>
+        {
+            Settings.KillSwitch = !Settings.KillSwitch;
+            Settings.Commit();
+            Task.Run(() => Backend?.SetKillSwitch(Settings.KillSwitch));
+            SoundscapeService.Play(Settings.KillSwitch ? SoundCue.Warning : SoundCue.Success, Settings.SoundAlertsEnabled);
+        };
+        _hotkeys.GamingPressed += () =>
+        {
+            Settings.ActiveProfile = Settings.ActiveProfile == LimiterProfile.Gaming ? LimiterProfile.Normal : LimiterProfile.Gaming;
+            Settings.Commit();
+            Task.Run(() => Backend?.ApplyProfile(Settings.ActiveProfile));
+            SoundscapeService.Play(SoundCue.Info, Settings.SoundAlertsEnabled);
+        };
+        _hotkeys.HudPressed += () =>
+        {
+            Settings.WidgetClickThroughHud = !Settings.WidgetClickThroughHud;
+            Settings.Commit();
+            SoundscapeService.Play(SoundCue.Info, Settings.SoundAlertsEnabled);
+        };
+        _hotkeys.Register(Settings.GlobalHotkeysEnabled);
+    }
+
+    public void ToggleDesktopGadget(DesktopGadgetKind kind)
+    {
+        if (_gadgets.TryGetValue(kind, out var win))
+        {
+            win.Close();
+            _gadgets.Remove(kind);
+            return;
+        }
+        var g = new DesktopGadgetWindow(kind);
+        g.Closed += (_, _) => _gadgets.Remove(kind);
+        _gadgets[kind] = g;
+        g.Show();
     }
 
     private void OnSettingsChanged()
@@ -314,6 +357,7 @@ public partial class App : Application
             Loc.Instance.SetLanguage(Settings.Language);
         ApplyLook();
         SyncTaskbarPill();
+        _hotkeys?.Register(Settings.GlobalHotkeysEnabled);
         Task.Run(() => Backend?.ApplySettings(Settings));
     }
 
@@ -354,6 +398,9 @@ public partial class App : Application
         Throttler?.ResumeAll();
         _widget?.Cleanup();
         _taskbarPill?.Close();
+        foreach (var g in _gadgets.Values.ToList()) try { g.Close(); } catch { }
+        _gadgets.Clear();
+        _hotkeys?.Dispose();
         _dashboard?.CloseImmediately();
         if (!IsRemoteBackend)
         {

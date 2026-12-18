@@ -34,6 +34,7 @@ public partial class RadarPage : UserControl
         var devs = await Task.Run(() => _app.Backend.GetLanDevices());
         if (devs.Count == 0) devs = await Task.Run(() => _app.Backend.ScanLanDevices());
         ApplyDevices(devs);
+        if (FleetPeersBox != null) FleetPeersBox.Text = _app.Settings.LanFleetPeers;
         await RefreshWebHubAsync();
         _ = LoadRouterInfoAsync();
     }
@@ -250,5 +251,29 @@ public partial class RadarPage : UserControl
     {
         if (_webStatus != null && !string.IsNullOrEmpty(_webStatus.RemoteUrl))
             try { Clipboard.SetText(_webStatus.RemoteUrl); } catch { }
+    }
+
+    // #70 LAN Fleet — Ko'p kompyuterli monitor
+    private async void OnPollFleetClick(object sender, RoutedEventArgs e)
+    {
+        string peers = (FleetPeersBox?.Text ?? "").Trim();
+        _app.Settings.LanFleetPeers = peers;
+        _app.Settings.LanFleetEnabled = !string.IsNullOrWhiteSpace(peers);
+        _app.Settings.Commit();
+        if (string.IsNullOrWhiteSpace(peers))
+        {
+            FleetSummaryText.Text = "Hech qanday peer kiritilmagan.";
+            return;
+        }
+        PollFleetBtn.IsEnabled = false;
+        FleetSummaryText.Text = "LAN kompyuterlari tekshirilmoqda...";
+        try
+        {
+            var res = await LanFleetService.PollPeersAsync(peers);
+            FleetSummaryText.Text = string.Join("\n", res.Select(p => p.Online
+                ? $"🟢 {p.PeerUrl}  |  ↓ {p.Down}  ↑ {p.Up}  |  Profil: {p.Profile}  |  🛡 {p.ShieldBlocked:N0}"
+                : $"🔴 {p.PeerUrl}  |  Offline ({p.Error})"));
+        }
+        finally { PollFleetBtn.IsEnabled = true; }
     }
 }

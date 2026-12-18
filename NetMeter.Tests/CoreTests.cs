@@ -1090,4 +1090,81 @@ public sealed class CoreTests : IDisposable
         int dow = ((int)DateTime.Today.DayOfWeek + 6) % 7;
         Assert.True(mat[dow, 14] >= 6_000_000);
     }
+
+    [Fact]
+    public void ProEngineering_SimpleAdvanced_Protocols_Hosts_GeoWhitelist_Miner_Groups_Sessions_Budget()
+    {
+        using var db = NewDb("pro60.db");
+
+        // Simple vs Advanced mode default + normalization
+        var s = new AppSettings();
+        Assert.Equal(UiExperienceMode.Simple, s.ExperienceMode);
+        Assert.False(s.IsAdvanced);
+        s.ExperienceMode = UiExperienceMode.Advanced;
+        Assert.True(s.IsAdvanced);
+
+        // #45 Protocol Mix Analyzer
+        var proto = ProtocolMixAnalyzer.Analyze(new[]
+        {
+            new ActiveConnection("TCP", "chrome", 1, "192.168.1.2", 50000, "1.1.1.1", 443, "ESTABLISHED"),
+            new ActiveConnection("UDP", "chrome", 1, "192.168.1.2", 50001, "1.1.1.1", 443, "OPEN"),
+            new ActiveConnection("UDP", "zoom", 2, "192.168.1.2", 50002, "8.8.8.8", 3478, "OPEN")
+        });
+        Assert.Contains(proto, x => x.Protocol == "HTTPS/TLS");
+        Assert.Contains(proto, x => x.Protocol == "QUIC/HTTP3");
+        Assert.Contains(proto, x => x.Protocol == "Video/RTP");
+
+        // #47 Hosts File Service (disposable temp file)
+        string tmpHosts = Path.Combine(Path.GetDirectoryName(db.DbPath)!, "hosts.tmp");
+        File.WriteAllText(tmpHosts, "127.0.0.1 localhost\n");
+        var addRes = HostsFileService.AddEntry("0.0.0.0", "ads.test.local", "Test", tmpHosts);
+        Assert.True(addRes.Ok);
+        Assert.Contains(HostsFileService.ReadEntries(tmpHosts), e => e.Host == "ads.test.local");
+        Assert.True(HostsFileService.RemoveEntry("ads.test.local", tmpHosts).Ok);
+        Assert.DoesNotContain(HostsFileService.ReadEntries(tmpHosts), e => e.Host == "ads.test.local");
+
+        // #48 GeoFirewall Whitelist Mode
+        var geo = new GeoFirewallService(db);
+        geo.RegisterIpCountry("1.1.1.1", "US");
+        geo.RegisterIpCountry("9.9.9.9", "KP");
+        geo.ConfigureWhitelist(true, "UZ,US");
+        Assert.False(geo.IsIpBlocked("1.1.1.1"));
+        Assert.True(geo.IsIpBlocked("9.9.9.9"));
+
+        // #49 Crypto-Miner Detector
+        var miners = MinerBeaconDetector.Scan(new[]
+        {
+            new ActiveConnection("TCP", "xmrig", 77, "192.168.1.2", 51000, "45.33.32.156", 3333, "ESTABLISHED")
+        }, new[] { "pool.supportxmr.com" });
+        Assert.True(miners.Count >= 2);
+
+        // #53 App Groups & #54 Domain Throttles
+        var grp = new AppGroupStore(db);
+        grp.Upsert(new AppGroupRule("Brauzerlar", "chrome,msedge", 5_000_000, true));
+        Assert.Single(grp.GetAll());
+        var dom = new DomainThrottleStore(db);
+        dom.Upsert(new DomainThrottleRule("youtube.com", 2_000_000, true));
+        Assert.Single(dom.GetAll());
+
+        // #59 Daily Allowance + #60 Weekly Trends + #61 Best Time + #62 Session Tagging
+        var usage = new UsageStore(db);
+        usage.AddAt(DateTime.Now, 2L * 1024 * 1024 * 1024, 0);
+        s.DataPlanEnabled = true;
+        s.PlanLimitBytes = 60L * 1024 * 1024 * 1024;
+        var budget = ProAnalyticsExtras.ComputeDailyBudget(s, usage, DateTime.Now);
+        Assert.True(budget.DailyAllowanceBytes > 0);
+
+        var appUsage = new AppUsageStore(db);
+        appUsage.Add(DateTime.Today.AddDays(-9), "chrome", null, 100_000_000, 0);
+        appUsage.Add(DateTime.Today, "chrome", null, 200_000_000, 0);
+        var trends = ProAnalyticsExtras.ComputeWeeklyTrends(appUsage, DateTime.Today);
+        Assert.Equal(100.0, trends["chrome"]);
+
+        var advice = ProAnalyticsExtras.RecommendBestSpeedWindow(new(), usage);
+        Assert.False(string.IsNullOrWhiteSpace(advice.BestWindow));
+
+        var sess = new SessionTagStore(db);
+        sess.Save("Revit Upload", DateTime.UtcNow.AddMinutes(-10), DateTime.UtcNow, 50_000_000, 200_000_000, "revit");
+        Assert.Single(sess.Recent(10));
+    }
 }

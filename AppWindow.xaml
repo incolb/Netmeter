@@ -42,6 +42,18 @@
                         </StackPanel>
                     </DockPanel>
 
+                    <!-- Oddiy / Advanced interfeys rejimi almashgichi -->
+                    <Border x:Name="ExpModeBox" DockPanel.Dock="Top" Style="{StaticResource SegContainer}" Margin="0,0,0,10" Padding="3">
+                        <UniformGrid Columns="2">
+                            <RadioButton x:Name="ModeSimpleBtn" GroupName="expmode" Style="{StaticResource SegButton}"
+                                         Padding="6,5" FontSize="11.5" HorizontalContentAlignment="Center"
+                                         Checked="OnExperienceModeChecked" Content="Oddiy" />
+                            <RadioButton x:Name="ModeAdvancedBtn" GroupName="expmode" Style="{StaticResource SegButton}"
+                                         Padding="6,5" FontSize="11.5" HorizontalContentAlignment="Center"
+                                         Checked="OnExperienceModeChecked" Content="Advanced" />
+                        </UniformGrid>
+                    </Border>
+
                     <Button x:Name="CmdBtn" DockPanel.Dock="Top" Style="{StaticResource PillButton}" HorizontalAlignment="Stretch"
                             Padding="12,7" Margin="0,0,0,12" FontSize="12" Click="OnCommandPaletteClick"
                             Content="{Binding [cmd_shortcut], Source={x:Static svc:Loc.Instance}}" />

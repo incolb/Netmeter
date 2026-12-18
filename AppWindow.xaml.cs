@@ -32,6 +32,8 @@ public partial class AppWindow : Window
     private bool _closing;
     private bool _sidebarCollapsed;
     private bool _splitEnabled;
+    private bool _syncingMode;
+    private DashboardPage _currentPage = DashboardPage.Home;
 
     public AppWindow()
     {
@@ -56,8 +58,41 @@ public partial class AppWindow : Window
         };
 
         UpdateThemeButton();
+        ApplyExperienceMode();
         UpdateLiveSidebarStatus();
         _statusTimer.Start();
+    }
+
+    private void ApplyExperienceMode()
+    {
+        bool adv = _settings.IsAdvanced;
+        _syncingMode = true;
+        try
+        {
+            ModeSimpleBtn.IsChecked = !adv;
+            ModeAdvancedBtn.IsChecked = adv;
+        }
+        finally { _syncingMode = false; }
+
+        var proVis = adv ? Visibility.Visible : Visibility.Collapsed;
+        NavConnections.Visibility = proVis;
+        NavShield.Visibility = proVis;
+        NavRadar.Visibility = proVis;
+        NavSecurity.Visibility = proVis;
+        NavLimiter.Visibility = proVis;
+        SplitBtn.Visibility = proVis;
+        CmdBtn.Visibility = (!_sidebarCollapsed && adv) ? Visibility.Visible : Visibility.Collapsed;
+
+        if (!adv && _splitEnabled) OnToggleSplitView(this, new RoutedEventArgs());
+        if (!adv && _currentPage is DashboardPage.Connections or DashboardPage.Shield or DashboardPage.Radar or DashboardPage.Security or DashboardPage.Limiter)
+            Navigate(DashboardPage.Home);
+    }
+
+    private void OnExperienceModeChecked(object sender, RoutedEventArgs e)
+    {
+        if (_syncingMode) return;
+        _settings.ExperienceMode = ModeAdvancedBtn.IsChecked == true ? UiExperienceMode.Advanced : UiExperienceMode.Simple;
+        _settings.Commit();
     }
 
     private void UpdateLiveSidebarStatus()
@@ -148,7 +183,8 @@ public partial class AppWindow : Window
         _sidebarCollapsed = !_sidebarCollapsed;
         SidebarCol.Width = new GridLength(_sidebarCollapsed ? 72 : 236);
         BrandPanel.Visibility = _sidebarCollapsed ? Visibility.Collapsed : Visibility.Visible;
-        CmdBtn.Visibility = _sidebarCollapsed ? Visibility.Collapsed : Visibility.Visible;
+        ExpModeBox.Visibility = _sidebarCollapsed ? Visibility.Collapsed : Visibility.Visible;
+        CmdBtn.Visibility = (_sidebarCollapsed || !_settings.IsAdvanced) ? Visibility.Collapsed : Visibility.Visible;
         LiveStatusCard.Visibility = _sidebarCollapsed ? Visibility.Collapsed : Visibility.Visible;
         SidebarDock.Margin = _sidebarCollapsed ? new Thickness(10, 18, 10, 14) : new Thickness(14, 18, 14, 14);
         ThemeBtn.HorizontalAlignment = _sidebarCollapsed ? HorizontalAlignment.Center : HorizontalAlignment.Left;
@@ -216,6 +252,7 @@ public partial class AppWindow : Window
         };
 
         bool changed = !ReferenceEquals(PageHost.Content, view);
+        _currentPage = page;
         PageHost.Content = view;
 
         switch (page)
@@ -305,6 +342,7 @@ public partial class AppWindow : Window
         ThemeManager.ApplyTitleBar(this, _settings.Theme);
         ThemeManager.ApplyBackdrop(this, _settings.Backdrop);
         UpdateThemeButton();
+        ApplyExperienceMode();
         UpdateLiveSidebarStatus();
     }
 

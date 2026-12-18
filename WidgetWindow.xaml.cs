@@ -24,6 +24,11 @@ public partial class WidgetWindow : Window
     private System.Windows.Forms.NotifyIcon? _tray;
     private System.Windows.Forms.ContextMenuStrip? _menu;
     private System.Windows.Forms.ToolStripItem? _miHome, _miApps, _miLiveTable, _miSpeed, _miLimiter, _miStats, _miLive, _miConnections, _miKillSwitch, _miHudMode, _miSettings, _miToggle, _miExit;
+    private IntPtr _liveTrayIconHandle = IntPtr.Zero;
+    private System.Drawing.Icon? _liveTrayIcon;
+
+    [System.Runtime.InteropServices.DllImport("user32.dll", SetLastError = true)]
+    private static extern bool DestroyIcon(IntPtr hIcon);
 
     private IntPtr _hwnd = IntPtr.Zero;
     private int _tick;
@@ -245,6 +250,8 @@ public partial class WidgetWindow : Window
         Root.ToolTip = $"{Loc.T("today")}: ▼ {Format.Volume(d, su)}   ▲ {Format.Volume(u, su)}";
 
         UpdateFlyout(s.DownBps, s.UpBps, d, u);
+        if (_settings.LiveTrayMeterEnabled && _tray != null)
+            UpdateLiveTrayMeter(s.DownBps, s.UpBps);
 
         if (!app.IsRemoteBackend && _tick % 30 == 0) _store.Save();
 
@@ -700,6 +707,36 @@ public partial class WidgetWindow : Window
         UpdateVisibility();
     }
 
+    private void UpdateLiveTrayMeter(double downBps, double upBps)
+    {
+        if (_tray == null) return;
+        try
+        {
+            double cap = Math.Max(1_000_000, _settings.LinkCapacityDownMbps * 125_000.0);
+            int dh = Math.Clamp((int)Math.Ceiling(Math.Sqrt(Math.Clamp(downBps / cap, 0, 1)) * 13), downBps > 512 ? 2 : 1, 14);
+            int uh = Math.Clamp((int)Math.Ceiling(Math.Sqrt(Math.Clamp(upBps / cap, 0, 1)) * 13), upBps > 512 ? 2 : 1, 14);
+            using var bmp = new System.Drawing.Bitmap(16, 16);
+            using (var g = System.Drawing.Graphics.FromImage(bmp))
+            {
+                g.Clear(System.Drawing.Color.FromArgb(220, 15, 23, 42));
+                using var bDown = new System.Drawing.SolidBrush(System.Drawing.Color.FromArgb(56, 189, 248));
+                using var bUp = new System.Drawing.SolidBrush(System.Drawing.Color.FromArgb(251, 146, 60));
+                g.FillRectangle(bDown, 2, 15 - dh, 5, dh);
+                g.FillRectangle(bUp, 9, 15 - uh, 5, uh);
+            }
+            IntPtr hIcon = bmp.GetHicon();
+            var newIcon = System.Drawing.Icon.FromHandle(hIcon);
+            var oldIcon = _liveTrayIcon;
+            var oldH = _liveTrayIconHandle;
+            _liveTrayIcon = newIcon;
+            _liveTrayIconHandle = hIcon;
+            _tray.Icon = newIcon;
+            oldIcon?.Dispose();
+            if (oldH != IntPtr.Zero) DestroyIcon(oldH);
+        }
+        catch { }
+    }
+
     /// <summary>Chiqishda chaqiriladi: taymer va tray ikonkasini to'xtatadi.</summary>
     public void Cleanup()
     {
@@ -713,6 +750,9 @@ public partial class WidgetWindow : Window
             _tray.Dispose();
             _tray = null;
         }
+        _liveTrayIcon?.Dispose();
+        _liveTrayIcon = null;
+        if (_liveTrayIconHandle != IntPtr.Zero) { DestroyIcon(_liveTrayIconHandle); _liveTrayIconHandle = IntPtr.Zero; }
         _menu?.Dispose();
     }
 }

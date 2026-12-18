@@ -259,17 +259,18 @@ public partial class AppsPage : UserControl
         SunburstChart.Visibility = sun ? Visibility.Visible : Visibility.Collapsed;
     }
 
-    // #20 Ilova Xulq-atvor Pasporti
+    // #20 Ilova Xulq-atvor Pasporti + #50 Authenticode Raqamli Imzo
     private async void OnQuickPassport(object sender, RoutedEventArgs e)
     {
         if (sender is not Button { Tag: UsageRowVm row }) return;
         var conns = await Task.Run(() => _app.Backend.GetConnections());
         var pass = await Task.Run(() => AdvancedAnalyticsService.BuildAppPassport(NetMeterDb.Default, row.Key, conns));
+        var sig = await Task.Run(() => SignatureAuditService.Verify(_app.Hub.Usage.GetPath(row.Key)));
         var u = _app.Settings.StatsUnit;
         string cost = TrafficCostCalculator.FormatCost(pass.TotalBytes, _app.Settings.PricePerGb, _app.Settings.CurrencySymbol);
         string text =
             $"🪪 ILOVA PASPORTI: {row.Display} ({pass.App})\n\n" +
-            $"Toifa: {pass.Category}\n" +
+            $"Toifa: {pass.Category}  |  Raqamli imzo: {sig.BadgeText}\n" +
             $"Birinchi aniqlangan: {(pass.FirstSeenDate.HasValue ? pass.FirstSeenDate.Value.ToString("dd.MM.yyyy") : "—")}\n" +
             $"Faol kunlar: {pass.ActiveDays} kun  |  Jami: {Format.Volume(pass.TotalBytes, u)}{(string.IsNullOrEmpty(cost) ? "" : $" (~{cost})")}\n" +
             $"Xavf darajasi: {pass.RiskLevel} ({pass.RiskReason})\n" +
@@ -295,7 +296,12 @@ public partial class AppsPage : UserControl
             _ => apps.Take(100).ToList()
         };
 
+        bool adv = _app.Settings.IsAdvanced;
+        if (AppChartModeBox != null) AppChartModeBox.Visibility = adv ? Visibility.Visible : Visibility.Collapsed;
+        if (!adv && ChartSunburstBtn?.IsChecked == true) { ChartDonutBtn.IsChecked = true; OnChartTypeChanged(this, new RoutedEventArgs()); }
+
         var unit = _app.Settings.StatsUnit;
+        var weeklyTrends = adv && _view == "apps" ? ProAnalyticsExtras.ComputeWeeklyTrends(_app.Hub.Usage, DateTime.Today) : null;
         UpdateDonut(allItems, unit);
 
         string q = (SearchBox?.Text ?? "").Trim();
@@ -317,7 +323,11 @@ public partial class AppsPage : UserControl
         for (int i = 0; i < items.Count; i++)
         {
             var it = items[i];
-            string down = Format.Volume(it.Down, unit), up = Format.Volume(it.Up, unit), total = Format.Volume(it.Total, unit);
+            string down = Format.Volume(it.Down, unit), up = Format.Volume(it.Up, unit);
+            string trend = (weeklyTrends != null && weeklyTrends.TryGetValue(it.Name, out double tr))
+                ? (tr >= 0 ? $" ↑+{tr:0}%" : $" ↓{tr:0}%")
+                : "";
+            string total = Format.Volume(it.Total, unit) + trend;
             double share = max > 0 ? (double)it.Total / max : 0;
 
             UsageRowVm vm;

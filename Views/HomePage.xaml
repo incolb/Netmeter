@@ -7,7 +7,9 @@
         <StackPanel>
             <!-- Sarlavha + 1-klik Tezkor Rejimlar + #32 Tartiblash -->
             <DockPanel Margin="0,0,0,16">
-                <StackPanel Orientation="Horizontal" DockPanel.Dock="Right" VerticalAlignment="Center">
+                <StackPanel x:Name="HomeProQuickBar" Orientation="Horizontal" DockPanel.Dock="Right" VerticalAlignment="Center">
+                    <Button Style="{StaticResource PillButton}" Padding="9,7" FontSize="11.5" Margin="0,0,6,0"
+                            Click="OnOpenGadgetsClick" Content="🧩 Vidjetlar" ToolTip="#65 Ish stoli mini-vidjetlari (Spidometr, Shield, Top-3)" />
                     <Button Style="{StaticResource PillButton}" Padding="10,7" FontSize="12" Margin="0,0,8,0"
                             Click="OnCustomizeBentoClick" Content="⊞ Tartiblash" ToolTip="Bento kartochkalarni yashirish/ko'rsatish" />
                     <Button Style="{StaticResource PillButton}" Padding="12,7" FontSize="12" Margin="0,0,8,0"
@@ -28,7 +30,7 @@
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="1.1*" />
                     <ColumnDefinition Width="1.55*" />
-                    <ColumnDefinition Width="1.15*" />
+                    <ColumnDefinition x:Name="VpnCol" Width="1.15*" />
                 </Grid.ColumnDefinitions>
 
                 <!-- Tarmoq Salomatligi (0-100) -->
@@ -67,8 +69,8 @@
                     </StackPanel>
                 </Border>
 
-                <!-- VPN Qo'riqchisi & DNS Leak Test -->
-                <Border Grid.Column="2" Style="{StaticResource CardPanel}" Padding="18">
+                <!-- VPN Qo'riqchisi & DNS Leak Test (Advanced) -->
+                <Border x:Name="VpnGuardCard" Grid.Column="2" Style="{StaticResource CardPanel}" Padding="18">
                     <StackPanel>
                         <DockPanel Margin="0,0,0,10">
                             <Ellipse x:Name="VpnDot" DockPanel.Dock="Right" Width="10" Height="10" Fill="#64748B" VerticalAlignment="Center" />
@@ -89,8 +91,8 @@
                 </Border>
             </Grid>
 
-            <!-- Bento 2-qator: Fokus Pomodoro Detox + Tezkor Holat va Faol Ilovalar -->
-            <Grid Margin="0,0,0,12">
+            <!-- Bento 2-qator: Fokus Pomodoro Detox + Tezkor Holat va Faol Ilovalar (Advanced) -->
+            <Grid x:Name="BentoRow2" Margin="0,0,0,12">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="1.15*" />
                     <ColumnDefinition Width="1.65*" />

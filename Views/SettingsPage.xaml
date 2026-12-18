@@ -5,8 +5,28 @@
              xmlns:svc="clr-namespace:TrafficMonitor.Services">
     <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="0,0,12,0">
         <StackPanel MaxWidth="820" HorizontalAlignment="Left">
-            <TextBlock Style="{StaticResource PageTitle}" Margin="0,0,0,20"
+            <TextBlock Style="{StaticResource PageTitle}" Margin="0,0,0,14"
                        Text="{Binding [settings_title], Source={x:Static svc:Loc.Instance}}" />
+
+            <!-- Interfeys rejimi: Oddiy vs Advanced -->
+            <Border Style="{StaticResource CardPanel}" Padding="16,12" Margin="0,0,0,14">
+                <DockPanel>
+                    <Border DockPanel.Dock="Right" Style="{StaticResource SegContainer}" VerticalAlignment="Center">
+                        <StackPanel Orientation="Horizontal">
+                            <RadioButton x:Name="SetModeSimple" GroupName="expmode_set" Tag="Simple" Style="{StaticResource SegButton}"
+                                         Padding="14,6" Checked="OnChipChecked" Content="Oddiy" />
+                            <RadioButton x:Name="SetModeAdvanced" GroupName="expmode_set" Tag="Advanced" Style="{StaticResource SegButton}"
+                                         Padding="14,6" Checked="OnChipChecked" Content="Advanced (Pro)" />
+                        </StackPanel>
+                    </Border>
+                    <StackPanel VerticalAlignment="Center" Margin="0,0,14,0">
+                        <TextBlock Style="{StaticResource CardTitle}" Margin="0,0,0,2" Text="Interfeys rejimi (Oddiy / Advanced)" />
+                        <TextBlock Style="{StaticResource Hint}" Margin="0" TextWrapping="Wrap"
+                                   Text="Oddiy rejimda faqat eng asosiy trafik ko'rsatkichlari ko'rinadi; Advanced barcha 70+ pro vositalarni ochadi." />
+                    </StackPanel>
+                </DockPanel>
+            </Border>
+
             <v:SectionExpander x:Name="SecInterface" HeaderKey="set_interface" Glyph="&#xE790;">
                 <StackPanel>
                     <TextBlock Style="{StaticResource Label}" Margin="0,6,0,8"
@@ -364,6 +384,69 @@
                                        Text="Uzilish, yuklama tugashi va xavfsizlik hodisalarida minimalist tovush." />
                         </StackPanel>
                     </DockPanel>
+
+                    <!-- ==================== ADVANCED PRO SOZLAMALARI (#64..#69) ==================== -->
+                    <StackPanel x:Name="ProGeneralPanel">
+                        <DockPanel Margin="0,16,0,0">
+                            <CheckBox x:Name="GlobalHotkeysToggle" DockPanel.Dock="Right" Style="{StaticResource Toggle}" Click="OnToggleClick" />
+                            <StackPanel>
+                                <TextBlock Style="{StaticResource Label}" Margin="0" Text="⌨ Global Hotkeys (Ctrl+Alt+K / G / H)" />
+                                <TextBlock Style="{StaticResource Hint}" Margin="0,4,12,0" Text="Trayda yopiq turganda ham Kill Switch, Gaming va HUD ni boshqarish." />
+                            </StackPanel>
+                        </DockPanel>
+                        <DockPanel Margin="0,16,0,0">
+                            <CheckBox x:Name="LiveTrayMeterToggle" DockPanel.Dock="Right" Style="{StaticResource Toggle}" Click="OnToggleClick" />
+                            <StackPanel>
+                                <TextBlock Style="{StaticResource Label}" Margin="0" Text="📊 Jonli Tray Ikonka Indikatori (Live Tray Meter)" />
+                                <TextBlock Style="{StaticResource Hint}" Margin="0,4,12,0" Text="Windows tray belgisida real-vaqt ↓/↑ ustunchalar." />
+                            </StackPanel>
+                        </DockPanel>
+                        <DockPanel Margin="0,16,0,0">
+                            <CheckBox x:Name="AutoMonthlyArchiveToggle" DockPanel.Dock="Right" Style="{StaticResource Toggle}" Click="OnToggleClick" />
+                            <StackPanel>
+                                <TextBlock Style="{StaticResource Label}" Margin="0" Text="🗂 Avtomatik Oylik Hisobot Arxivi" />
+                                <TextBlock Style="{StaticResource Hint}" Margin="0,4,12,0" Text="Har oy boshida HTML hisobotni Documents\NetMeter-Reports ga saqlaydi." />
+                            </StackPanel>
+                        </DockPanel>
+
+                        <!-- #65 Ish stoli mini-vidjetlari -->
+                        <TextBlock Style="{StaticResource Label}" Margin="0,18,0,6" Text="🧩 Ish Stoli Mini-Vidjetlari (Desktop Gadgets)" />
+                        <WrapPanel>
+                            <Button Style="{StaticResource PillButton}" Margin="0,0,8,6" Click="OnToggleSpeedGadget" Content="⚡ Mini Spidometr" />
+                            <Button Style="{StaticResource PillButton}" Margin="0,0,8,6" Click="OnToggleShieldGadget" Content="🛡 DNS Shield Vidjeti" />
+                            <Button Style="{StaticResource PillButton}" Margin="0,0,8,6" Click="OnToggleTopAppsGadget" Content="📊 Top-3 Ilova Vidjeti" />
+                        </WrapPanel>
+
+                        <!-- #66 Maxsus Mavzu Studiyasi (Custom Theme Studio) -->
+                        <DockPanel Margin="0,16,0,6">
+                            <CheckBox x:Name="CustomThemeToggle" DockPanel.Dock="Right" Style="{StaticResource Toggle}" Click="OnToggleClick" />
+                            <TextBlock Style="{StaticResource Label}" Margin="0" VerticalAlignment="Center" Text="🎨 Maxsus Mavzu Studiyasi (.nmtheme)" />
+                        </DockPanel>
+                        <WrapPanel>
+                            <TextBox x:Name="CustomBgBox" Width="82" Padding="7,4" Margin="0,0,6,6" ToolTip="Fon HEX (#0D1117)" />
+                            <TextBox x:Name="CustomCardBox" Width="82" Padding="7,4" Margin="0,0,6,6" ToolTip="Karta HEX (#161B22)" />
+                            <TextBox x:Name="CustomAccentBox" Width="82" Padding="7,4" Margin="0,0,6,6" ToolTip="Aksent HEX (#38BDF8)" />
+                            <TextBox x:Name="CustomRadiusBox" Width="46" Padding="7,4" Margin="0,0,6,6" ToolTip="Radius (4..24)" />
+                            <Button Style="{StaticResource PillButton}" Padding="9,4" FontSize="11" Margin="0,0,6,6" Click="OnApplyCustomTheme" Content="Qo'llash" />
+                            <Button Style="{StaticResource PillButton}" Padding="9,4" FontSize="11" Margin="0,0,6,6" Click="OnExportThemeFile" Content="Eksport .nmtheme" />
+                            <Button Style="{StaticResource PillButton}" Padding="9,4" FontSize="11" Margin="0,0,0,6" Click="OnImportThemeFile" Content="Import" />
+                        </WrapPanel>
+
+                        <!-- #69 Telegram / Discord Webhook Bildirishnomalari -->
+                        <DockPanel Margin="0,16,0,6">
+                            <CheckBox x:Name="WebhookToggle" DockPanel.Dock="Right" Style="{StaticResource Toggle}" Click="OnToggleClick" />
+                            <TextBlock Style="{StaticResource Label}" Margin="0" VerticalAlignment="Center" Text="📲 Telegram / Discord Webhook Bildirishnomalari" />
+                        </DockPanel>
+                        <WrapPanel>
+                            <TextBox x:Name="TgTokenBox" Width="175" Padding="7,4" Margin="0,0,6,6" ToolTip="Telegram Bot Token" />
+                            <TextBox x:Name="TgChatBox" Width="100" Padding="7,4" Margin="0,0,6,6" ToolTip="Telegram Chat ID" />
+                            <TextBox x:Name="DiscordUrlBox" Width="175" Padding="7,4" Margin="0,0,6,6" ToolTip="Discord Webhook URL" />
+                            <Button Style="{StaticResource PillButton}" Padding="9,4" FontSize="11" Margin="0,0,6,6" Click="OnSaveWebhook" Content="Saqlash" />
+                            <Button Style="{StaticResource PillButton}" Padding="9,4" FontSize="11" Margin="0,0,0,6" Click="OnTestWebhook" Content="Test yuborish" />
+                        </WrapPanel>
+                        <TextBlock x:Name="WebhookStatusText" FontSize="11" Foreground="{DynamicResource TextSecondary}" />
+                    </StackPanel>
+
                     <DockPanel Margin="0,20,0,0">
                         <CheckBox x:Name="AutoUpdateToggle" DockPanel.Dock="Right" Style="{StaticResource Toggle}"
                                   VerticalAlignment="Center" Click="OnToggleClick" />

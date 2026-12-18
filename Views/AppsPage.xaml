@@ -70,7 +70,7 @@
         <Border x:Name="Top5Card" Grid.Row="3" Style="{StaticResource CardPanel}" Padding="16,12" Margin="0,0,0,12">
             <StackPanel>
                 <DockPanel Margin="0,0,0,6">
-                    <Border DockPanel.Dock="Right" Style="{StaticResource SegContainer}">
+                    <Border x:Name="AppChartModeBox" DockPanel.Dock="Right" Style="{StaticResource SegContainer}">
                         <StackPanel Orientation="Horizontal">
                             <RadioButton x:Name="ChartDonutBtn" GroupName="appchart" Style="{StaticResource SegButton}"
                                          Padding="9,4" FontSize="11" IsChecked="True" Checked="OnChartTypeChanged" Content="Donut" />

@@ -37,10 +37,22 @@ public sealed class GeoFirewallService
     private readonly object _lock = new();
     private readonly HashSet<string> _blockedCountries = new(StringComparer.OrdinalIgnoreCase);
     private volatile HashSet<string> _blockedSnap = new(StringComparer.OrdinalIgnoreCase);
+    private volatile bool _whitelistMode;
+    private volatile HashSet<string> _allowedSnap = new(StringComparer.OrdinalIgnoreCase);
 
     public GeoFirewallService(NetMeterDb? db = null) => _db = db;
 
-    public bool HasBlockedCountries => _blockedSnap.Count > 0;
+    public bool HasBlockedCountries => _whitelistMode || _blockedSnap.Count > 0;
+
+    /// <summary>#48 Geo-Fence Oq Ro'yxat (Allowlist) rejimi.</summary>
+    public void ConfigureWhitelist(bool enabled, string allowedCsv)
+    {
+        var set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (string c in (allowedCsv ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+            if (c.Length == 2) set.Add(c.ToUpperInvariant());
+        _allowedSnap = set;
+        _whitelistMode = enabled && set.Count > 0;
+    }
 
     public void Load()
     {
@@ -97,11 +109,16 @@ public sealed class GeoFirewallService
 
     public bool IsIpBlocked(string ip)
     {
+        if (string.IsNullOrEmpty(ip)) return false;
+        string? cc = _ipCountry.TryGetValue(ip, out string? cached) ? cached : QuickPrefixCountry(ip);
+        if (_whitelistMode)
+        {
+            if (string.IsNullOrEmpty(cc)) return false;
+            return !_allowedSnap.Contains(cc);
+        }
         var blocked = _blockedSnap;
-        if (blocked.Count == 0 || string.IsNullOrEmpty(ip)) return false;
-        if (_ipCountry.TryGetValue(ip, out string? cc) && blocked.Contains(cc)) return true;
-        string? guess = QuickPrefixCountry(ip);
-        return guess != null && blocked.Contains(guess);
+        if (blocked.Count == 0 || string.IsNullOrEmpty(cc)) return false;
+        return blocked.Contains(cc);
     }
 
     public void RegisterIpCountry(string ip, string countryCode)

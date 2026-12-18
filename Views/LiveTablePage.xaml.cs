@@ -182,8 +182,10 @@ public partial class LiveTablePage : UserControl
     private readonly HashSet<string> _iconLoading = new(StringComparer.OrdinalIgnoreCase);
     private readonly List<string> _pinnedKeys = new(); // #6 Pinned Watchlist (max 3)
     private readonly List<(DateTime At, BackendSnapshot Snap)> _dvrFrames = new(); // #8 60s DVR
+    private readonly ProcessResourceMonitor _procRes = new(); // #63 CPU% & RAM MB
     private int _dvrBackSeconds; // 0 = live
-    private string _viewMode = "Table"; // Table, Bubbles, Treemap, Sankey, Packets
+    private int _protoTick;
+    private string _viewMode = "Table"; // Table, Bubbles, Treemap, Sankey, City3D, EKG, Packets
 
     private string _scope = "All";       // All, Apps, Platforms, Sites
     private string _sortBy = "Rate";     // Rate, Down, Up, Peak, Session, Today, Share, Name
@@ -222,7 +224,28 @@ public partial class LiveTablePage : UserControl
         };
     }
 
-    private void OnSettingsChanged() => Refresh(pushSpark: false);
+    private void OnSettingsChanged()
+    {
+        ApplyModeUi();
+        Refresh(pushSpark: false);
+    }
+
+    private void ApplyModeUi()
+    {
+        bool adv = _app.Settings.IsAdvanced;
+        var v = adv ? Visibility.Visible : Visibility.Collapsed;
+        if (ProViewModeBar != null) ProViewModeBar.Visibility = v;
+        if (ProDvrProtoPanel != null) ProDvrProtoPanel.Visibility = v;
+        if (DetailIntelBtn != null) DetailIntelBtn.Visibility = v;
+        if (!adv && _viewMode != "Table")
+        {
+            _viewMode = "Table";
+            ViewTable.IsChecked = true;
+            LiveList.Visibility = Visibility.Visible;
+            BubbleTreemap.Visibility = SankeyView.Visibility = City3dView.Visibility = EkgPulseView.Visibility = PacketsList.Visibility = Visibility.Collapsed;
+            _dvrBackSeconds = 0;
+        }
+    }
     private void OnLocChanged(object? sender, PropertyChangedEventArgs e)
     {
         UpdatePauseButton();
@@ -264,6 +287,7 @@ public partial class LiveTablePage : UserControl
     private void Refresh(bool pushSpark)
     {
         if (_loading || (_paused && pushSpark)) return;
+        ApplyModeUi();
 
         var status = _app.MonitorStatus;
         AdminBanner.Visibility = status.Active ? Visibility.Collapsed : Visibility.Visible;
@@ -465,6 +489,24 @@ public partial class LiveTablePage : UserControl
             }
             SankeyView.SetLinks(links);
         }
+        else if (_viewMode == "City3D")
+        {
+            var blds = list.Where(r => r.TotalBps >= 1 || r.TodayTotal > 0).Take(12)
+                .Select(r => new CityBuilding(r.Display, r.TotalBps >= 1 ? r.TotalBps : Math.Max(1, r.TodayTotal / 3600.0),
+                    r.TotalBps >= 1 ? Format.Speed(r.TotalBps, su) : r.TodayText, r.Blocked))
+                .ToList();
+            City3dView.SetItems(blds);
+        }
+        else if (_viewMode == "EKG")
+        {
+            var cards = list.Where(r => r.IsApp).Take(6).Select(r =>
+            {
+                var res = _procRes.Get(r.Name);
+                return new EkgPulseCard(r.Display, r.TotalBps >= 1 ? Format.Speed(r.TotalBps, su) : "0 B/s",
+                    $"CPU {res.CpuPercent:0.#}% · RAM {res.RamMb:0} MB", r.SparkSamples ?? Array.Empty<double>(), r.IsActive);
+            }).ToList();
+            EkgPulseView.SetCards(cards);
+        }
         else if (_viewMode == "Packets")
         {
             var pkts = (snap?.RecentPackets ?? new()).Select(p => new
@@ -479,6 +521,16 @@ public partial class LiveTablePage : UserControl
                 p.Action
             }).ToList();
             PacketsList.ItemsSource = pkts;
+        }
+
+        // #45 Protokollar bo'yicha jonli ulush (har 4 soniyada)
+        if (_app.Settings.IsAdvanced && ++_protoTick % 4 == 1)
+        {
+            _ = Task.Run(() =>
+            {
+                var slices = ProtocolMixAnalyzer.Analyze(_app.Backend.GetConnections());
+                Dispatcher.InvokeAsync(() => ProtocolMixBar?.SetSlices(slices));
+            });
         }
     }
 
@@ -518,6 +570,8 @@ public partial class LiveTablePage : UserControl
         LiveList.Visibility = m == "Table" ? Visibility.Visible : Visibility.Collapsed;
         BubbleTreemap.Visibility = m is "Bubbles" or "Treemap" ? Visibility.Visible : Visibility.Collapsed;
         SankeyView.Visibility = m == "Sankey" ? Visibility.Visible : Visibility.Collapsed;
+        City3dView.Visibility = m == "City3D" ? Visibility.Visible : Visibility.Collapsed;
+        EkgPulseView.Visibility = m == "EKG" ? Visibility.Visible : Visibility.Collapsed;
         PacketsList.Visibility = m == "Packets" ? Visibility.Visible : Visibility.Collapsed;
         Refresh(pushSpark: false);
     }
@@ -637,11 +691,19 @@ public partial class LiveTablePage : UserControl
             ? ""
             : (row.IsApp ? $"→ {row.Related}" : $"← {row.Related}");
 
+        string extraPro = "";
+        if (_app.Settings.IsAdvanced && row.IsApp)
+        {
+            var res = _procRes.Get(row.Name);
+            var sig = SignatureAuditService.Verify(row.Path);
+            extraPro = $"  ·  CPU {res.CpuPercent:0.#}% · RAM {res.RamMb:0} MB  ·  {sig.BadgeText}";
+        }
+
         DetailMetricsText.Text =
             $"▼ {Format.Speed(row.DownBps, su)}  ·  ▲ {Format.Speed(row.UpBps, su)}  ·  " +
             $"{Loc.T("live_peak")}: {Format.Speed(row.PeakBps, su)}  ·  " +
             $"{Loc.T("lt_col_session")}: {Format.Volume(row.SessionTotal, vu)} (▼{Format.Volume(row.SessionDown, vu)} ▲{Format.Volume(row.SessionUp, vu)})  ·  " +
-            $"{Loc.T("today")}: {Format.Volume(row.TodayTotal, vu)}";
+            $"{Loc.T("today")}: {Format.Volume(row.TodayTotal, vu)}{extraPro}";
 
         // #1 Kengayuvchi ichki bog'lanishlar (domenlar / ilovalar)
         if (row.Children.Count > 0)
@@ -763,4 +825,21 @@ public partial class LiveTablePage : UserControl
     }
 
     private void OnRestartAdmin(object sender, RoutedEventArgs e) => _app.RestartAsAdmin();
+
+    // #51 IP / Domen Tezkor Whois + Abuse Razvedka
+    private async void OnDetailWhoisClick(object sender, RoutedEventArgs e)
+    {
+        if (LiveList.SelectedItem is not LiveMonitorRowVm row) return;
+        string query = row.IsApp
+            ? (row.Children.FirstOrDefault()?.Split(' ')[0] ?? PlatformCatalog.DomainOf(row.Related ?? "") ?? "")
+            : (row.Kind == "Platform" ? PlatformCatalog.DomainOf(row.Name) ?? row.Name : row.Name);
+        if (string.IsNullOrWhiteSpace(query))
+        {
+            MessageBox.Show("Tekshirish uchun faol domen yoki IP topilmadi.", "Whois", MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
+        var intel = await IpIntelService.LookupAsync(query);
+        string msg = $"🔎 WHOIS & ABUSE: {intel.Query}\n\nIP: {intel.Ip}\nJoylashuv: {intel.Country}, {intel.City}\nISP: {intel.Isp}\nTashkilot: {intel.Org}\nASN: {intel.Asn}\nXavf darajasi: {intel.RiskLevel}\nIzoh: {intel.Note}";
+        MessageBox.Show(msg, $"Razvedka — {query}", MessageBoxButton.OK, MessageBoxImage.Information);
+    }
 }

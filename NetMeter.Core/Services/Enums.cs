@@ -46,4 +46,8 @@ public enum LimiterProfile { Normal, Gaming, Work, Strict }
 [JsonConverter(typeof(JsonStringEnumConverter))]
 public enum WindowBackdrop { Default, Mica, Acrylic }
 
+/// <summary>Interfeys murakkablik darajasi: Oddiy (faqat asosiy trafik ko'rsatkichlari) vs Kengaytirilgan (barcha pro modullar).</summary>
+[JsonConverter(typeof(JsonStringEnumConverter))]
+public enum UiExperienceMode { Simple, Advanced }
+
 public enum DashboardPage { Home, Stats, Apps, LiveTable, Live, Connections, Shield, Radar, Security, Speed, Limiter, Settings }
