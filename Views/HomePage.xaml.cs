@@ -56,6 +56,7 @@ public partial class HomePage : UserControl
         double curU = uArr.Length > 0 ? uArr[^1] : 0;
         HomeDownText.Text = "↓ " + Format.Speed(curD, unit);
         HomeUpText.Text = "↑ " + Format.Speed(curU, unit);
+        HomeTacho?.Update(curD + curU, unit, _app.Settings.LinkCapacityDownMbps);
 
         var snap = _app.LatestSnapshot;
         bool online = snap?.IsOnline ?? true;
@@ -110,8 +111,53 @@ public partial class HomePage : UserControl
             : Loc.T("empty");
 
         UpdateFocusTick();
+        ApplyHiddenBentoCards();
 
         if (++_ticks % 6 == 0) _ = RefreshSlowAsync();
+    }
+
+    private void ApplyHiddenBentoCards()
+    {
+        var hidden = (_app.Settings.HiddenHomeCards ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries)
+            .Select(x => x.Trim()).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        if (TachoCard != null) TachoCard.Visibility = hidden.Contains("Tachometer") ? Visibility.Collapsed : Visibility.Visible;
+        if (StreamCard != null) StreamCard.Visibility = hidden.Contains("Stream") ? Visibility.Collapsed : Visibility.Visible;
+        if (InsightsCard != null) InsightsCard.Visibility = hidden.Contains("Insights") ? Visibility.Collapsed : Visibility.Visible;
+    }
+
+    // #32 Moslanuvchan Bento Boshqaruv Markazi
+    private void OnCustomizeBentoClick(object sender, RoutedEventArgs e)
+    {
+        var cur = (_app.Settings.HiddenHomeCards ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries)
+            .Select(x => x.Trim()).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var dlg = new Window
+        {
+            Title = "Bento tartiblash",
+            Width = 310, SizeToContent = SizeToContent.Height,
+            ResizeMode = ResizeMode.NoResize, WindowStartupLocation = WindowStartupLocation.CenterOwner,
+            Owner = Window.GetWindow(this), ShowInTaskbar = false
+        };
+        dlg.SetResourceReference(BackgroundProperty, "Bg");
+        dlg.SetResourceReference(ForegroundProperty, "TextPrimary");
+        var sp = new StackPanel { Margin = new Thickness(18) };
+        var cbTacho = new CheckBox { Content = "Jonli Spidometr kartasi", IsChecked = !cur.Contains("Tachometer"), Margin = new Thickness(0, 0, 0, 8) };
+        var cbStream = new CheckBox { Content = "Strim & Qo'ng'iroq tayyorligi", IsChecked = !cur.Contains("Stream"), Margin = new Thickness(0, 0, 0, 8) };
+        var cbIns = new CheckBox { Content = "Tarmoq Maslahatchisi (Insights)", IsChecked = !cur.Contains("Insights"), Margin = new Thickness(0, 0, 0, 12) };
+        var save = new Button { Content = "Saqlash", Style = (Style)FindResource("PillButton"), HorizontalAlignment = HorizontalAlignment.Right };
+        save.Click += (_, _) =>
+        {
+            var h = new List<string>();
+            if (cbTacho.IsChecked != true) h.Add("Tachometer");
+            if (cbStream.IsChecked != true) h.Add("Stream");
+            if (cbIns.IsChecked != true) h.Add("Insights");
+            _app.Settings.HiddenHomeCards = string.Join(",", h);
+            _app.Settings.Commit();
+            ApplyHiddenBentoCards();
+            dlg.Close();
+        };
+        sp.Children.Add(cbTacho); sp.Children.Add(cbStream); sp.Children.Add(cbIns); sp.Children.Add(save);
+        dlg.Content = sp;
+        dlg.ShowDialog();
     }
 
     private async Task RefreshSlowAsync()
@@ -121,6 +167,8 @@ public partial class HomePage : UserControl
             var auto = await Task.Run(() => _app.Backend.GetAutopilotStatus()).ConfigureAwait(false);
             var lan = await Task.Run(() => _app.Backend.GetLanDevices()).ConfigureAwait(false);
             var anom = await Task.Run(() => _app.Backend.GetAnomalies()).ConfigureAwait(false);
+            var speedTests = await Task.Run(() => new SpeedHistoryStore(NetMeterDb.Default).Recent(5)).ConfigureAwait(false);
+            var idleItems = await Task.Run(() => new IdleUsageStore(NetMeterDb.Default).GetRange(DateTime.Today.AddDays(-2), DateTime.Today)).ConfigureAwait(false);
             await Dispatcher.InvokeAsync(() =>
             {
                 _syncing = true;
@@ -136,6 +184,53 @@ public partial class HomePage : UserControl
 
                     HomeLanVal.Text = lan.Count > 0 ? $"{lan.Count}" : "Scan";
                     HomeWatchVal.Text = anom.Count.ToString();
+
+                    // #14 Strim & Qo'ng'iroq tayyorligi
+                    var lastT = speedTests.FirstOrDefault();
+                    double dMbps = lastT?.DownMbps ?? _app.Settings.LinkCapacityDownMbps;
+                    double uMbps = lastT?.UpMbps ?? _app.Settings.LinkCapacityUpMbps;
+                    double ping = lastT?.PingMs ?? 25;
+                    var sr = AdvancedAnalyticsService.EvaluateStreamReadiness(dMbps, uMbps, ping);
+                    SetBadge(Badge4k, Badge4kText, "4K HDR", sr.Ready4kHdr);
+                    SetBadge(Badge1080, Badge1080Text, "1080p60", sr.Ready1080p60);
+                    SetBadge(BadgeZoom, BadgeZoomText, "Zoom HD", sr.ReadyZoomHd);
+                    SetBadge(BadgeCloud, BadgeCloudText, "Cloud Gaming", sr.ReadyCloudGaming);
+                    StreamSummaryText.Text = $"{sr.Summary} ({dMbps:0.#}↓ / {uMbps:0.#}↑ Mbps · {ping:0} ms)";
+
+                    // #38 Lokal Tarmoq Maslahatchisi
+                    var snap = _app.LatestSnapshot;
+                    if (snap != null && InsightsPanel != null)
+                    {
+                        var todayApps = _app.Hub.Usage.Range(DateTime.Today, DateTime.Today).Apps;
+                        var insights = AdvancedAnalyticsService.GenerateSmartInsights(snap, todayApps, idleItems, _app.Settings);
+                        InsightsPanel.Children.Clear();
+                        foreach (var ins in insights.Take(3))
+                        {
+                            var row = new DockPanel { Margin = new Thickness(0, 0, 0, 6) };
+                            var btn = new Button
+                            {
+                                Content = ins.ActionLabel,
+                                Style = (Style)FindResource("PillButton"),
+                                Padding = new Thickness(8, 3, 8, 3),
+                                FontSize = 10.5,
+                                VerticalAlignment = VerticalAlignment.Center
+                            };
+                            DockPanel.SetDock(btn, Dock.Right);
+                            btn.Click += (_, _) => ExecuteInsightAction(ins);
+                            var txt = new TextBlock
+                            {
+                                Text = $"{ins.Title} — {ins.Detail}",
+                                FontSize = 11,
+                                TextWrapping = TextWrapping.Wrap,
+                                VerticalAlignment = VerticalAlignment.Center,
+                                Margin = new Thickness(0, 0, 8, 0)
+                            };
+                            txt.SetResourceReference(TextBlock.ForegroundProperty, "TextSecondary");
+                            row.Children.Add(btn);
+                            row.Children.Add(txt);
+                            InsightsPanel.Children.Add(row);
+                        }
+                    }
                 }
                 finally { _syncing = false; }
             });
@@ -258,4 +353,38 @@ public partial class HomePage : UserControl
     private void OnGoShieldClick(object sender, MouseButtonEventArgs e) => (Window.GetWindow(this) as AppWindow)?.Navigate(DashboardPage.Shield);
     private void OnGoRadarClick(object sender, MouseButtonEventArgs e) => (Window.GetWindow(this) as AppWindow)?.Navigate(DashboardPage.Radar);
     private void OnGoSecurityClick(object sender, MouseButtonEventArgs e) => (Window.GetWindow(this) as AppWindow)?.Navigate(DashboardPage.Security);
+
+    private static void SetBadge(Border b, TextBlock t, string label, bool ok)
+    {
+        t.Text = (ok ? "✓ " : "✕ ") + label;
+        b.Background = new SolidColorBrush(ok ? Color.FromArgb(40, 16, 185, 129) : Color.FromArgb(30, 148, 163, 184));
+        t.Foreground = new SolidColorBrush(ok ? Color.FromRgb(16, 185, 129) : Color.FromRgb(148, 163, 184));
+    }
+
+    private void ExecuteInsightAction(SmartInsightItem ins)
+    {
+        var win = Window.GetWindow(this) as AppWindow;
+        switch (ins.ActionKind)
+        {
+            case "Throttle1M":
+                _ = Task.Run(() => _app.Backend.UpsertRule(new LimitRule { App = ins.Target, DownloadCapBps = 1024 * 1024, UploadCapBps = 1024 * 1024, Enabled = true }));
+                break;
+            case "OpenLimiter":
+                win?.NavigateToLimiterApp(ins.Target);
+                break;
+            case "EnableShield":
+                _ = Task.Run(() => { var cfg = _app.Backend.GetShieldSnapshot().Config.Clone(); cfg.Enabled = true; _app.Backend.UpdateShieldConfig(cfg); });
+                break;
+            case "EnableAntiBufferbloat":
+                _app.Settings.AntiBufferbloatEnabled = true;
+                _app.Settings.Commit();
+                break;
+            case "OpenApps":
+                win?.Navigate(DashboardPage.Apps);
+                break;
+            default:
+                win?.Navigate(DashboardPage.LiveTable);
+                break;
+        }
+    }
 }

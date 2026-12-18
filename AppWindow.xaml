@@ -8,6 +8,16 @@
         Background="{DynamicResource Bg}" Foreground="{DynamicResource TextPrimary}"
         FontFamily="{DynamicResource UiFontFamily}" UseLayoutRounding="True">
     <Grid>
+        <!-- #31 Breathing Glass: trafik yuklamasiga sezgir mayin fon nuri -->
+        <Border x:Name="BreathingGlowLayer" IsHitTestVisible="False" Opacity="0">
+            <Border.Background>
+                <RadialGradientBrush Center="0.82,0.12" GradientOrigin="0.82,0.12" RadiusX="0.65" RadiusY="0.55">
+                    <GradientStop Color="#4038BDF8" Offset="0" />
+                    <GradientStop Color="#1410B981" Offset="0.55" />
+                    <GradientStop Color="#00000000" Offset="1" />
+                </RadialGradientBrush>
+            </Border.Background>
+        </Border>
         <Grid x:Name="LayoutRoot" RenderTransformOrigin="0.5,0.5">
             <Grid.RenderTransform>
                 <ScaleTransform x:Name="RootScale" ScaleX="1" ScaleY="1" />
@@ -68,8 +78,12 @@
                             </StackPanel>
                         </Border>
 
-                        <Button x:Name="ThemeBtn" Style="{StaticResource IconButton}"
-                                HorizontalAlignment="Left" Margin="2,0,0,0" Click="OnThemeClick" />
+                        <StackPanel Orientation="Horizontal" Margin="2,0,0,0">
+                            <Button x:Name="ThemeBtn" Style="{StaticResource IconButton}" Click="OnThemeClick" />
+                            <Button x:Name="SplitBtn" Style="{StaticResource IconButton}" Margin="6,0,0,0"
+                                    Content="&#xE76B;" ToolTip="Split View (Ctrl+\): Ikki bo'lim yonma-yon"
+                                    Click="OnToggleSplitView" />
+                        </StackPanel>
                     </StackPanel>
 
                     <ScrollViewer VerticalScrollBarVisibility="Auto">
@@ -127,7 +141,36 @@
                 </DockPanel>
             </Border>
 
-            <ContentControl x:Name="PageHost" Grid.Column="1" Margin="30,24,30,22" IsTabStop="False" />
+            <Grid Grid.Column="1" Margin="26,22,26,20">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition x:Name="SplitGapCol" Width="0" />
+                    <ColumnDefinition x:Name="SecondaryCol" Width="0" />
+                </Grid.ColumnDefinitions>
+
+                <ContentControl x:Name="PageHost" Grid.Column="0" IsTabStop="False" />
+
+                <!-- #34 Split-View ikkinchi yonma-yon panel -->
+                <Border x:Name="SecondaryHostBorder" Grid.Column="2" Visibility="Collapsed"
+                        BorderBrush="{DynamicResource CardBorder}" BorderThickness="1,0,0,0" Padding="18,0,0,0">
+                    <DockPanel>
+                        <DockPanel DockPanel.Dock="Top" Margin="0,0,0,10">
+                            <Button DockPanel.Dock="Right" Style="{StaticResource PillButton}" Content="✕"
+                                    Padding="8,3" FontSize="11" Click="OnToggleSplitView" />
+                            <ComboBox x:Name="SecondaryPageBox" Width="170" HorizontalAlignment="Left"
+                                      SelectionChanged="OnSecondaryPageChanged">
+                                <ComboBoxItem Content="NetLimiter" Tag="Limiter" />
+                                <ComboBoxItem Content="Kiber &amp; Avto" Tag="Security" />
+                                <ComboBoxItem Content="Jonli" Tag="Live" />
+                                <ComboBoxItem Content="Ulanishlar" Tag="Connections" />
+                                <ComboBoxItem Content="DNS Qalqon" Tag="Shield" />
+                                <ComboBoxItem Content="Jonli jadval" Tag="LiveTable" />
+                            </ComboBox>
+                        </DockPanel>
+                        <ContentControl x:Name="PageHostSecondary" IsTabStop="False" />
+                    </DockPanel>
+                </Border>
+            </Grid>
         </Grid>
 
         <!-- Yuklanish qoplamasi: aylanuvchi belgi (animatsiyalar yoqilgan bo'lsa) -->

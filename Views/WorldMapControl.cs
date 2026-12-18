@@ -38,11 +38,18 @@ public sealed class WorldMapControl : FrameworkElement
     private List<GeoCountryPoint> _points = new();
     private List<CountryHit> _hits = new();
     private string? _hoverCode;
+    private double _zoom = 1.0;
+    private double _panX, _panY;
+    private bool _dragging;
+    private Point _dragStart;
+    private double _panStartX, _panStartY;
 
     public event Action<GeoCountryPoint>? CountryClicked;
+    public event Action<GeoCountryPoint>? CountryInspected;
 
     public WorldMapControl()
     {
+        ClipToBounds = true;
         Cursor = Cursors.Hand;
         _anim.Tick += (_, _) => { _phase = (_phase + 0.015) % 1.0; InvalidateVisual(); };
         Loaded += (_, _) => { if (Motion.Enabled) _anim.Start(); };
@@ -50,18 +57,53 @@ public sealed class WorldMapControl : FrameworkElement
         IsVisibleChanged += (_, _) => { if (IsVisible && IsLoaded && Motion.Enabled) _anim.Start(); else _anim.Stop(); };
     }
 
+    public void ResetZoom() { _zoom = 1.0; _panX = 0; _panY = 0; InvalidateVisual(); }
+
     public void SetPoints(List<GeoCountryPoint> pts)
     {
         _points = pts;
         InvalidateVisual();
     }
 
+    protected override void OnMouseWheel(MouseWheelEventArgs e)
+    {
+        double factor = e.Delta > 0 ? 1.2 : 0.84;
+        double next = Math.Clamp(_zoom * factor, 1.0, 4.5);
+        if (Math.Abs(next - _zoom) > 0.01)
+        {
+            _zoom = next;
+            if (_zoom <= 1.01) { _panX = 0; _panY = 0; }
+            InvalidateVisual();
+        }
+        e.Handled = true;
+        base.OnMouseWheel(e);
+    }
+
+    protected override void OnMouseLeftButtonDown(MouseButtonEventArgs e)
+    {
+        if (e.ClickCount == 2) { ResetZoom(); return; }
+        _dragging = true;
+        _dragStart = e.GetPosition(this);
+        _panStartX = _panX;
+        _panStartY = _panY;
+        CaptureMouse();
+        base.OnMouseLeftButtonDown(e);
+    }
+
     protected override void OnMouseMove(MouseEventArgs e)
     {
         Point p = e.GetPosition(this);
+        if (_dragging && _zoom > 1.01)
+        {
+            var d = p - _dragStart;
+            _panX = Math.Clamp(_panStartX + d.X, -ActualWidth * (_zoom - 1) * 0.6, ActualWidth * (_zoom - 1) * 0.6);
+            _panY = Math.Clamp(_panStartY + d.Y, -ActualHeight * (_zoom - 1) * 0.6, ActualHeight * (_zoom - 1) * 0.6);
+            InvalidateVisual();
+            return;
+        }
         string? found = null;
         foreach (var h in _hits)
-            if ((p - h.Pos).Length <= 14) { found = h.Point.Code; break; }
+            if ((p - h.Pos).Length <= 15) { found = h.Point.Code; break; }
         if (found != _hoverCode) { _hoverCode = found; InvalidateVisual(); }
         base.OnMouseMove(e);
     }
@@ -71,16 +113,29 @@ public sealed class WorldMapControl : FrameworkElement
     protected override void OnMouseLeftButtonUp(MouseButtonEventArgs e)
     {
         Point p = e.GetPosition(this);
-        foreach (var h in _hits)
-            if ((p - h.Pos).Length <= 14) { CountryClicked?.Invoke(h.Point); return; }
+        bool moved = _dragging && (p - _dragStart).Length > 6;
+        _dragging = false;
+        if (IsMouseCaptured) ReleaseMouseCapture();
+        if (!moved)
+        {
+            foreach (var h in _hits)
+                if ((p - h.Pos).Length <= 15)
+                {
+                    CountryInspected?.Invoke(h.Point);
+                    CountryClicked?.Invoke(h.Point);
+                    return;
+                }
+        }
         base.OnMouseLeftButtonUp(e);
     }
 
-    private static Point Project(double lon, double lat, double w, double h)
+    private Point Project(double lon, double lat, double w, double h)
     {
-        double x = (lon + 180.0) / 360.0 * (w - 24) + 12;
-        double y = (82.0 - lat) / 145.0 * (h - 24) + 12;
-        return new Point(x, Math.Clamp(y, 10, h - 10));
+        double bx = (lon + 180.0) / 360.0 * (w - 24) + 12;
+        double by = (82.0 - lat) / 145.0 * (h - 24) + 12;
+        double x = (bx - w / 2) * _zoom + w / 2 + _panX;
+        double y = (by - h / 2) * _zoom + h / 2 + _panY;
+        return new Point(x, y);
     }
 
     protected override void OnRender(DrawingContext dc)
@@ -164,5 +219,11 @@ public sealed class WorldMapControl : FrameworkElement
                 10, prim, dpi);
             dc.DrawText(ft, new Point(dst.X + 8, dst.Y - ft.Height / 2));
         }
+
+        // #18 Zoom/Pan holat nishonchasi
+        string zHint = _zoom > 1.02 ? $"Zoom {_zoom:0.0}x · 2x klik: tiklash" : "G'ildirak: Zoom · Sudrash: Pan";
+        var zft = new FormattedText(zHint, CultureInfo.CurrentUICulture, FlowDirection.LeftToRight,
+            new Typeface("Segoe UI"), 9.5, new SolidColorBrush(Color.FromArgb(165, 148, 163, 184)), dpi);
+        dc.DrawText(zft, new Point(w - zft.Width - 10, h - zft.Height - 6));
     }
 }

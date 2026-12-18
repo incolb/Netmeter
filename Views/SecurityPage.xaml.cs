@@ -80,6 +80,21 @@ public partial class SecurityPage : UserControl
             AnomaliesList.ItemsSource = anoms.Select(a => new AnomalyRowVm(a)).ToList();
             WatchEmpty.Visibility = anoms.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
 
+            // #22 ARP Spoofing / Evil Twin + #19 HTTP:80 & TLS Shifrlash Auditi
+            var arp = await Task.Run(() => _app.Backend.CheckArpGuardNow());
+            ArpStatusText.Text = arp.Safe ? "✓ " + arp.AlertMessage : "⚠ " + arp.AlertMessage;
+            ArpStatusText.Foreground = new SolidColorBrush(arp.Safe ? Color.FromRgb(0x10, 0xB9, 0x81) : Color.FromRgb(0xF4, 0x3F, 0x5E));
+            ArpDetailText.Text = $"Gateway: {arp.GatewayIp} ({arp.GatewayMac})  ·  Wi-Fi: {(string.IsNullOrEmpty(arp.ActiveSsid) ? "Ethernet/LAN" : $"{arp.ActiveSsid} [{arp.ActiveBssid}]")}";
+
+            var conns = await Task.Run(() => _app.Backend.GetConnections());
+            var encRep = EncryptionAuditService.Evaluate(conns);
+            TlsScoreText.Text = $"{encRep.HygieneScore}%";
+            TlsScoreText.Foreground = new SolidColorBrush(encRep.HygieneScore >= 85 ? Color.FromRgb(0x10, 0xB9, 0x81) : Color.FromRgb(0xFB, 0x92, 0x3C));
+            TlsSummaryText.Text = $"Shifrlangan (TLS/443): {encRep.EncryptedCount}  ·  Ochiq (HTTP:80/FTP): {encRep.PlaintextCount}  ·  Jami: {encRep.TotalConnections}";
+            TlsInsecureListText.Text = encRep.InsecureItems.Count > 0
+                ? "Ochiq ulanishlar: " + string.Join(" · ", encRep.InsecureItems.Take(5).Select(x => $"{x.App} -> {x.Remote} ({x.Protocol})"))
+                : "Barcha tashqi ulanishlar xavfsiz shifrlangan.";
+
             var ap = await Task.Run(() => _app.Backend.GetAutopilotStatus());
             _syncing = true;
             try
@@ -117,6 +132,10 @@ public partial class SecurityPage : UserControl
         try { await RefreshAllAsync(); }
         finally { RefreshMapBtn.IsEnabled = true; }
     }
+
+    private void OnResetMapZoomClick(object sender, RoutedEventArgs e) => WorldMap.ResetZoom();
+
+    private async void OnCheckArpGuardClick(object sender, RoutedEventArgs e) => await RefreshAllAsync();
 
     private void OnToggleCountryBlockClick(object sender, RoutedEventArgs e)
     {

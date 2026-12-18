@@ -11,6 +11,9 @@ namespace TrafficMonitor.Services;
 /// </summary>
 public static class ThemeManager
 {
+    public static bool IsMonochrome =>
+        Application.Current is App app && app.Settings?.Style == UiStyle.Monochrome;
+
     public static void Apply(AppSettings s)
     {
         var t = StyleCatalog.Get(s.Style, s.Theme);

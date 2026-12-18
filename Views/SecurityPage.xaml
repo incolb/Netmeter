@@ -25,8 +25,12 @@
                 <Border Style="{StaticResource CardPanel}" Padding="18" Margin="0,0,0,14">
                     <StackPanel>
                         <DockPanel Margin="0,0,0,10">
-                            <Button x:Name="RefreshMapBtn" DockPanel.Dock="Right" Style="{StaticResource PillButton}"
-                                    Click="OnRefreshMapClick" Content="{Binding [conn_refresh], Source={x:Static svc:Loc.Instance}}" />
+                            <StackPanel Orientation="Horizontal" DockPanel.Dock="Right">
+                                <Button Style="{StaticResource PillButton}" Margin="0,0,6,0" Padding="10,5" FontSize="11.5"
+                                        Click="OnResetMapZoomClick" Content="🔍 1x" />
+                                <Button x:Name="RefreshMapBtn" Style="{StaticResource PillButton}"
+                                        Click="OnRefreshMapClick" Content="{Binding [conn_refresh], Source={x:Static svc:Loc.Instance}}" />
+                            </StackPanel>
                             <TextBlock Style="{StaticResource CardTitle}" Margin="0" VerticalAlignment="Center"
                                        Text="{Binding [sec_geo_title], Source={x:Static svc:Loc.Instance}}" />
                         </DockPanel>
@@ -64,8 +68,43 @@
                 </Border>
             </StackPanel>
 
-            <!-- TAB 2: NIGHT WATCH ANOMALIYA DETEKTORI -->
+            <!-- TAB 2: NIGHT WATCH ANOMALIYA + #22 ARP/EVIL-TWIN + #19 HTTP:80 SHIFRLASH AUDITI -->
             <StackPanel x:Name="PanelWatch" Visibility="Collapsed">
+                <Grid Margin="0,0,0,14">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+
+                    <!-- #22 ARP Spoofing & Wi-Fi Evil Twin Guard -->
+                    <Border Grid.Column="0" Style="{StaticResource CardPanel}" Margin="0,0,10,0" Padding="16">
+                        <StackPanel>
+                            <DockPanel Margin="0,0,0,6">
+                                <Button DockPanel.Dock="Right" Style="{StaticResource PillButton}" Padding="9,4" FontSize="11"
+                                        Click="OnCheckArpGuardClick" Content="Tekshirish" />
+                                <TextBlock Style="{StaticResource CardTitle}" Margin="0" VerticalAlignment="Center"
+                                           Text="🛡️ ARP Spoofing &amp; Evil Twin" />
+                            </DockPanel>
+                            <TextBlock x:Name="ArpStatusText" FontSize="13.5" FontWeight="Bold" Foreground="#10B981" Text="Tekshirilmoqda..." />
+                            <TextBlock x:Name="ArpDetailText" FontSize="11" Foreground="{DynamicResource TextSecondary}" Margin="0,4,0,0" TextWrapping="Wrap" />
+                        </StackPanel>
+                    </Border>
+
+                    <!-- #19 SSL/TLS & Ochiq HTTP:80 Shifrlash Auditi -->
+                    <Border Grid.Column="1" Style="{StaticResource CardPanel}" Padding="16">
+                        <StackPanel>
+                            <DockPanel Margin="0,0,0,6">
+                                <TextBlock x:Name="TlsScoreText" DockPanel.Dock="Right" FontSize="16" FontWeight="ExtraBold"
+                                           Foreground="#10B981" Text="100%" />
+                                <TextBlock Style="{StaticResource CardTitle}" Margin="0" VerticalAlignment="Center"
+                                           Text="🔐 Shifrlash &amp; HTTP:80 Auditi" />
+                            </DockPanel>
+                            <TextBlock x:Name="TlsSummaryText" FontSize="11.5" Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap" />
+                            <TextBlock x:Name="TlsInsecureListText" FontSize="11" Foreground="#FB923C" Margin="0,4,0,0" TextWrapping="Wrap" />
+                        </StackPanel>
+                    </Border>
+                </Grid>
+
                 <Border Style="{StaticResource CardPanel}" Padding="18">
                     <StackPanel>
                         <DockPanel Margin="0,0,0,12">

@@ -28,7 +28,19 @@ public sealed record LiveEntityRowDto(
     long TodayUp,
     bool Blocked,
     string LimitText,
-    DateTime LastActiveUtc);
+    DateTime LastActiveUtc,
+    List<string>? Children = null);
+
+public sealed record LivePacketEventDto(
+    DateTime Utc,
+    string App,
+    string Protocol,
+    string Remote,
+    string Domain,
+    int Port,
+    long Bytes,
+    string Direction,
+    string Action);
 
 public sealed record ShieldSummaryDto(bool Enabled, long BlockedToday, long QueriesToday, long SavedBytesToday, int TotalRules);
 public sealed record ShieldCustomRuleCmd(string Domain, bool IsAllow);
@@ -65,7 +77,12 @@ public sealed record BackendSnapshot(
     ShieldSummaryDto? Shield = null,
     List<LiveEntityRowDto>? LiveApps = null,
     List<LiveEntityRowDto>? LivePlatforms = null,
-    List<LiveEntityRowDto>? LiveSites = null);
+    List<LiveEntityRowDto>? LiveSites = null,
+    List<LivePacketEventDto>? RecentPackets = null,
+    List<AppQuotaRule>? Quotas = null,
+    ArpGuardStatus? ArpGuard = null,
+    bool ParanoiaMode = false,
+    bool AntiBufferbloatActive = false);
 
 public sealed record ResolveAskCmd(string App, bool Allow, bool Remember);
 public sealed record SetKillSwitchCmd(bool Enabled);

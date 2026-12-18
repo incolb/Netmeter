@@ -15,6 +15,7 @@ public partial class App : Application
     private Mutex? _singleInstance;
     private bool _ownsMutex;
     private WidgetWindow? _widget;
+    private TaskbarPillWindow? _taskbarPill;
     private AppWindow? _dashboard;
     private SplashWindow? _splash;
     private DispatcherTimer? _hubTimer;
@@ -106,6 +107,7 @@ public partial class App : Application
             }
 
             CreateWidget(startTransparent: splash);
+            SyncTaskbarPill();
 
             if (splash)
             {
@@ -248,6 +250,7 @@ public partial class App : Application
             if (!_shownAlertIds.Add(alert.Id)) continue;
 
             string appName = alert.Title;
+            SoundscapeService.Play(alert.Kind is "Outage" or "ArpSpoof" ? SoundCue.Alert : alert.Kind == "DownloadComplete" ? SoundCue.Success : SoundCue.Warning, Settings.SoundAlertsEnabled);
             string? path = Hub?.Usage.GetPath(appName);
             AlertPopupWindow.ShowSpike(
                 alert,
@@ -310,7 +313,25 @@ public partial class App : Application
         if (Loc.Instance.Language != Settings.Language)
             Loc.Instance.SetLanguage(Settings.Language);
         ApplyLook();
+        SyncTaskbarPill();
         Task.Run(() => Backend?.ApplySettings(Settings));
+    }
+
+    public void SyncTaskbarPill()
+    {
+        if (Settings.TaskbarPillEnabled)
+        {
+            if (_taskbarPill == null)
+            {
+                _taskbarPill = new TaskbarPillWindow();
+                _taskbarPill.Show();
+            }
+        }
+        else if (_taskbarPill != null)
+        {
+            _taskbarPill.Close();
+            _taskbarPill = null;
+        }
     }
 
     public void OpenDashboard(DashboardPage page)
@@ -332,6 +353,7 @@ public partial class App : Application
         _hubTimer?.Stop();
         Throttler?.ResumeAll();
         _widget?.Cleanup();
+        _taskbarPill?.Close();
         _dashboard?.CloseImmediately();
         if (!IsRemoteBackend)
         {

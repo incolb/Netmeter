@@ -33,6 +33,7 @@ public sealed class LiveMonitorRowVm : INotifyPropertyChanged
     public string Name { get; }
     public string? Path { get; private set; }
     public string? Related { get; private set; }
+    public List<string> Children { get; private set; } = new();
     public bool IsApp => Kind == "App";
     public string Letter => Display.Length > 0 ? Display[..1].ToUpperInvariant() : "?";
     public string AvatarColor { get; }
@@ -89,6 +90,7 @@ public sealed class LiveMonitorRowVm : INotifyPropertyChanged
     {
         Path = dto.Path;
         Related = dto.Related;
+        Children = dto.Children ?? new List<string>();
         DownBps = dto.DownBps;
         UpBps = dto.UpBps;
         if (dto.PeakBps > PeakBps) PeakBps = dto.PeakBps;
@@ -178,6 +180,10 @@ public partial class LiveTablePage : UserControl
     private readonly Dictionary<string, LiveMonitorRowVm> _vmCache = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, (long Down, long Up)> _sessionBaselines = new(StringComparer.OrdinalIgnoreCase);
     private readonly HashSet<string> _iconLoading = new(StringComparer.OrdinalIgnoreCase);
+    private readonly List<string> _pinnedKeys = new(); // #6 Pinned Watchlist (max 3)
+    private readonly List<(DateTime At, BackendSnapshot Snap)> _dvrFrames = new(); // #8 60s DVR
+    private int _dvrBackSeconds; // 0 = live
+    private string _viewMode = "Table"; // Table, Bubbles, Treemap, Sankey, Packets
 
     private string _scope = "All";       // All, Apps, Platforms, Sites
     private string _sortBy = "Rate";     // Rate, Down, Up, Peak, Session, Today, Share, Name
@@ -190,6 +196,12 @@ public partial class LiveTablePage : UserControl
         InitializeComponent();
         LiveList.ItemsSource = _rows;
         ScopeAll.IsChecked = true;
+        ViewTable.IsChecked = true;
+        BubbleTreemap.ItemClicked += name =>
+        {
+            var m = _rows.FirstOrDefault(r => r.Display.Equals(name, StringComparison.OrdinalIgnoreCase) || r.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
+            if (m != null) { LiveList.SelectedItem = m; UpdateDetailBar(m); }
+        };
         _loading = false;
 
         _timer.Tick += (_, _) => Refresh(pushSpark: true);
@@ -259,7 +271,20 @@ public partial class LiveTablePage : UserControl
             ? Loc.T("monitor_error") + ": " + status.Error
             : Loc.T("admin_needed_text");
 
-        var snap = _app.LatestSnapshot;
+        var latestSnap = _app.LatestSnapshot;
+        if (pushSpark && latestSnap != null)
+        {
+            _dvrFrames.Add((DateTime.Now, latestSnap));
+            if (_dvrFrames.Count > 60) _dvrFrames.RemoveAt(0);
+        }
+
+        // #8 DVR 60s replay tanlangan bo'lsa o'sha kadrni ko'rsatamiz
+        BackendSnapshot? snap = latestSnap;
+        if (_dvrBackSeconds > 0 && _dvrFrames.Count > 0)
+        {
+            int idx = Math.Clamp(_dvrFrames.Count - 1 - _dvrBackSeconds, 0, _dvrFrames.Count - 1);
+            snap = _dvrFrames[idx].Snap;
+        }
         var speedUnit = _app.Settings.SpeedUnit;
         var statsUnit = _app.Settings.StatsUnit;
 
@@ -411,9 +436,121 @@ public partial class LiveTablePage : UserControl
 
         int activeInView = finalList.Count(r => r.IsActive);
         CountBadgeText.Text = $"{activeInView} / {finalList.Count}";
-        EmptyText.Visibility = finalList.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        EmptyText.Visibility = (_viewMode == "Table" && finalList.Count == 0) ? Visibility.Visible : Visibility.Collapsed;
 
+        RefreshVisualViews(finalList, snap, speedUnit);
+        RefreshPinnedBar(speedUnit);
         UpdateDetailBar();
+    }
+
+    private void RefreshVisualViews(List<LiveMonitorRowVm> list, BackendSnapshot? snap, SpeedUnit su)
+    {
+        if (_viewMode is "Bubbles" or "Treemap")
+        {
+            BubbleTreemap.TreemapMode = _viewMode == "Treemap";
+            var bItems = list.Where(r => r.TotalBps >= 1 || r.TodayTotal > 0).Take(16)
+                .Select(r => new BubbleItem(r.Display, r.Subtitle, r.TotalBps >= 1 ? r.TotalBps : Math.Max(1, r.TodayTotal / 3600.0),
+                    r.TotalBps >= 1 ? Format.Speed(r.TotalBps, su) : r.TodayText, r.Blocked))
+                .ToList();
+            BubbleTreemap.SetItems(bItems);
+        }
+        else if (_viewMode == "Sankey")
+        {
+            var links = new List<SankeyLink>();
+            foreach (var r in list.Where(x => x.IsApp && (x.TotalBps >= 1 || x.TodayTotal > 0)).Take(10))
+            {
+                string plat = string.IsNullOrWhiteSpace(r.Related) ? AppCategoryCatalog.Categorize(r.Name) : r.Related!;
+                string dest = r.Children.FirstOrDefault() ?? (r.Blocked ? "Bloklangan" : "Internet");
+                links.Add(new SankeyLink(r.Display, plat, dest, Math.Max(1, r.TotalBps >= 1 ? r.TotalBps : r.TodayTotal / 3600.0)));
+            }
+            SankeyView.SetLinks(links);
+        }
+        else if (_viewMode == "Packets")
+        {
+            var pkts = (snap?.RecentPackets ?? new()).Select(p => new
+            {
+                TimeText = p.Utc.ToLocalTime().ToString("HH:mm:ss"),
+                p.App,
+                p.Protocol,
+                p.Direction,
+                p.Remote,
+                p.Domain,
+                SizeText = p.Bytes > 0 ? Format.Volume(p.Bytes, StatsUnit.MB) : "DNS",
+                p.Action
+            }).ToList();
+            PacketsList.ItemsSource = pkts;
+        }
+    }
+
+    private void RefreshPinnedBar(SpeedUnit su)
+    {
+        if (_pinnedKeys.Count == 0)
+        {
+            PinnedBar.Visibility = Visibility.Collapsed;
+            return;
+        }
+        PinnedBar.Visibility = Visibility.Visible;
+        PinnedGrid.Children.Clear();
+        foreach (string key in _pinnedKeys.Take(3))
+        {
+            if (!_vmCache.TryGetValue(key, out var vm)) continue;
+            var card = new Border
+            {
+                Margin = new Thickness(0, 0, 8, 0),
+                Padding = new Thickness(10, 5, 10, 5),
+                CornerRadius = new CornerRadius(8),
+                Background = TryFindResource("SegBg") as Brush ?? Brushes.Transparent,
+                BorderBrush = TryFindResource("CardBorder") as Brush ?? Brushes.Gray,
+                BorderThickness = new Thickness(1)
+            };
+            var sp = new StackPanel();
+            sp.Children.Add(new TextBlock { Text = vm.Display, FontWeight = FontWeights.Bold, FontSize = 11.5, Foreground = TryFindResource("TextPrimary") as Brush ?? Brushes.White, TextTrimming = TextTrimming.CharacterEllipsis });
+            sp.Children.Add(new TextBlock { Text = $"▼ {Format.Speed(vm.DownBps, su)}  ▲ {Format.Speed(vm.UpBps, su)}", FontSize = 11, Foreground = TryFindResource("Accent") as Brush ?? Brushes.DeepSkyBlue });
+            card.Child = sp;
+            PinnedGrid.Children.Add(card);
+        }
+    }
+
+    private void OnViewModeChecked(object sender, RoutedEventArgs e)
+    {
+        if (_loading || sender is not RadioButton { Tag: string m }) return;
+        _viewMode = m;
+        LiveList.Visibility = m == "Table" ? Visibility.Visible : Visibility.Collapsed;
+        BubbleTreemap.Visibility = m is "Bubbles" or "Treemap" ? Visibility.Visible : Visibility.Collapsed;
+        SankeyView.Visibility = m == "Sankey" ? Visibility.Visible : Visibility.Collapsed;
+        PacketsList.Visibility = m == "Packets" ? Visibility.Visible : Visibility.Collapsed;
+        Refresh(pushSpark: false);
+    }
+
+    private void OnDvrSliderChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (_loading || DvrLabel == null) return;
+        int val = (int)Math.Round(e.NewValue);
+        _dvrBackSeconds = Math.Clamp(59 - val, 0, 59);
+        if (_dvrBackSeconds == 0)
+        {
+            DvrLabel.Text = "● JONLI";
+            DvrLabel.Foreground = LiveGreen;
+        }
+        else
+        {
+            DvrLabel.Text = $"⏪ -{_dvrBackSeconds}s";
+            DvrLabel.Foreground = PausedAmber;
+        }
+        Refresh(pushSpark: false);
+    }
+
+    private void OnDetailPinToggle(object sender, RoutedEventArgs e)
+    {
+        if (LiveList.SelectedItem is not LiveMonitorRowVm row) return;
+        if (_pinnedKeys.Contains(row.RowKey)) _pinnedKeys.Remove(row.RowKey);
+        else
+        {
+            if (_pinnedKeys.Count >= 3) _pinnedKeys.RemoveAt(0);
+            _pinnedKeys.Add(row.RowKey);
+        }
+        RefreshPinnedBar(_app.Settings.SpeedUnit);
+        UpdateDetailBar(row);
     }
 
     private static List<LiveEntityRowDto> BuildFallbackApps(BackendSnapshot? snap)
@@ -483,9 +620,10 @@ public partial class LiveTablePage : UserControl
         DetailBar.Visibility = Visibility.Collapsed;
     }
 
-    private void UpdateDetailBar()
+    private void UpdateDetailBar(LiveMonitorRowVm? explicitRow = null)
     {
-        if (LiveList.SelectedItem is not LiveMonitorRowVm row)
+        var row = explicitRow ?? LiveList.SelectedItem as LiveMonitorRowVm;
+        if (row == null)
         {
             DetailBar.Visibility = Visibility.Collapsed;
             return;
@@ -505,6 +643,18 @@ public partial class LiveTablePage : UserControl
             $"{Loc.T("lt_col_session")}: {Format.Volume(row.SessionTotal, vu)} (▼{Format.Volume(row.SessionDown, vu)} ▲{Format.Volume(row.SessionUp, vu)})  ·  " +
             $"{Loc.T("today")}: {Format.Volume(row.TodayTotal, vu)}";
 
+        // #1 Kengayuvchi ichki bog'lanishlar (domenlar / ilovalar)
+        if (row.Children.Count > 0)
+        {
+            DetailChildrenText.Text = (row.IsApp ? "Faol domenlar: " : "Faol ilovalar: ") + string.Join("  ·  ", row.Children);
+            DetailChildrenText.Visibility = Visibility.Visible;
+        }
+        else
+        {
+            DetailChildrenText.Visibility = Visibility.Collapsed;
+        }
+
+        DetailPinBtn.Content = _pinnedKeys.Contains(row.RowKey) ? "📌 Yechish" : "📌 Qadash";
         DetailLimiterBtn.Visibility = row.IsApp ? Visibility.Visible : Visibility.Collapsed;
         DetailCap1MbBtn.Visibility = row.IsApp ? Visibility.Visible : Visibility.Collapsed;
         DetailBlockBtn.Content = row.IsApp

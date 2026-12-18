@@ -8,7 +8,9 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Shapes;
+using Microsoft.Win32;
 using TrafficMonitor.Services;
+using TrafficMonitor.Services.Net;
 
 namespace TrafficMonitor.Views;
 
@@ -278,6 +280,11 @@ public partial class SettingsPage : UserControl
             ServiceToggle.IsEnabled = S.LoadSiteIcons;
             if (_cachedAutostart.HasValue) StartupToggle.IsChecked = _cachedAutostart.Value;
             AutoUpdateToggle.IsChecked = S.AutoCheckUpdates;
+            TaskbarPillToggle.IsChecked = S.TaskbarPillEnabled;
+            BreathingGlassToggle.IsChecked = S.BreathingGlassEnabled;
+            SoundAlertsToggle.IsChecked = S.SoundAlertsEnabled;
+            if (!PricePerGbBox.IsKeyboardFocused) PricePerGbBox.Text = S.PricePerGb.ToString("0.##", CultureInfo.InvariantCulture);
+            if (!CurrencyBox.IsKeyboardFocused) CurrencyBox.Text = S.CurrencySymbol;
             if (!_updateActionActive) RenderUpdateStatus(_app.LatestSnapshot?.Update);
         }
         finally
@@ -364,6 +371,9 @@ public partial class SettingsPage : UserControl
         else if (ReferenceEquals(box, IconsToggle)) S.LoadSiteIcons = on;
         else if (ReferenceEquals(box, ServiceToggle)) S.UseIconService = on;
         else if (ReferenceEquals(box, AutoUpdateToggle)) S.AutoCheckUpdates = on;
+        else if (ReferenceEquals(box, TaskbarPillToggle)) S.TaskbarPillEnabled = on;
+        else if (ReferenceEquals(box, BreathingGlassToggle)) S.BreathingGlassEnabled = on;
+        else if (ReferenceEquals(box, SoundAlertsToggle)) S.SoundAlertsEnabled = on;
         else return;
         S.Commit();
     }
@@ -556,5 +566,73 @@ public partial class SettingsPage : UserControl
             Process.Start(new ProcessStartInfo("explorer.exe", "\"" + AppPaths.DataDir + "\"") { UseShellExecute = true });
         }
         catch (Exception ex) when (ex is IOException or System.ComponentModel.Win32Exception or UnauthorizedAccessException) { }
+    }
+
+    // #12 Trafik narxi sozlamalari
+    private void OnSaveCostSettings(object sender, RoutedEventArgs e)
+    {
+        if (double.TryParse((PricePerGbBox.Text ?? "0").Replace(',', '.'), NumberStyles.Any, CultureInfo.InvariantCulture, out double p) && p >= 0)
+        {
+            S.PricePerGb = p;
+            S.CurrencySymbol = string.IsNullOrWhiteSpace(CurrencyBox.Text) ? "UZS" : CurrencyBox.Text.Trim();
+            S.Commit();
+        }
+    }
+
+    // #35 Soundscape test
+    private void OnTestSoundClick(object sender, RoutedEventArgs e) => SoundscapeService.Play(SoundCue.Success, true);
+
+    // #39 1-faylli shifrlangan zaxira (.nmbackup) Eksport & Import
+    private void OnExportBackupBundle(object sender, RoutedEventArgs e)
+    {
+        var pwd = PromptWindow.Ask(Window.GetWindow(this), "Shifrlangan zaxira (.nmbackup)", "Zaxira fayli uchun parol kiriting:");
+        if (string.IsNullOrWhiteSpace(pwd)) return;
+        var dlg = new SaveFileDialog { Filter = "NetMeter Backup (*.nmbackup)|*.nmbackup", FileName = $"NetMeter-Backup-{DateTime.Now:yyyyMMdd}.nmbackup" };
+        if (dlg.ShowDialog() != true) return;
+        try
+        {
+            var snap = _app.LatestSnapshot;
+            var payload = new BackupBundlePayload
+            {
+                Settings = S,
+                LimitRules = snap?.Rules ?? new(),
+                Schedules = snap?.Schedules ?? new(),
+                Automations = _app.Backend.GetAutomationRules(),
+                BlockedCountries = _app.Backend.GetGeoMapPoints().Where(g => g.Blocked).Select(g => g.Code).ToList(),
+                UrlFilterRules = _app.Backend.GetShieldSnapshot().UrlRules ?? new()
+            };
+            File.WriteAllBytes(dlg.FileName, BackupBundleService.Encrypt(payload, pwd));
+            MessageBox.Show("Shifrlangan zaxira saqlandi!", "NetMeter", MessageBoxButton.OK, MessageBoxImage.Information);
+        }
+        catch (Exception ex) { MessageBox.Show(ex.Message, "NetMeter", MessageBoxButton.OK, MessageBoxImage.Warning); }
+    }
+
+    private void OnImportBackupBundle(object sender, RoutedEventArgs e)
+    {
+        var dlg = new OpenFileDialog { Filter = "NetMeter Backup (*.nmbackup)|*.nmbackup" };
+        if (dlg.ShowDialog() != true) return;
+        var pwd = PromptWindow.Ask(Window.GetWindow(this), "Zaxirani tiklash", "Zaxira fayli parolini kiriting:");
+        if (string.IsNullOrWhiteSpace(pwd)) return;
+        try
+        {
+            var payload = BackupBundleService.Decrypt(File.ReadAllBytes(dlg.FileName), pwd);
+            if (payload.LimitRules != null) foreach (var r in payload.LimitRules) _app.Backend.UpsertRule(r);
+            if (payload.Schedules != null) foreach (var sc in payload.Schedules) _app.Backend.UpsertSchedule(sc);
+            if (payload.Automations != null) foreach (var a in payload.Automations) _app.Backend.UpsertAutomationRule(a);
+            if (payload.BlockedCountries != null) foreach (var cc in payload.BlockedCountries) _app.Backend.SetCountryBlocked(cc, true);
+            if (payload.UrlFilterRules != null) foreach (var u in payload.UrlFilterRules) _app.Backend.UpsertUrlFilterRule(u);
+            if (payload.Settings != null)
+            {
+                S.PricePerGb = payload.Settings.PricePerGb;
+                S.CurrencySymbol = payload.Settings.CurrencySymbol;
+                S.AntiBufferbloatEnabled = payload.Settings.AntiBufferbloatEnabled;
+                S.SoundAlertsEnabled = payload.Settings.SoundAlertsEnabled;
+                S.TaskbarPillEnabled = payload.Settings.TaskbarPillEnabled;
+                S.BreathingGlassEnabled = payload.Settings.BreathingGlassEnabled;
+                S.Commit();
+            }
+            MessageBox.Show("Zaxira muvaffaqiyatli tiklandi!", "NetMeter", MessageBoxButton.OK, MessageBoxImage.Information);
+        }
+        catch (Exception ex) { MessageBox.Show("Parol noto'g'ri yoki fayl buzilgan:\n" + ex.Message, "NetMeter", MessageBoxButton.OK, MessageBoxImage.Warning); }
     }
 }

@@ -5,9 +5,11 @@
              xmlns:svc="clr-namespace:TrafficMonitor.Services">
     <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="0,0,10,0">
         <StackPanel>
-            <!-- Sarlavha + 1-klik Tezkor Rejimlar -->
+            <!-- Sarlavha + 1-klik Tezkor Rejimlar + #32 Tartiblash -->
             <DockPanel Margin="0,0,0,16">
                 <StackPanel Orientation="Horizontal" DockPanel.Dock="Right" VerticalAlignment="Center">
+                    <Button Style="{StaticResource PillButton}" Padding="10,7" FontSize="12" Margin="0,0,8,0"
+                            Click="OnCustomizeBentoClick" Content="⊞ Tartiblash" ToolTip="Bento kartochkalarni yashirish/ko'rsatish" />
                     <Button Style="{StaticResource PillButton}" Padding="12,7" FontSize="12" Margin="0,0,8,0"
                             Click="OnQuickGamingClick" Content="🎮 Gaming" />
                     <Button Style="{StaticResource PillButton}" Padding="12,7" FontSize="12" Margin="0,0,8,0"
@@ -121,7 +123,7 @@
                 </Border>
 
                 <!-- Tezkor Modullar & Bugungi Xulosa -->
-                <Border Grid.Column="1" Style="{StaticResource CardPanel}" Padding="18">
+                <Border x:Name="ModulesCard" Grid.Column="1" Style="{StaticResource CardPanel}" Padding="18">
                     <StackPanel>
                         <TextBlock Style="{StaticResource CardTitle}" Margin="0,0,0,10"
                                    Text="{Binding [home_modules_title], Source={x:Static svc:Loc.Instance}}" />
@@ -146,6 +148,50 @@
                             </Border>
                         </UniformGrid>
                         <TextBlock x:Name="HomeTopAppsText" FontSize="12" Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap" />
+                    </StackPanel>
+                </Border>
+            </Grid>
+
+            <!-- Bento 3-qator: #7 Spidometr + #14 Strim Tayyorligi + #38 Lokal Tarmoq Maslahatchisi -->
+            <Grid x:Name="BentoRow3" Margin="0,0,0,14">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="0.85*" />
+                    <ColumnDefinition Width="1.15*" />
+                    <ColumnDefinition Width="1.45*" />
+                </Grid.ColumnDefinitions>
+
+                <Border x:Name="TachoCard" Grid.Column="0" Style="{StaticResource CardPanel}" Margin="0,0,12,0" Padding="12">
+                    <StackPanel>
+                        <TextBlock Style="{StaticResource Label}" HorizontalAlignment="Center" Margin="0,0,0,2" Text="JONLI SPIDOMETR" />
+                        <v:TachometerGaugeControl x:Name="HomeTacho" Height="118" />
+                    </StackPanel>
+                </Border>
+
+                <Border x:Name="StreamCard" Grid.Column="1" Style="{StaticResource CardPanel}" Margin="0,0,12,0" Padding="16">
+                    <StackPanel>
+                        <TextBlock Style="{StaticResource CardTitle}" Margin="0,0,0,8" Text="🎬 Strim &amp; Qo'ng'iroq Tayyorligi" />
+                        <WrapPanel Margin="0,0,0,8">
+                            <Border x:Name="Badge4k" Padding="9,4" CornerRadius="8" Margin="0,0,6,6" Background="{DynamicResource SegBg}">
+                                <TextBlock x:Name="Badge4kText" Text="4K HDR" FontSize="11" FontWeight="Bold" />
+                            </Border>
+                            <Border x:Name="Badge1080" Padding="9,4" CornerRadius="8" Margin="0,0,6,6" Background="{DynamicResource SegBg}">
+                                <TextBlock x:Name="Badge1080Text" Text="1080p60" FontSize="11" FontWeight="Bold" />
+                            </Border>
+                            <Border x:Name="BadgeZoom" Padding="9,4" CornerRadius="8" Margin="0,0,6,6" Background="{DynamicResource SegBg}">
+                                <TextBlock x:Name="BadgeZoomText" Text="Zoom HD" FontSize="11" FontWeight="Bold" />
+                            </Border>
+                            <Border x:Name="BadgeCloud" Padding="9,4" CornerRadius="8" Margin="0,0,0,6" Background="{DynamicResource SegBg}">
+                                <TextBlock x:Name="BadgeCloudText" Text="Cloud Gaming" FontSize="11" FontWeight="Bold" />
+                            </Border>
+                        </WrapPanel>
+                        <TextBlock x:Name="StreamSummaryText" FontSize="11.5" Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap" />
+                    </StackPanel>
+                </Border>
+
+                <Border x:Name="InsightsCard" Grid.Column="2" Style="{StaticResource CardPanel}" Padding="16">
+                    <StackPanel>
+                        <TextBlock Style="{StaticResource CardTitle}" Margin="0,0,0,8" Text="💡 Tarmoq Maslahatchisi" />
+                        <StackPanel x:Name="InsightsPanel" />
                     </StackPanel>
                 </Border>
             </Grid>

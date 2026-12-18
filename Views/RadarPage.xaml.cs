@@ -35,6 +35,35 @@ public partial class RadarPage : UserControl
         if (devs.Count == 0) devs = await Task.Run(() => _app.Backend.ScanLanDevices());
         ApplyDevices(devs);
         await RefreshWebHubAsync();
+        _ = LoadRouterInfoAsync();
+    }
+
+    // #29 Router / Modem UPnP Gateway
+    private async Task LoadRouterInfoAsync()
+    {
+        try
+        {
+            var gw = await GatewayInfoService.QueryAsync();
+            await Dispatcher.InvokeAsync(() =>
+            {
+                string upText = gw.UptimeSeconds > 0 ? TimeSpan.FromSeconds(gw.UptimeSeconds).ToString(@"d\d\ hh\:mm") : "—";
+                RouterSummaryText.Text = gw.Found
+                    ? $"{gw.ModelName}  ·  Gateway: {gw.GatewayIp}  ·  Tashqi IP: {(string.IsNullOrEmpty(gw.ExternalIp) ? "—" : gw.ExternalIp)}  ·  Holat: {gw.ConnectionStatus}  ·  Uptime: {upText}"
+                    : gw.Note;
+                RouterPortsText.Text = gw.PortMappings.Count > 0
+                    ? "Ochiq UPnP portlar: " + string.Join(" · ", gw.PortMappings.Select(m => $"{m.Protocol}:{m.ExternalPort}->{m.InternalClient}:{m.InternalPort} ({m.Description})"))
+                    : gw.Note;
+            });
+        }
+        catch { }
+    }
+
+    private async void OnQueryRouterClick(object sender, RoutedEventArgs e)
+    {
+        QueryRouterBtn.IsEnabled = false;
+        RouterSummaryText.Text = "UPnP IGD so'ralmoqda...";
+        try { await LoadRouterInfoAsync(); }
+        finally { QueryRouterBtn.IsEnabled = true; }
     }
 
     private void OnTabChanged(object sender, RoutedEventArgs e)

@@ -25,6 +25,9 @@
                 </StackPanel>
 
                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" DockPanel.Dock="Right" VerticalAlignment="Center">
+                    <Button x:Name="ParanoiaBtn" Style="{StaticResource DangerPillButton}" Padding="11,6" Margin="0,0,8,0"
+                            Click="OnParanoiaToggleClick" Content="🔒 Maxfiylik (Paranoia)"
+                            ToolTip="1-klik maxfiylik: telemetriya, trekerlar, DoH bypass to'liq yopiladi" />
                     <Border Style="{StaticResource SegContainer}" Margin="0,0,10,0">
                         <StackPanel Orientation="Horizontal">
                             <RadioButton x:Name="TabSimple" GroupName="sview" Style="{StaticResource SegButton}" IsChecked="True"
@@ -85,7 +88,7 @@
                                    Text="{Binding [shield_saved_today], Source={x:Static svc:Loc.Instance}}" />
                         <TextBlock x:Name="SavedBytesText" FontSize="28" FontWeight="Bold" Foreground="{DynamicResource DownBrush}" Text="0 MB"
                                    Typography.NumeralAlignment="Tabular" />
-                        <TextBlock Style="{StaticResource Hint}" Margin="0,6,0,0"
+                        <TextBlock x:Name="SavedTimeText" Style="{StaticResource Hint}" Margin="0,6,0,0"
                                    Text="{Binding [shield_saved_hint], Source={x:Static svc:Loc.Instance}}" />
                     </StackPanel>
                 </Border>
@@ -196,6 +199,10 @@
                                            Text="{Binding [shield_stats_7day], Source={x:Static svc:Loc.Instance}}" />
                             </DockPanel>
                             <v:StatsChart x:Name="Shield7DayChart" Height="170" Margin="0,0,0,12" />
+
+                            <!-- #21 Yashirin Trekerlar Xaritasi -->
+                            <TextBlock Style="{StaticResource Label}" Margin="0,0,0,4" Text="🕵️ TREKERLAR BOG'LANISH GRAFIGI" />
+                            <v:TrackerGraphControl x:Name="TrackerGraph" Height="130" Margin="0,0,0,10" />
 
                             <UniformGrid Columns="4">
                                 <Border Margin="0,0,6,0" Padding="8,6" CornerRadius="8" Background="{DynamicResource SegBg}">

@@ -247,6 +247,35 @@ public partial class AppsPage : UserControl
         }
 
         Top5Donut.SetData(slices);
+        if (SunburstChart != null)
+            SunburstChart.SetData(AppCategoryCatalog.GroupForSunburst(items), unit);
+    }
+
+    private void OnChartTypeChanged(object sender, RoutedEventArgs e)
+    {
+        if (DonutPanel == null || SunburstChart == null) return;
+        bool sun = ChartSunburstBtn?.IsChecked == true;
+        DonutPanel.Visibility = sun ? Visibility.Collapsed : Visibility.Visible;
+        SunburstChart.Visibility = sun ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    // #20 Ilova Xulq-atvor Pasporti
+    private async void OnQuickPassport(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button { Tag: UsageRowVm row }) return;
+        var conns = await Task.Run(() => _app.Backend.GetConnections());
+        var pass = await Task.Run(() => AdvancedAnalyticsService.BuildAppPassport(NetMeterDb.Default, row.Key, conns));
+        var u = _app.Settings.StatsUnit;
+        string cost = TrafficCostCalculator.FormatCost(pass.TotalBytes, _app.Settings.PricePerGb, _app.Settings.CurrencySymbol);
+        string text =
+            $"🪪 ILOVA PASPORTI: {row.Display} ({pass.App})\n\n" +
+            $"Toifa: {pass.Category}\n" +
+            $"Birinchi aniqlangan: {(pass.FirstSeenDate.HasValue ? pass.FirstSeenDate.Value.ToString("dd.MM.yyyy") : "—")}\n" +
+            $"Faol kunlar: {pass.ActiveDays} kun  |  Jami: {Format.Volume(pass.TotalBytes, u)}{(string.IsNullOrEmpty(cost) ? "" : $" (~{cost})")}\n" +
+            $"Xavf darajasi: {pass.RiskLevel} ({pass.RiskReason})\n" +
+            $"Faol portlar: {(pass.ActivePorts.Count > 0 ? string.Join(", ", pass.ActivePorts) : "yo'q")}\n" +
+            $"Top domenlar: {(pass.TopDomains.Count > 0 ? string.Join(", ", pass.TopDomains) : "yo'q")}";
+        MessageBox.Show(text, $"Pasport — {row.Display}", MessageBoxButton.OK, MessageBoxImage.Information);
     }
 
     private void Refresh()
@@ -311,9 +340,12 @@ public partial class AppsPage : UserControl
             if (exp && _view == "apps")
             {
                 var appSites = _app.Hub.Usage.SitesForApp(it.Name, from, to, 12);
+                string cost = TrafficCostCalculator.FormatCost(it.Total, _app.Settings.PricePerGb, _app.Settings.CurrencySymbol);
+                string cat = AppCategoryCatalog.Categorize(it.Name);
+                string prefix = $"[{cat}{(string.IsNullOrEmpty(cost) ? "" : $" · {cost}")}]  ";
                 vm.ExpandedSitesText = appSites.Count == 0
-                    ? Loc.T("apps_no_sites")
-                    : string.Join("   ·   ", appSites.Select(s => $"{s.Name} ({Format.Volume(s.Total, unit)})"));
+                    ? prefix + Loc.T("apps_no_sites")
+                    : prefix + string.Join("   ·   ", appSites.Select(s => $"{s.Name} ({Format.Volume(s.Total, unit)})"));
             }
             else if (exp && _view == "sites")
             {

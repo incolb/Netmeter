@@ -70,6 +70,19 @@
                                    Text="{Binding [limiter_ask], Source={x:Static svc:Loc.Instance}}" />
                         <CheckBox x:Name="AskToggle" Style="{StaticResource Toggle}" Click="OnAskClick" />
                     </StackPanel>
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,12,0">
+                        <TextBlock Style="{StaticResource Label}" Margin="0,0,6,0" VerticalAlignment="Center" Text="Avto-Balanser"
+                                   ToolTip="Anti-Bufferbloat: kanal 85%+ to'lganda fon yuklamalarini yumshoq pasaytiradi" />
+                        <CheckBox x:Name="AntiBufferToggle" Style="{StaticResource Toggle}" Click="OnAntiBufferClick" />
+                    </StackPanel>
+                    <Border Style="{StaticResource SegContainer}" Margin="0,0,10,0" VerticalAlignment="Center">
+                        <StackPanel Orientation="Horizontal">
+                            <RadioButton x:Name="ModeListBtn" GroupName="lview" Style="{StaticResource SegButton}" Padding="9,4" FontSize="11"
+                                         IsChecked="True" Checked="OnLimiterViewChanged" Content="Ro'yxat" />
+                            <RadioButton x:Name="ModeKanbanBtn" GroupName="lview" Style="{StaticResource SegButton}" Padding="9,4" FontSize="11"
+                                         Checked="OnLimiterViewChanged" Content="QoS Kanban" />
+                        </StackPanel>
+                    </Border>
                     <Button Style="{StaticResource PillButton}" Padding="10,4" FontSize="11.5" Click="OnOpenAutopilot"
                             Content="⚡ Autopilot" />
                 </WrapPanel>
@@ -155,6 +168,24 @@
                                 </DataTemplate>
                             </ListBox.ItemTemplate>
                         </ListBox>
+                        <!-- #25 Drag-and-Drop QoS Kanban taxtasi -->
+                        <UniformGrid x:Name="KanbanBoard" Columns="5" Visibility="Collapsed" Margin="8">
+                            <Border Tag="Kritik" AllowDrop="True" DragOver="OnKanbanDragOver" Drop="OnKanbanDrop" Margin="3" Padding="8" CornerRadius="10" Background="{DynamicResource SegBg}" BorderBrush="{DynamicResource CardBorder}" BorderThickness="1">
+                                <DockPanel><TextBlock DockPanel.Dock="Top" Text="🟢 Kritik (∞)" FontWeight="Bold" FontSize="11" Foreground="#10B981" Margin="0,0,0,6" /><ScrollViewer VerticalScrollBarVisibility="Auto"><StackPanel x:Name="KanbanKritik" /></ScrollViewer></DockPanel>
+                            </Border>
+                            <Border Tag="Yuqori" AllowDrop="True" DragOver="OnKanbanDragOver" Drop="OnKanbanDrop" Margin="3" Padding="8" CornerRadius="10" Background="{DynamicResource SegBg}" BorderBrush="{DynamicResource CardBorder}" BorderThickness="1">
+                                <DockPanel><TextBlock DockPanel.Dock="Top" Text="🔵 Yuqori (10M)" FontWeight="Bold" FontSize="11" Foreground="#38BDF8" Margin="0,0,0,6" /><ScrollViewer VerticalScrollBarVisibility="Auto"><StackPanel x:Name="KanbanYuqori" /></ScrollViewer></DockPanel>
+                            </Border>
+                            <Border Tag="Oddiy" AllowDrop="True" DragOver="OnKanbanDragOver" Drop="OnKanbanDrop" Margin="3" Padding="8" CornerRadius="10" Background="{DynamicResource SegBg}" BorderBrush="{DynamicResource CardBorder}" BorderThickness="1">
+                                <DockPanel><TextBlock DockPanel.Dock="Top" Text="⚪ Oddiy (2M)" FontWeight="Bold" FontSize="11" Foreground="{DynamicResource TextPrimary}" Margin="0,0,0,6" /><ScrollViewer VerticalScrollBarVisibility="Auto"><StackPanel x:Name="KanbanOddiy" /></ScrollViewer></DockPanel>
+                            </Border>
+                            <Border Tag="Cheklangan" AllowDrop="True" DragOver="OnKanbanDragOver" Drop="OnKanbanDrop" Margin="3" Padding="8" CornerRadius="10" Background="{DynamicResource SegBg}" BorderBrush="{DynamicResource CardBorder}" BorderThickness="1">
+                                <DockPanel><TextBlock DockPanel.Dock="Top" Text="🟠 Cheklangan (256K)" FontWeight="Bold" FontSize="11" Foreground="#FB923C" Margin="0,0,0,6" /><ScrollViewer VerticalScrollBarVisibility="Auto"><StackPanel x:Name="KanbanChek" /></ScrollViewer></DockPanel>
+                            </Border>
+                            <Border Tag="Blok" AllowDrop="True" DragOver="OnKanbanDragOver" Drop="OnKanbanDrop" Margin="3" Padding="8" CornerRadius="10" Background="{DynamicResource SegBg}" BorderBrush="#66F43F5E" BorderThickness="1">
+                                <DockPanel><TextBlock DockPanel.Dock="Top" Text="🔴 Blok" FontWeight="Bold" FontSize="11" Foreground="#F43F5E" Margin="0,0,0,6" /><ScrollViewer VerticalScrollBarVisibility="Auto"><StackPanel x:Name="KanbanBlok" /></ScrollViewer></DockPanel>
+                            </Border>
+                        </UniformGrid>
                         <TextBlock x:Name="EmptyText" HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="Collapsed"
                                    Foreground="{DynamicResource TextSecondary}"
                                    Text="{Binding [empty], Source={x:Static svc:Loc.Instance}}" />
@@ -268,7 +299,20 @@
                         <Button Content="Fon" Tag="262144" Style="{StaticResource PillButton}" Padding="6,5" FontSize="11" Click="OnPriorityLaneClick" />
                     </UniformGrid>
 
-                    <TextBlock Style="{StaticResource Label}" Margin="0,14,0,8"
+                    <!-- #24 Kunlik GB Kvota (Bandwidth Quota per App) -->
+                    <TextBlock Style="{StaticResource Label}" Margin="0,12,0,4" Text="Kunlik GB kvota (0 = o'chiq)" />
+                    <DockPanel Margin="0,0,0,4">
+                        <Button DockPanel.Dock="Right" Style="{StaticResource PillButton}" Padding="9,4" FontSize="11" Margin="6,0,0,0"
+                                Click="OnSaveDailyGbQuota" Content="Saqlash" />
+                        <ComboBox x:Name="DailyQuotaActionBox" DockPanel.Dock="Right" Width="92" Margin="6,0,0,0" SelectedIndex="0">
+                            <ComboBoxItem Content="Sekinlatish" Tag="Throttle" />
+                            <ComboBoxItem Content="Bloklash" Tag="Block" />
+                        </ComboBox>
+                        <TextBox x:Name="DailyGbQuotaBox" Padding="8,4" Text="0" />
+                    </DockPanel>
+                    <TextBlock x:Name="DailyQuotaStatusText" FontSize="10.5" Foreground="{DynamicResource TextSecondary}" Margin="0,0,0,4" />
+
+                    <TextBlock Style="{StaticResource Label}" Margin="0,10,0,8"
                                Text="{Binding [col_period], Source={x:Static svc:Loc.Instance}}" />
                     <Border Style="{StaticResource SegContainer}" HorizontalAlignment="Left">
                         <StackPanel Orientation="Horizontal">

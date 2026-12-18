@@ -267,4 +267,36 @@ public sealed class UsageStore
         }
         return list;
     }
+
+    /// <summary>#9 7x24 Haftalik (Dush=0..Yak=6 x 00..23) issiqlik matritsasi.</summary>
+    public long[,] WeeklyHourMatrix(int lookbackDays = 28)
+    {
+        Save();
+        var matrix = new long[7, 24];
+        string fromKey = Key(DateTime.Today.AddDays(-Math.Max(1, lookbackDays)));
+        try
+        {
+            _db.Query(conn =>
+            {
+                using var cmd = conn.CreateCommand();
+                cmd.CommandText = "SELECT hour_key, down_bytes, up_bytes FROM hourly_usage WHERE hour_key >= $f;";
+                cmd.Parameters.AddWithValue("$f", fromKey);
+                using var r = cmd.ExecuteReader();
+                while (r.Read())
+                {
+                    string hk = r.GetString(0);
+                    if (hk.Length >= 13 &&
+                        DateTime.TryParseExact(hk[..10], "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var d) &&
+                        int.TryParse(hk.Substring(11, 2), out int hr) && hr >= 0 && hr < 24)
+                    {
+                        int dow = ((int)d.DayOfWeek + 6) % 7; // Monday=0 .. Sunday=6
+                        matrix[dow, hr] += r.GetInt64(1) + r.GetInt64(2);
+                    }
+                }
+                return 0;
+            });
+        }
+        catch { }
+        return matrix;
+    }
 }

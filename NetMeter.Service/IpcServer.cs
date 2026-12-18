@@ -277,6 +277,19 @@ public sealed class IpcServer : IDisposable
                 case "webhub_remove_file":
                     var wfid = Deserialize<string>(req.Payload);
                     return Ok(_backend.RemoveWebHubSharedFile(wfid ?? ""));
+                case "paranoia_set":
+                    _backend.SetParanoiaMode(Deserialize<bool>(req.Payload));
+                    return new IpcResponse(true);
+                case "quota_upsert":
+                    var q = Deserialize<AppQuotaRule>(req.Payload);
+                    if (q != null) _backend.UpsertAppQuota(q);
+                    return new IpcResponse(true);
+                case "quota_remove":
+                    var qapp = Deserialize<string>(req.Payload);
+                    if (qapp != null) _backend.RemoveAppQuota(qapp);
+                    return new IpcResponse(true);
+                case "arp_check":
+                    return Ok(_backend.CheckArpGuardNow());
                 default:
                     return new IpcResponse(false, Error: $"Unknown method: {req.Method}");
             }

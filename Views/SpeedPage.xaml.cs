@@ -67,6 +67,10 @@ public partial class SpeedPage : UserControl
     private readonly HttpClient _http = new() { Timeout = TimeSpan.FromSeconds(30) };
     private readonly ObservableCollection<PingTileVm> _tiles = new();
     private readonly DispatcherTimer _pingTimer = new() { Interval = TimeSpan.FromSeconds(45) };
+    private readonly MultiPingService _multiPing = new();
+    private readonly DispatcherTimer _multiPingTimer = new() { Interval = TimeSpan.FromSeconds(2.5) };
+    private readonly VpnCompareStore _vpnCompare = new(NetMeterDb.Default);
+    private double _lastDownMbps, _lastUpMbps, _lastPingMs;
     private CancellationTokenSource? _cts, _pingCts, _detailCts;
     private bool _running;
     private SpeedPhase _lastPhase = SpeedPhase.Idle;
@@ -77,6 +81,23 @@ public partial class SpeedPage : UserControl
     {
         InitializeComponent();
         _http.DefaultRequestHeaders.UserAgent.ParseAdd("NetMeter/1.4");
+        _multiPingTimer.Tick += async (_, _) =>
+        {
+            var list = await _multiPing.ProbeOnceAsync();
+            MultiPingStrip?.SetSamples(list);
+        };
+        Loaded += (_, _) =>
+        {
+            if (IspPromisedBox != null) IspPromisedBox.Text = _app.Settings.IspPromisedDownMbps.ToString("0", CultureInfo.InvariantCulture);
+            RefreshVpnAndIspCards();
+            _multiPingTimer.Start();
+            _ = Task.Run(async () =>
+            {
+                var list = await _multiPing.ProbeOnceAsync();
+                await Dispatcher.InvokeAsync(() => MultiPingStrip?.SetSamples(list));
+            });
+        };
+        Unloaded += (_, _) => _multiPingTimer.Stop();
 
         TilesList.ItemsSource = _tiles;
         Gauge.Reset();
@@ -235,6 +256,7 @@ public partial class SpeedPage : UserControl
             HistoryChart.SetData(chronological.Select(r => new ChartPoint(
                 r.TestedUtc.ToLocalTime().ToString("dd.MM HH:mm", CultureInfo.InvariantCulture), r.DownMbps)).ToList());
         }
+        RefreshVpnAndIspCards();
     }
 
     private void OnClearHistory(object sender, RoutedEventArgs e)
@@ -263,13 +285,17 @@ public partial class SpeedPage : UserControl
             _ => "speed_done"
         });
 
-        if (p.PingMs is double ping) PingText.Text = ping.ToString("0", CultureInfo.InvariantCulture) + " ms";
+        if (p.PingMs is double ping)
+        {
+            _lastPingMs = ping;
+            PingText.Text = ping.ToString("0", CultureInfo.InvariantCulture) + " ms";
+        }
 
         if (p.Phase is SpeedPhase.Download or SpeedPhase.Upload)
         {
             Gauge.SetTarget(p.Mbps);
-            if (p.Phase == SpeedPhase.Download) DownText.Text = Mbit(p.Mbps);
-            else UpText.Text = Mbit(p.Mbps);
+            if (p.Phase == SpeedPhase.Download) { _lastDownMbps = p.Mbps; DownText.Text = Mbit(p.Mbps); }
+            else { _lastUpMbps = p.Mbps; UpText.Text = Mbit(p.Mbps); }
         }
     }
 
@@ -525,7 +551,7 @@ public partial class SpeedPage : UserControl
                 var orange = new SolidColorBrush(Color.FromRgb(0xFB, 0x92, 0x3C));
                 var emerald = new SolidColorBrush(Color.FromRgb(0x34, 0xD3, 0x99));
 
-                dc.DrawText(new FormattedText("NetMeter 4.0  •  Speed Test", CultureInfo.CurrentUICulture, FlowDirection.LeftToRight, tfBold, 20, white, 1.0), new Point(32, 26));
+                dc.DrawText(new FormattedText("NetMeter 5.0  •  Speed Test", CultureInfo.CurrentUICulture, FlowDirection.LeftToRight, tfBold, 20, white, 1.0), new Point(32, 26));
                 dc.DrawText(new FormattedText(DateTime.Now.ToString("yyyy-MM-dd HH:mm"), CultureInfo.CurrentUICulture, FlowDirection.LeftToRight, tfSemi, 13, muted, 1.0), new Point(w - 165, 31));
 
                 // 4 ta metrika kartasi
@@ -679,5 +705,68 @@ public partial class SpeedPage : UserControl
             GameServersHint.Visibility = Visibility.Collapsed;
         }
         finally { GameScanBtn.IsEnabled = true; }
+    }
+
+    // #27 Custom multi-ping target
+    private void OnAddCustomPingTarget(object sender, RoutedEventArgs e)
+    {
+        string host = (CustomPingHostBox?.Text ?? "").Trim();
+        if (string.IsNullOrWhiteSpace(host)) return;
+        _multiPing.SetCustomTarget(host, host);
+        _ = Task.Run(async () =>
+        {
+            var list = await _multiPing.ProbeOnceAsync();
+            await Dispatcher.InvokeAsync(() => MultiPingStrip?.SetSamples(list));
+        });
+    }
+
+    // #28 VPN Taqqoslash
+    private void OnSaveVpnOffTest(object sender, RoutedEventArgs e) => SaveVpnBench(false);
+    private void OnSaveVpnOnTest(object sender, RoutedEventArgs e) => SaveVpnBench(true);
+
+    private void SaveVpnBench(bool vpnOn)
+    {
+        var rec = _history.Recent(1).FirstOrDefault();
+        double d = _lastDownMbps > 0 ? _lastDownMbps : (rec?.DownMbps ?? 0);
+        double u = _lastUpMbps > 0 ? _lastUpMbps : (rec?.UpMbps ?? 0);
+        double p = _lastPingMs > 0 ? _lastPingMs : (rec?.PingMs ?? 0);
+        if (d <= 0 && p <= 0)
+        {
+            VpnCompareSummary.Text = "Avval kamida 1 marta tezlik testini o'tkazing.";
+            return;
+        }
+        _vpnCompare.Save(vpnOn, vpnOn ? "VPN" : "Direct", d, u, p, _me?.Ip ?? "");
+        RefreshVpnAndIspCards();
+    }
+
+    // #37 ISP Sifat Pasporti
+    private void OnUpdateIspPassport(object sender, RoutedEventArgs e)
+    {
+        if (double.TryParse((IspPromisedBox?.Text ?? "").Replace(',', '.'), NumberStyles.Any, CultureInfo.InvariantCulture, out double mbps) && mbps > 0)
+        {
+            _app.Settings.IspPromisedDownMbps = mbps;
+            if (!string.IsNullOrWhiteSpace(_me?.Isp)) _app.Settings.IspName = _me.Isp;
+            _app.Settings.Commit();
+        }
+        RefreshVpnAndIspCards();
+    }
+
+    private void RefreshVpnAndIspCards()
+    {
+        if (VpnCompareSummary == null || IspPassportSummary == null) return;
+        var vc = _vpnCompare.GetLatestComparison();
+        VpnCompareSummary.Text = vc.Summary;
+        string offS = vc.OffTest != null ? $"VPN O'chiq: {vc.OffTest.DownMbps:0.#} Mbps · {vc.OffTest.PingMs:0} ms" : "VPN O'chiq: —";
+        string onS = vc.OnTest != null ? $"VPN Yoqiq: {vc.OnTest.DownMbps:0.#} Mbps · {vc.OnTest.PingMs:0} ms" : "VPN Yoqiq: —";
+        VpnCompareDetail.Text = $"{offS}   |   {onS}";
+
+        var tests = _history.Recent(30);
+        var snap = _app.LatestSnapshot;
+        var isp = AdvancedAnalyticsService.BuildIspPassport(
+            _app.Settings.IspName, _app.Settings.IspPromisedDownMbps, _app.Settings.IspPromisedUpMbps,
+            tests, snap?.TodayUptimePercent ?? 100, snap?.RecentOutages?.Count ?? 0);
+        IspGradeText.Text = isp.Grade;
+        IspGradeText.Foreground = new SolidColorBrush(isp.Grade.StartsWith("A") ? Color.FromRgb(0x10, 0xB9, 0x81) : isp.Grade == "B" ? Color.FromRgb(0x38, 0xBD, 0xF8) : Color.FromRgb(0xFB, 0x92, 0x3C));
+        IspPassportSummary.Text = $"{isp.Verdict}\nO'rtacha: {isp.ActualAvgDownMbps:0.#} / {isp.PromisedDownMbps:0.#} Mbps ({isp.DeliveryRatioPct:0}%) · Ping {isp.AvgPingMs:0.#} ms · Uptime {isp.UptimePercent30d:0.0}% ({isp.SampleCount} test)";
     }
 }

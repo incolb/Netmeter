@@ -160,8 +160,12 @@ public partial class LivePage : UserControl
         Big.SetSeries(down, up, window);
 
         var (nowDown, nowUp) = _app.History.Last(1);
-        DownNow.Text = Format.Speed(nowDown.Length > 0 ? nowDown[0] : 0, unit);
-        UpNow.Text = Format.Speed(nowUp.Length > 0 ? nowUp[0] : 0, unit);
+        double nd = nowDown.Length > 0 ? nowDown[0] : 0;
+        double nu = nowUp.Length > 0 ? nowUp[0] : 0;
+        DownNow.Text = Format.Speed(nd, unit);
+        UpNow.Text = Format.Speed(nu, unit);
+        TachoGauge.Update(nd + nu, unit, _app.Settings.LinkCapacityDownMbps);
+        Spectrum.Push(nd, nu);
 
         var (dPeak, dAvg) = _app.Minutes.Stats(down);
         var (uPeak, uAvg) = _app.Minutes.Stats(up);

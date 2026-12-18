@@ -193,6 +193,39 @@ public sealed class NetMeterDb : IDisposable
                     id TEXT PRIMARY KEY,
                     json TEXT NOT NULL
                 );
+                CREATE TABLE IF NOT EXISTS download_history (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    app TEXT NOT NULL,
+                    site TEXT NOT NULL DEFAULT '',
+                    bytes INTEGER NOT NULL DEFAULT 0,
+                    duration_sec REAL NOT NULL DEFAULT 0,
+                    avg_bps REAL NOT NULL DEFAULT 0,
+                    finished_utc TEXT NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS idle_daily_usage (
+                    day TEXT NOT NULL,
+                    app TEXT NOT NULL,
+                    down_bytes INTEGER NOT NULL DEFAULT 0,
+                    up_bytes INTEGER NOT NULL DEFAULT 0,
+                    PRIMARY KEY (day, app)
+                );
+                CREATE TABLE IF NOT EXISTS app_quotas (
+                    app TEXT PRIMARY KEY,
+                    daily_limit_bytes INTEGER NOT NULL DEFAULT 0,
+                    action TEXT NOT NULL DEFAULT 'Throttle',
+                    throttle_bps INTEGER NOT NULL DEFAULT 262144,
+                    enabled INTEGER NOT NULL DEFAULT 1
+                );
+                CREATE TABLE IF NOT EXISTS vpn_benchmarks (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    tested_utc TEXT NOT NULL,
+                    vpn_active INTEGER NOT NULL,
+                    vpn_name TEXT NOT NULL DEFAULT '',
+                    down_mbps REAL NOT NULL,
+                    up_mbps REAL NOT NULL,
+                    ping_ms REAL NOT NULL,
+                    external_ip TEXT NOT NULL DEFAULT ''
+                );
                 """;
             cmd.ExecuteNonQuery();
             EnsureColumnNames(conn);

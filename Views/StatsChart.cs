@@ -17,6 +17,7 @@ public enum StatsChartMode { Line, Bars }
 public sealed class StatsChart : FrameworkElement
 {
     private List<ChartPoint> _pts = new();
+    private List<double> _compare = new();
     private int _hover = -1;
 
     public int SelectedIndex { get; private set; } = -1;
@@ -52,6 +53,13 @@ public sealed class StatsChart : FrameworkElement
         _hover = -1;
         InvalidateVisual();
         Raise();
+    }
+
+    /// <summary>#10 Oldingi davr bilan taqqoslash uchun ustma-ust shaffof chiziq.</summary>
+    public void SetCompareData(IReadOnlyList<double>? values)
+    {
+        _compare = values?.ToList() ?? new();
+        InvalidateVisual();
     }
 
     private const double PadL = 22, PadR = 22, PadT = 28, PadB = 28;
@@ -123,7 +131,9 @@ public sealed class StatsChart : FrameworkElement
         Brush card = TryFindResource("Card") as Brush ?? Brushes.Black;
 
         double top = PadT, baseY = h - PadB;
-        double max = Math.Max(1, _pts.Max(p => p.Value)) * 1.12;
+        double maxMain = _pts.Max(p => p.Value);
+        double maxCmp = _compare.Count > 0 ? _compare.Max() : 0;
+        double max = Math.Max(1, Math.Max(maxMain, maxCmp)) * 1.12;
         double Y(double v) => baseY - (v / max) * (baseY - top);
 
         // Gorizontal yengil to'r
@@ -214,6 +224,23 @@ public sealed class StatsChart : FrameworkElement
                 }
                 line.Freeze();
                 dc.DrawGeometry(null, new Pen(accent, 2.6) { LineJoin = PenLineJoin.Round, StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round }, line);
+            }
+
+            // #10 Taqqoslash (oldingi davr) nuqtali shaffof chizig'i
+            if (_compare.Count >= 2)
+            {
+                int cn = Math.Min(_compare.Count, _pts.Count);
+                var cpts = new Point[cn];
+                for (int i = 0; i < cn; i++) cpts[i] = new Point(X(i, w), Y(_compare[i]));
+                var cline = new StreamGeometry();
+                using (var ctx = cline.Open())
+                {
+                    ctx.BeginFigure(cpts[0], false, false);
+                    CurveDrawing.Append(ctx, cpts, Smooth, top, baseY, true);
+                }
+                cline.Freeze();
+                var cpen = new Pen(new SolidColorBrush(Color.FromArgb(145, 251, 146, 60)), 1.8) { DashStyle = DashStyles.Dash };
+                dc.DrawGeometry(null, cpen, cline);
             }
 
             // Nuqtalardan pastga nuqtali yo'naltiruvchi chiziqlar

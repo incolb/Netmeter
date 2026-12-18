@@ -31,6 +31,7 @@ public partial class AppWindow : Window
     private bool _forceClose;
     private bool _closing;
     private bool _sidebarCollapsed;
+    private bool _splitEnabled;
 
     public AppWindow()
     {
@@ -86,6 +87,60 @@ public partial class AppWindow : Window
                 ? Color.FromRgb(0x10, 0xB9, 0x81)
                 : Color.FromRgb(0x94, 0xA3, 0xB8));
         }
+
+        // #31 Breathing Glass: trafik yuklamasiga mos fon nuri
+        if (_settings.BreathingGlassEnabled && _settings.Animations)
+        {
+            double capBps = Math.Max(1_000_000, _settings.LinkCapacityDownMbps * 125_000.0);
+            double load = Math.Clamp((d + u) / capBps, 0, 1);
+            double targetOp = load > 0.02 ? 0.14 + load * 0.55 : 0.05;
+            BreathingGlowLayer.Opacity = BreathingGlowLayer.Opacity * 0.65 + targetOp * 0.35;
+        }
+        else
+        {
+            BreathingGlowLayer.Opacity = 0;
+        }
+    }
+
+    private void OnToggleSplitView(object sender, RoutedEventArgs e)
+    {
+        _splitEnabled = !_splitEnabled;
+        if (_splitEnabled)
+        {
+            SplitGapCol.Width = new GridLength(16);
+            SecondaryCol.Width = new GridLength(1, GridUnitType.Star);
+            SecondaryHostBorder.Visibility = Visibility.Visible;
+            if (SecondaryPageBox.SelectedIndex < 0) SecondaryPageBox.SelectedIndex = 0;
+            LoadSecondaryPage();
+        }
+        else
+        {
+            SplitGapCol.Width = new GridLength(0);
+            SecondaryCol.Width = new GridLength(0);
+            SecondaryHostBorder.Visibility = Visibility.Collapsed;
+            PageHostSecondary.Content = null;
+        }
+    }
+
+    private void OnSecondaryPageChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_splitEnabled) LoadSecondaryPage();
+    }
+
+    private void LoadSecondaryPage()
+    {
+        string tag = (SecondaryPageBox.SelectedItem as ComboBoxItem)?.Tag as string ?? "Limiter";
+        FrameworkElement view = tag switch
+        {
+            "Security" => new SecurityPage(),
+            "Live" => new LivePage(),
+            "Connections" => new ConnectionsPage(),
+            "Shield" => new ShieldPage(),
+            "LiveTable" => new LiveTablePage(),
+            _ => new LimiterPage()
+        };
+        PageHostSecondary.Content = view;
+        Motion.PageEnter(view);
     }
 
     public void ToggleSidebar()
@@ -181,7 +236,7 @@ public partial class AppWindow : Window
 
         if (changed)
         {
-            Motion.Fade(view, 0, 1, 180);
+            Motion.PageEnter(view);
             view.UpdateLayout();
             Motion.Stagger(Cards(view));
         }
@@ -220,6 +275,11 @@ public partial class AppWindow : Window
         {
             if (CmdPalette.Visibility == Visibility.Visible) CmdPalette.Close();
             else CmdPalette.Open(this);
+            e.Handled = true;
+        }
+        else if (e.Key == Key.Oem5 && Keyboard.Modifiers == ModifierKeys.Control)
+        {
+            OnToggleSplitView(this, new RoutedEventArgs());
             e.Handled = true;
         }
     }

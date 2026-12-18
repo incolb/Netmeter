@@ -49,10 +49,11 @@
             </Border>
         </StackPanel>
 
-        <Grid Grid.Row="1" Margin="0,0,0,16">
+        <Grid Grid.Row="1" Margin="0,0,0,14">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*" />
                 <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="210" />
             </Grid.ColumnDefinitions>
 
             <Border x:Name="DownCard" Grid.Column="0" Style="{StaticResource CardPanel}" Margin="0,0,8,0" Padding="18"
@@ -71,7 +72,7 @@
                 </StackPanel>
             </Border>
 
-            <Border x:Name="UpCard" Grid.Column="1" Style="{StaticResource CardPanel}" Margin="8,0,0,0" Padding="18"
+            <Border x:Name="UpCard" Grid.Column="1" Style="{StaticResource CardPanel}" Margin="4,0,8,0" Padding="18"
                     Cursor="Hand" MouseLeftButtonUp="OnToggleUpSeries"
                     ToolTip="{Binding [live_toggle_series], Source={x:Static svc:Loc.Instance}}">
                 <StackPanel>
@@ -86,11 +87,26 @@
                     <TextBlock x:Name="UpAvg" Style="{StaticResource Hint}" Margin="0,2,0,0" />
                 </StackPanel>
             </Border>
+
+            <!-- #7 Jonli Spidometr (Tachometer Gauge) -->
+            <Border Grid.Column="2" Style="{StaticResource CardPanel}" Padding="8,6">
+                <v:TachometerGaugeControl x:Name="TachoGauge" Height="116" />
+            </Border>
         </Grid>
 
-        <Border Grid.Row="2" Style="{StaticResource CardPanel}" Padding="16">
-            <v:GraphControl x:Name="Big" MinHeight="180" ShowGrid="True" Interactive="True" />
-        </Border>
+        <Grid Grid.Row="2">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="*" />
+                <RowDefinition Height="118" />
+            </Grid.RowDefinitions>
+            <Border Grid.Row="0" Style="{StaticResource CardPanel}" Padding="16" Margin="0,0,0,10">
+                <v:GraphControl x:Name="Big" MinHeight="160" ShowGrid="True" Interactive="True" />
+            </Border>
+            <!-- #4 5 daqiqalik Waterfall / Spektr issiqlik to'lqini -->
+            <Border Grid.Row="1" Style="{StaticResource CardPanel}" Padding="12,8">
+                <v:WaterfallSpectrumControl x:Name="Spectrum" />
+            </Border>
+        </Grid>
 
         <TextBlock Grid.Row="3" Style="{StaticResource Hint}" Margin="4,12,0,0" TextWrapping="Wrap"
                    Text="{Binding [live_hint], Source={x:Static svc:Loc.Instance}}" />

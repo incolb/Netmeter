@@ -67,4 +67,41 @@ public sealed class PromptWindow : Window
         ResultHost = host;
         DialogResult = true;
     }
+
+    /// <summary>Sodda bir qatorli matn/parol so'rash oynasi (#39 shifrlangan zaxira uchun).</summary>
+    public static string? Ask(Window? owner, string title, string prompt)
+    {
+        var dlg = new Window
+        {
+            Title = title,
+            Width = 380,
+            SizeToContent = SizeToContent.Height,
+            ResizeMode = ResizeMode.NoResize,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner,
+            Owner = owner,
+            ShowInTaskbar = false
+        };
+        dlg.SetResourceReference(BackgroundProperty, "Bg");
+        dlg.SetResourceReference(ForegroundProperty, "TextPrimary");
+        dlg.SetResourceReference(FontFamilyProperty, "UiFontFamily");
+        dlg.SourceInitialized += (_, _) => ThemeManager.ApplyTitleBar(dlg, ((App)Application.Current).Settings.Theme);
+
+        var input = new PasswordBox { Padding = new Thickness(8, 6, 8, 6), Margin = new Thickness(0, 8, 0, 14) };
+        var pill = (Style)dlg.FindResource("PillButton");
+        var ok = new Button { Content = Loc.T("dlg_ok"), Style = pill, IsDefault = true, Margin = new Thickness(0, 0, 8, 0) };
+        var cancel = new Button { Content = Loc.T("dlg_cancel"), Style = pill, IsCancel = true };
+        string? res = null;
+        ok.Click += (_, _) => { res = input.Password; dlg.DialogResult = true; };
+
+        var sp = new StackPanel { Margin = new Thickness(20) };
+        sp.Children.Add(new TextBlock { Text = prompt, TextWrapping = TextWrapping.Wrap });
+        sp.Children.Add(input);
+        var btns = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
+        btns.Children.Add(ok);
+        btns.Children.Add(cancel);
+        sp.Children.Add(btns);
+        dlg.Content = sp;
+        dlg.Loaded += (_, _) => input.Focus();
+        return dlg.ShowDialog() == true ? res : null;
+    }
 }

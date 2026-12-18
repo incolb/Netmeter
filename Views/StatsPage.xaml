@@ -12,18 +12,28 @@
             <RowDefinition Height="*" />
         </Grid.RowDefinitions>
 
-        <!-- Sarlavha + MB/GB tanlovi -->
+        <!-- Sarlavha + Tezkor Analitika (#13 #15 #16 #36) + MB/GB tanlovi -->
         <DockPanel Grid.Row="0" Margin="0,0,0,14">
-            <Border DockPanel.Dock="Right" Style="{StaticResource SegContainer}" VerticalAlignment="Center">
-                <StackPanel Orientation="Horizontal">
-                    <RadioButton x:Name="UnitKB" Style="{StaticResource SegButton}" GroupName="statsunit"
-                                 Content="KB" Tag="KB" Checked="OnUnitChecked" />
-                    <RadioButton x:Name="UnitMB" Style="{StaticResource SegButton}" GroupName="statsunit"
-                                 Content="MB" Tag="MB" Checked="OnUnitChecked" />
-                    <RadioButton x:Name="UnitGB" Style="{StaticResource SegButton}" GroupName="statsunit"
-                                 Content="GB" Tag="GB" Checked="OnUnitChecked" />
-                </StackPanel>
-            </Border>
+            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                <Button Style="{StaticResource PillButton}" Padding="9,5" FontSize="11.5" Margin="0,0,6,0"
+                        Click="OnShowDownloadsClick" Content="⬇ Yuklamalar" ToolTip="50 MB+ katta yuklamalar jurnali" />
+                <Button Style="{StaticResource PillButton}" Padding="9,5" FontSize="11.5" Margin="0,0,6,0"
+                        Click="OnShowIdleAuditClick" Content="🌙 Idle Audit" ToolTip="Qarovsiz holatda sarflangan fon trafik" />
+                <Button Style="{StaticResource PillButton}" Padding="9,5" FontSize="11.5" Margin="0,0,6,0"
+                        Click="OnShowWrappedClick" Content="✨ Wrapped" ToolTip="Oylik NetMeter Wrapped infografika xulosasi" />
+                <Button Style="{StaticResource PillButton}" Padding="9,5" FontSize="11.5" Margin="0,0,10,0"
+                        Click="OnExportHtmlReportClick" Content="📄 HTML/PDF" ToolTip="Interaktiv HTML/PDF hisobot yaratish" />
+                <Border Style="{StaticResource SegContainer}" VerticalAlignment="Center">
+                    <StackPanel Orientation="Horizontal">
+                        <RadioButton x:Name="UnitKB" Style="{StaticResource SegButton}" GroupName="statsunit"
+                                     Content="KB" Tag="KB" Checked="OnUnitChecked" />
+                        <RadioButton x:Name="UnitMB" Style="{StaticResource SegButton}" GroupName="statsunit"
+                                     Content="MB" Tag="MB" Checked="OnUnitChecked" />
+                        <RadioButton x:Name="UnitGB" Style="{StaticResource SegButton}" GroupName="statsunit"
+                                     Content="GB" Tag="GB" Checked="OnUnitChecked" />
+                    </StackPanel>
+                </Border>
+            </StackPanel>
             <TextBlock Style="{StaticResource PageTitle}" VerticalAlignment="Center"
                        Text="{Binding [stats_title], Source={x:Static svc:Loc.Instance}}" />
         </DockPanel>
@@ -147,24 +157,32 @@
             </Border>
         </Grid>
 
-        <!-- Kun / Hafta / Oy + Grafik ko'rinishi (Chiziq / Ustun / 24 soat / Kalendar) -->
+        <!-- Kun / Hafta / Oy + Grafik ko'rinishi (Chiziq / Ustun / 24 soat / Kalendar / 7x24 + Taqqoslash) -->
         <DockPanel Grid.Row="3" Margin="0,0,0,12">
-            <Border DockPanel.Dock="Right" Style="{StaticResource SegContainer}" VerticalAlignment="Center">
-                <StackPanel Orientation="Horizontal">
-                    <RadioButton x:Name="ModeLine" Style="{StaticResource SegButton}" GroupName="chartmode" Tag="Line"
-                                 Padding="12,6" Checked="OnChartModeChecked"
-                                 Content="{Binding [chart_line], Source={x:Static svc:Loc.Instance}}" />
-                    <RadioButton x:Name="ModeBars" Style="{StaticResource SegButton}" GroupName="chartmode" Tag="Bars"
-                                 Padding="12,6" Checked="OnChartModeChecked"
-                                 Content="{Binding [chart_bars], Source={x:Static svc:Loc.Instance}}" />
-                    <RadioButton x:Name="ModeHourly" Style="{StaticResource SegButton}" GroupName="chartmode" Tag="Hourly"
-                                 Padding="12,6" Checked="OnChartModeChecked"
-                                 Content="{Binding [chart_hourly], Source={x:Static svc:Loc.Instance}}" />
-                    <RadioButton x:Name="ModeCalendar" Style="{StaticResource SegButton}" GroupName="chartmode" Tag="Calendar"
-                                 Padding="12,6" Checked="OnChartModeChecked"
-                                 Content="{Binding [chart_calendar], Source={x:Static svc:Loc.Instance}}" />
+            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,10,0">
+                    <TextBlock Style="{StaticResource Label}" Margin="0,0,5,0" FontSize="11.5" VerticalAlignment="Center" Text="Taqqoslash" />
+                    <CheckBox x:Name="CompareToggle" Style="{StaticResource Toggle}" Click="OnCompareToggleClick" />
                 </StackPanel>
-            </Border>
+                <Border Style="{StaticResource SegContainer}" VerticalAlignment="Center">
+                    <StackPanel Orientation="Horizontal">
+                        <RadioButton x:Name="ModeLine" Style="{StaticResource SegButton}" GroupName="chartmode" Tag="Line"
+                                     Padding="10,6" Checked="OnChartModeChecked"
+                                     Content="{Binding [chart_line], Source={x:Static svc:Loc.Instance}}" />
+                        <RadioButton x:Name="ModeBars" Style="{StaticResource SegButton}" GroupName="chartmode" Tag="Bars"
+                                     Padding="10,6" Checked="OnChartModeChecked"
+                                     Content="{Binding [chart_bars], Source={x:Static svc:Loc.Instance}}" />
+                        <RadioButton x:Name="ModeHourly" Style="{StaticResource SegButton}" GroupName="chartmode" Tag="Hourly"
+                                     Padding="10,6" Checked="OnChartModeChecked"
+                                     Content="{Binding [chart_hourly], Source={x:Static svc:Loc.Instance}}" />
+                        <RadioButton x:Name="ModeCalendar" Style="{StaticResource SegButton}" GroupName="chartmode" Tag="Calendar"
+                                     Padding="10,6" Checked="OnChartModeChecked"
+                                     Content="{Binding [chart_calendar], Source={x:Static svc:Loc.Instance}}" />
+                        <RadioButton x:Name="ModeMatrix7x24" Style="{StaticResource SegButton}" GroupName="chartmode" Tag="Matrix7x24"
+                                     Padding="10,6" Checked="OnChartModeChecked" Content="7×24" />
+                    </StackPanel>
+                </Border>
+            </StackPanel>
             <Border Style="{StaticResource SegContainer}">
                 <StackPanel Orientation="Horizontal">
                     <RadioButton x:Name="TabDays" Style="{StaticResource SegButton}" GroupName="period" Tag="Days"
@@ -265,6 +283,7 @@
                             <v:StatsChart x:Name="Chart" />
                             <v:CalendarHeatmapControl x:Name="CalHeatmap" Visibility="Collapsed"
                                                       HorizontalAlignment="Center" VerticalAlignment="Center" />
+                            <v:WeeklyHeatmapControl x:Name="WeeklyMatrix" Visibility="Collapsed" />
                         </Grid>
                         <Border Grid.Column="1" Margin="0,12,16,12" Padding="15,12" CornerRadius="{DynamicResource CtlRadius}"
                                 Background="{DynamicResource SegBg}" BorderBrush="{DynamicResource InsetBorder}" BorderThickness="1">

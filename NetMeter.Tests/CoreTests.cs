@@ -989,4 +989,105 @@ public sealed class CoreTests : IDisposable
         Assert.Equal(yt.PeakBps, yt2.PeakBps);
         Assert.Equal(500_000, yt2.SessionDown);
     }
+
+    [Fact]
+    public void AdvancedAnalytics_Categories_Cost_Stream_Isp_Html_And_EncryptedBackup()
+    {
+        // #11 Sunburst Categories
+        var slices = AppCategoryCatalog.GroupForSunburst(new[]
+        {
+            new UsageItem("chrome", 500_000_000, 10_000_000),
+            new UsageItem("telegram", 100_000_000, 20_000_000),
+            new UsageItem("steam", 800_000_000, 5_000_000)
+        });
+        Assert.Equal(3, slices.Count);
+        Assert.Equal("O'yinlar", slices[0].Category);
+
+        // #12 Cost Calculator
+        Assert.Equal(5000.0, TrafficCostCalculator.Calculate(2L * 1024 * 1024 * 1024, 2500.0), 1);
+        Assert.Contains("UZS", TrafficCostCalculator.FormatCost(1024L * 1024 * 1024, 1500.0, "UZS"));
+
+        // #14 Stream Readiness
+        var sr = AdvancedAnalyticsService.EvaluateStreamReadiness(80, 30, 18);
+        Assert.True(sr.Ready4kHdr && sr.Ready1080p60 && sr.ReadyZoomHd && sr.ReadyCloudGaming);
+
+        // #17 Shield Savings
+        var sav = AdvancedAnalyticsService.EstimateShieldSavings(1000);
+        Assert.True(sav.SavedMb > 30 && sav.SavedMinutes > 2);
+
+        // #37 ISP Passport & #36 HTML Report
+        var isp = AdvancedAnalyticsService.BuildIspPassport("UzTelecom", 100, 50,
+            new List<SpeedTestRecord> { new(1, DateTime.UtcNow, 15, 2, 95, 48, "Tashkent", "UzTelecom") }, 99.8, 0);
+        Assert.Equal("A+", isp.Grade);
+        string html = AdvancedAnalyticsService.GenerateHtmlReport(DateTime.Now,
+            new List<UsageRow> { new(DateTime.Today, 1_000_000, 200_000) },
+            new List<UsageItem> { new("chrome", 1_000_000, 200_000) },
+            99.8, new(), sav, isp, new AppSettings());
+        Assert.Contains("NetMeter Tarmoq Hisoboti", html);
+        Assert.Contains("window.print()", html);
+
+        // #39 Encrypted .nmbackup roundtrip + wrong password check
+        var payload = new BackupBundlePayload
+        {
+            Settings = new AppSettings { PricePerGb = 1200, CurrencySymbol = "UZS", SoundAlertsEnabled = true },
+            BlockedCountries = new List<string> { "KP", "IR" }
+        };
+        byte[] enc = BackupBundleService.Encrypt(payload, "SecretPass!2026");
+        var dec = BackupBundleService.Decrypt(enc, "SecretPass!2026");
+        Assert.Equal(1200, dec.Settings!.PricePerGb);
+        Assert.Contains("KP", dec.BlockedCountries!);
+        Assert.ThrowsAny<Exception>(() => BackupBundleService.Decrypt(enc, "WrongPassword"));
+    }
+
+    [Fact]
+    public void DefenseExtras_EncryptionAudit_Quotas_Downloads_Idle_VpnCompare_And_WeeklyMatrix()
+    {
+        using var db = NewDb("extras42.db");
+
+        // #19 Encryption Audit (HTTP:80 vs TLS:443)
+        var audit = EncryptionAuditService.Evaluate(new[]
+        {
+            new ActiveConnection("TCP", "chrome", 100, "192.168.1.5", 50000, "93.184.216.34", 443, "ESTABLISHED"),
+            new ActiveConnection("TCP", "legacy", 101, "192.168.1.5", 50001, "93.184.216.34", 80, "ESTABLISHED")
+        });
+        Assert.Equal(1, audit.EncryptedCount);
+        Assert.Equal(1, audit.PlaintextCount);
+        Assert.Equal(50, audit.HygieneScore);
+
+        // #13 Download History (50 MB+ sustained)
+        var dl = new DownloadHistoryStore(db);
+        var t0 = DateTime.UtcNow;
+        dl.TrackTick("steam", "steampowered.com", 30L * 1024 * 1024, t0);
+        dl.TrackTick("steam", "steampowered.com", 30L * 1024 * 1024, t0.AddSeconds(1));
+        var finished = dl.FlushCompleted(t0.AddSeconds(8));
+        Assert.Single(finished);
+        Assert.Single(dl.GetRecent(10));
+
+        // #15 Idle Usage Store
+        var idle = new IdleUsageStore(db);
+        idle.Record(DateTime.Now, "OneDrive", 200_000_000, 50_000_000);
+        Assert.Equal(250_000_000, idle.GetRange(DateTime.Today, DateTime.Today).First().Total);
+
+        // #24 App Quota Store
+        var qs = new AppQuotaStore(db);
+        qs.Upsert(new AppQuotaRule("chrome", 2L * 1024 * 1024 * 1024, "Throttle", 262_144, true));
+        var qs2 = new AppQuotaStore(db);
+        qs2.Load();
+        Assert.Equal(2L * 1024 * 1024 * 1024, qs2.Get("chrome")!.DailyLimitBytes);
+
+        // #28 VPN Comparator
+        var vc = new VpnCompareStore(db);
+        vc.Save(false, "Direct", 100, 50, 15, "1.2.3.4");
+        vc.Save(true, "WireGuard", 80, 40, 35, "5.6.7.8");
+        var cmp = vc.GetLatestComparison();
+        Assert.Equal(-20.0, cmp.DownDeltaPct);
+        Assert.Equal(20.0, cmp.PingDeltaMs);
+
+        // #9 7x24 Weekly Hour Matrix
+        var usage = new UsageStore(db);
+        usage.AddAt(new DateTime(DateTime.Today.Year, DateTime.Today.Month, DateTime.Today.Day, 14, 10, 0), 5_000_000, 1_000_000);
+        var mat = usage.WeeklyHourMatrix(7);
+        int dow = ((int)DateTime.Today.DayOfWeek + 6) % 7;
+        Assert.True(mat[dow, 14] >= 6_000_000);
+    }
 }

@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.IO;
+using System.Runtime.InteropServices;
 using TrafficMonitor.Services.Net;
 
 namespace TrafficMonitor.Services;
@@ -29,6 +30,15 @@ public sealed class LocalBackend : ITrafficBackend
     private readonly AnomalyDetectorService _anomalies;
     private readonly AutomationEngine _automation;
     private readonly LocalWebHubService _webHub;
+    private readonly DownloadHistoryStore _downloadHistory;
+    private readonly IdleUsageStore _idleUsage;
+    private readonly AppQuotaStore _appQuotas;
+    private readonly ArpGuardService _arpGuard = new();
+    private ArpGuardStatus? _lastArpStatus;
+    private readonly ConcurrentQueue<LivePacketEventDto> _recentPackets = new();
+    private bool _paranoiaMode;
+    private bool _antiBufferbloatActive;
+
     private sealed class LiveEntityState
     {
         public double DownBps;
@@ -37,6 +47,7 @@ public sealed class LocalBackend : ITrafficBackend
         public long SessionDown;
         public long SessionUp;
         public string? Related;
+        public List<string> Children = new();
         public DateTime LastActiveUtc;
     }
 
@@ -111,8 +122,16 @@ public sealed class LocalBackend : ITrafficBackend
         _anomalies = new AnomalyDetectorService();
         _automation = new AutomationEngine(_db);
         _automation.Load();
+        _downloadHistory = new DownloadHistoryStore(_db);
+        _idleUsage = new IdleUsageStore(_db);
+        _appQuotas = new AppQuotaStore(_db);
+        _appQuotas.Load();
+        _paranoiaMode = _settings.ParanoiaMode;
 
         _winDivert = new WinDivertEngine(_shaper, _etw.Dns, _shield, _geoFirewall);
+        _limits = new LimitEngine(new WindowsFirewall(), (app, from, to) => _appUsage.AppTotal(app, from, to), db: _db);
+        _limits.Load();
+        _limits.ResetApplied();
 
         _webHub = new LocalWebHubService(
             GetSnapshot,
@@ -123,10 +142,21 @@ public sealed class LocalBackend : ITrafficBackend
                 var cfg = _shield.GetSnapshot().Config.Clone();
                 cfg.ApplyLevel(lvl);
                 _shield.UpdateConfig(cfg);
+            },
+            (app, block) =>
+            {
+                var cur = _limits.Rules.FirstOrDefault(r => r.App.Equals(app, StringComparison.OrdinalIgnoreCase)) ?? new LimitRule { App = app };
+                cur.ManualBlock = block;
+                cur.Enabled = true;
+                UpsertRule(cur);
+            },
+            (app, bps) =>
+            {
+                var cur = _limits.Rules.FirstOrDefault(r => r.App.Equals(app, StringComparison.OrdinalIgnoreCase)) ?? new LimitRule { App = app };
+                cur.DownloadCapBps = Math.Max(0, bps);
+                cur.Enabled = true;
+                UpsertRule(cur);
             });
-        _limits = new LimitEngine(new WindowsFirewall(), (app, from, to) => _appUsage.AppTotal(app, from, to), db: _db);
-        _limits.Load();
-        _limits.ResetApplied();
 
         _throttler = new DownloadThrottler(new WindowsProcessController(), app => _etw.Aggregator.TotalDown(app));
         _uptime = new UptimeMonitor(_db, () => _settings.UptimeTarget);
@@ -287,6 +317,9 @@ public sealed class LocalBackend : ITrafficBackend
         var platformTick = new Dictionary<string, (long Down, long Up, string TopApp, long TopAppBytes)>(StringComparer.OrdinalIgnoreCase);
         var siteTick = new Dictionary<string, (long Down, long Up, string TopApp, long TopAppBytes)>(StringComparer.OrdinalIgnoreCase);
         var appTopPlatform = new Dictionary<string, (string Platform, long Bytes)>(StringComparer.OrdinalIgnoreCase);
+        var appSitesTick = new Dictionary<string, List<(string Site, long Bytes)>>(StringComparer.OrdinalIgnoreCase);
+        var platAppsTick = new Dictionary<string, List<(string App, long Bytes)>>(StringComparer.OrdinalIgnoreCase);
+        var siteAppsTick = new Dictionary<string, List<(string App, long Bytes)>>(StringComparer.OrdinalIgnoreCase);
 
         foreach (var s in drain.Sites)
         {
@@ -305,10 +338,24 @@ public sealed class LocalBackend : ITrafficBackend
             else
                 platformTick[plat] = (s.Down, s.Up, s.App, tot);
 
-            if (!string.IsNullOrWhiteSpace(s.App) &&
-                (!appTopPlatform.TryGetValue(s.App, out var ap) || tot > ap.Bytes))
+            if (!string.IsNullOrWhiteSpace(s.App))
             {
-                appTopPlatform[s.App] = (plat, tot);
+                if (!appTopPlatform.TryGetValue(s.App, out var ap) || tot > ap.Bytes)
+                    appTopPlatform[s.App] = (plat, tot);
+                if (!appSitesTick.TryGetValue(s.App, out var asl)) appSitesTick[s.App] = asl = new();
+                asl.Add((s.Site, tot));
+                if (!platAppsTick.TryGetValue(plat, out var pal)) platAppsTick[plat] = pal = new();
+                pal.Add((s.App, tot));
+                if (!siteAppsTick.TryGetValue(s.Site, out var sal)) siteAppsTick[s.Site] = sal = new();
+                sal.Add((s.App, tot));
+
+                // #5 Mini Wireshark Lite oqim hodisasi
+                if (tot >= 512)
+                {
+                    EnqueuePacket(new LivePacketEventDto(
+                        utcNow, s.App, s.Down >= s.Up ? "TCP/TLS" : "TCP/UP",
+                        s.Site, plat, 443, tot, s.Down >= s.Up ? "IN" : "OUT", "Allow"));
+                }
             }
         }
 
@@ -317,18 +364,58 @@ public sealed class LocalBackend : ITrafficBackend
             if (_liveAppStates.TryGetValue(appName, out var st))
                 lock (st) st.Related = plat;
         }
+        foreach (var (appName, list) in appSitesTick)
+        {
+            if (_liveAppStates.TryGetValue(appName, out var st))
+                lock (st) st.Children = list.OrderByDescending(x => x.Bytes).Select(x => $"{x.Site} ({Format.Volume(x.Bytes, StatsUnit.MB)})").Take(6).ToList();
+        }
         foreach (var (site, v) in siteTick)
         {
             seenSites.Add(site);
-            BumpLiveState(_liveSiteStates, site, v.Down, v.Up, v.TopApp, utcNow);
+            var ch = siteAppsTick.TryGetValue(site, out var l) ? l.OrderByDescending(x => x.Bytes).Select(x => x.App).Distinct().Take(6).ToList() : null;
+            BumpLiveState(_liveSiteStates, site, v.Down, v.Up, v.TopApp, utcNow, ch);
         }
         foreach (var (plat, v) in platformTick)
         {
             seenPlatforms.Add(plat);
-            BumpLiveState(_livePlatformStates, plat, v.Down, v.Up, v.TopApp, utcNow);
+            var ch = platAppsTick.TryGetValue(plat, out var l) ? l.OrderByDescending(x => x.Bytes).Select(x => x.App).Distinct().Take(6).ToList() : null;
+            BumpLiveState(_livePlatformStates, plat, v.Down, v.Up, v.TopApp, utcNow, ch);
         }
         DecayLiveStates(_liveSiteStates, seenSites);
         DecayLiveStates(_livePlatformStates, seenPlatforms);
+
+        // #13 Katta yuklamalar (50 MB+) & #15 Qarovsiz holat (Idle >= 5 daq)
+        bool isIdle = IsUserIdle(300);
+        foreach (var a in drain.Apps)
+        {
+            string? topSite = appSitesTick.TryGetValue(a.App, out var ls) ? ls.OrderByDescending(x => x.Bytes).FirstOrDefault().Site : null;
+            var doneDl = _downloadHistory.TrackTick(a.App, topSite, a.Down, utcNow);
+            if (doneDl != null)
+                _alerts.Raise("DownloadComplete", $"Yuklab olish tugadi: {doneDl.App}", $"{Format.Volume(doneDl.Bytes, _settings.StatsUnit)} ({doneDl.DurationSec:0}s)");
+            if (isIdle)
+                _idleUsage.Record(now, a.App, a.Down, a.Up);
+        }
+        foreach (var doneDl in _downloadHistory.FlushCompleted(utcNow))
+            _alerts.Raise("DownloadComplete", $"Yuklab olish tugadi: {doneDl.App}", $"{Format.Volume(doneDl.Bytes, _settings.StatsUnit)} ({doneDl.DurationSec:0}s)");
+
+        // #24 Kunlik GB kvota & #26 Anti-Bufferbloat
+        if (_ticks % 5 == 0)
+        {
+            EvaluateAppQuotas(now);
+            EvaluateAntiBufferbloat();
+        }
+        // #22 ARP Spoofing / Evil Twin davriy tekshiruv (har 60s)
+        if (_ticks % 60 == 5)
+        {
+            try
+            {
+                var arp = _arpGuard.CheckNow();
+                _lastArpStatus = arp;
+                if (!arp.Safe)
+                    _alerts.Raise("ArpSpoof", "Tarmoq hujumi ogohlantirishi", arp.AlertMessage);
+            }
+            catch { }
+        }
 
         _ticks++;
         if (_ticks % 5 == 0)
@@ -381,7 +468,7 @@ public sealed class LocalBackend : ITrafficBackend
         }
     }
 
-    private static void BumpLiveState(ConcurrentDictionary<string, LiveEntityState> map, string key, long down, long up, string? related, DateTime utcNow)
+    private static void BumpLiveState(ConcurrentDictionary<string, LiveEntityState> map, string key, long down, long up, string? related, DateTime utcNow, List<string>? children = null)
     {
         var st = map.GetOrAdd(key, _ => new LiveEntityState());
         lock (st)
@@ -395,8 +482,88 @@ public sealed class LocalBackend : ITrafficBackend
             st.SessionDown += Math.Max(0, down);
             st.SessionUp += Math.Max(0, up);
             if (!string.IsNullOrWhiteSpace(related)) st.Related = related;
+            if (children != null && children.Count > 0) st.Children = children;
             if (down > 0 || up > 0) st.LastActiveUtc = utcNow;
         }
+    }
+
+    private void EnqueuePacket(LivePacketEventDto ev)
+    {
+        _recentPackets.Enqueue(ev);
+        while (_recentPackets.Count > 120) _recentPackets.TryDequeue(out _);
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct LASTINPUTINFO { public uint cbSize; public uint dwTime; }
+    [DllImport("user32.dll")]
+    private static extern bool GetLastInputInfo(ref LASTINPUTINFO plii);
+
+    private static bool IsUserIdle(int thresholdSec)
+    {
+        try
+        {
+            var lii = new LASTINPUTINFO { cbSize = (uint)Marshal.SizeOf<LASTINPUTINFO>() };
+            if (!GetLastInputInfo(ref lii)) return false;
+            uint idleMs = (uint)Environment.TickCount - lii.dwTime;
+            return idleMs >= (uint)thresholdSec * 1000u;
+        }
+        catch { return false; }
+    }
+
+    private void EvaluateAppQuotas(DateTime now)
+    {
+        var quotas = _appQuotas.GetAll();
+        if (quotas.Count == 0) return;
+        foreach (var q in quotas)
+        {
+            if (!q.Enabled || q.DailyLimitBytes <= 0) continue;
+            long used = _appUsage.AppTotal(q.App, now.Date, now.Date);
+            if (used < q.DailyLimitBytes) continue;
+
+            var rule = _limits.Rules.FirstOrDefault(r => r.App.Equals(q.App, StringComparison.OrdinalIgnoreCase)) ?? new LimitRule { App = q.App };
+            bool changed = false;
+            if (string.Equals(q.Action, "Block", StringComparison.OrdinalIgnoreCase))
+            {
+                if (!rule.ManualBlock || !rule.Enabled) { rule.ManualBlock = true; rule.Enabled = true; changed = true; }
+            }
+            else
+            {
+                if (rule.DownloadCapBps != q.ThrottleBps || !rule.Enabled) { rule.DownloadCapBps = q.ThrottleBps; rule.Enabled = true; changed = true; }
+            }
+            if (changed)
+            {
+                _limits.Upsert(rule, now);
+                _alerts.Raise("AppQuota", $"Kunlik kvota to'ldi: {q.App}", $"{Format.Volume(used, _settings.StatsUnit)} / {Format.Volume(q.DailyLimitBytes, _settings.StatsUnit)}");
+            }
+        }
+    }
+
+    private void EvaluateAntiBufferbloat()
+    {
+        if (!_settings.AntiBufferbloatEnabled)
+        {
+            _antiBufferbloatActive = false;
+            return;
+        }
+        double capDownBps = _settings.LinkCapacityDownMbps * 125_000.0;
+        double capUpBps = _settings.LinkCapacityUpMbps * 125_000.0;
+        bool congested = (_lastDownBps > capDownBps * 0.85) || (_lastUpBps > capUpBps * 0.85);
+        _antiBufferbloatActive = congested;
+        if (!congested) return;
+
+        // Fon yuklovchilar (steam, torrent, onedrive, wuauclt, delivery) ni vaqtincha 65% ga tushiramiz
+        var caps = new Dictionary<string, (double DownBps, double UpBps)>(_limits.ShaperCaps(DateTime.Now), StringComparer.OrdinalIgnoreCase);
+        foreach (var kv in _liveRates)
+        {
+            string n = kv.Key.ToLowerInvariant();
+            if (n.Contains("torrent") || n.Contains("steam") || n.Contains("onedrive") || n.Contains("epic") || n.Contains("tiworker") || n.Contains("svchost"))
+            {
+                double softD = Math.Max(256 * 1024, capDownBps * 0.65);
+                double softU = Math.Max(128 * 1024, capUpBps * 0.65);
+                caps[kv.Key] = (softD, softU);
+            }
+        }
+        _shaper.UpdateCaps(caps);
     }
 
     private static void DecayLiveStates(ConcurrentDictionary<string, LiveEntityState> map, HashSet<string> seen)
@@ -510,6 +677,17 @@ public sealed class LocalBackend : ITrafficBackend
             shieldSnap.Config.Enabled, shieldSnap.BlockedToday, shieldSnap.QueriesToday,
             shieldSnap.SavedBytesToday, shieldSnap.TotalRulesCount);
 
+        var pkts = _recentPackets.ToList();
+        foreach (var se in shieldSnap.RecentQueries.Take(20))
+        {
+            pkts.Add(new LivePacketEventDto(
+                se.TimestampUtc, string.IsNullOrWhiteSpace(se.App) ? "DNS" : se.App,
+                string.IsNullOrWhiteSpace(se.QueryType) ? "DNS/SNI" : se.QueryType,
+                se.Domain, se.Category, 53, 0, "OUT",
+                se.Blocked ? "Blocked" : "Allow"));
+        }
+        pkts = pkts.OrderByDescending(p => p.Utc).Take(120).ToList();
+
         return new BackendSnapshot(
             _lastDownBps, _lastUpBps, td, tu,
             _etw.IsRunning, _winDivert.IsRunning, EtwNetworkMonitor.IsElevated, _etw.Error ?? _winDivert.Error,
@@ -517,7 +695,8 @@ public sealed class LocalBackend : ITrafficBackend
             _uptime.IsOnline, _uptime.TodayUptimePercent(now),
             appRows, rules, _shaper.Filters, _shaper.PendingApps, _alerts.Recent(30), upd,
             _schedules.Rules, _uptime.RecentOutages(10), shieldSum,
-            TopEntities(liveApps, 100), TopEntities(livePlatforms, 80), TopEntities(liveSites, 100));
+            TopEntities(liveApps, 100), TopEntities(livePlatforms, 80), TopEntities(liveSites, 100),
+            pkts, _appQuotas.GetAll(), _lastArpStatus, _paranoiaMode, _antiBufferbloatActive);
     }
 
     private static LiveEntityRowDto BuildLiveEntityDto(
@@ -536,7 +715,8 @@ public sealed class LocalBackend : ITrafficBackend
                     st.DownBps > 0 ? st.DownBps : fallbackDown,
                     st.UpBps > 0 ? st.UpBps : fallbackUp,
                     st.PeakBps, st.SessionDown, st.SessionUp,
-                    todayDown, todayUp, blocked, limitText, st.LastActiveUtc);
+                    todayDown, todayUp, blocked, limitText, st.LastActiveUtc,
+                    st.Children.Count > 0 ? new List<string>(st.Children) : null);
             }
         }
         return new LiveEntityRowDto(kind, name, path, null, fallbackDown, fallbackUp, fallbackDown + fallbackUp, 0, 0, todayDown, todayUp, blocked, limitText, DateTime.MinValue);
@@ -785,6 +965,43 @@ public sealed class LocalBackend : ITrafficBackend
     }
     public WebHubStatus AddWebHubSharedFile(string path) { _webHub.AddSharedFile(path); return _webHub.GetStatus(); }
     public WebHubStatus RemoveWebHubSharedFile(string id) { _webHub.RemoveSharedFile(id); return _webHub.GetStatus(); }
+
+    public void SetParanoiaMode(bool enabled)
+    {
+        _paranoiaMode = enabled;
+        _settings.ParanoiaMode = enabled;
+        var cfg = _shield.GetSnapshot().Config.Clone();
+        if (enabled)
+        {
+            cfg.ApplyLevel(ProtectionLevel.Terminator);
+            cfg.BlockTelemetry = true;
+            cfg.BlockTrackers = true;
+            cfg.BlockDohBypass = true;
+            _shield.UpdateConfig(cfg);
+            _alerts.Raise("Paranoia", "Maxfiylik (Paranoia) rejimi yoqildi", "Telemetriya, trekerlar, DoH bypass va reklama yadro darajasida to'sildi.");
+        }
+        else
+        {
+            cfg.ApplyLevel(ProtectionLevel.Balanced);
+            _shield.UpdateConfig(cfg);
+        }
+        SyncShaperNow(DateTime.Now);
+    }
+
+    public void UpsertAppQuota(AppQuotaRule rule)
+    {
+        _appQuotas.Upsert(rule);
+        EvaluateAppQuotas(DateTime.Now);
+        SyncShaperNow(DateTime.Now);
+    }
+
+    public void RemoveAppQuota(string app) => _appQuotas.Remove(app);
+
+    public ArpGuardStatus CheckArpGuardNow()
+    {
+        _lastArpStatus = _arpGuard.CheckNow();
+        return _lastArpStatus;
+    }
 
     private void ExecuteAutomationAction(AutomationAction action, string message)
     {

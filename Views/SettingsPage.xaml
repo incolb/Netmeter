@@ -290,6 +290,10 @@
                     <WrapPanel Margin="0,20,0,0">
                         <Button Style="{StaticResource PillButton}" Margin="0,0,10,8" Click="OnOpenData"
                                 Content="{Binding [set_open_data], Source={x:Static svc:Loc.Instance}}" />
+                        <Button Style="{StaticResource PillButton}" Margin="0,0,10,8" Click="OnExportBackupBundle"
+                                Content="🔐 Zaxira eksport (.nmbackup)" />
+                        <Button Style="{StaticResource PillButton}" Margin="0,0,10,8" Click="OnImportBackupBundle"
+                                Content="📥 Zaxira import (.nmbackup)" />
                         <Button Style="{StaticResource PillButton}" Margin="0,0,10,8" Click="OnClearStats"
                                 Content="{Binding [set_reset_stats], Source={x:Static svc:Loc.Instance}}" />
                         <Button Style="{StaticResource PillButton}" Margin="0,0,10,8" Click="OnClearAppStats"
@@ -297,6 +301,14 @@
                         <Button Style="{StaticResource PillButton}" Margin="0,0,10,8" Click="OnClearLimits"
                                 Content="{Binding [set_clear_limits], Source={x:Static svc:Loc.Instance}}" />
                     </WrapPanel>
+
+                    <!-- #12 Trafik narxi kalkulyatori (1 GB narxi) -->
+                    <TextBlock Style="{StaticResource Label}" Margin="0,16,0,6" Text="Trafik xarajat kalkulyatori (1 GB narxi)" />
+                    <StackPanel Orientation="Horizontal">
+                        <TextBox x:Name="PricePerGbBox" Width="90" Padding="8,5" Margin="0,0,8,0" Text="0" />
+                        <TextBox x:Name="CurrencyBox" Width="64" Padding="8,5" Margin="0,0,8,0" Text="UZS" />
+                        <Button Style="{StaticResource PillButton}" Padding="12,5" Click="OnSaveCostSettings" Content="Saqlash" />
+                    </StackPanel>
                 </StackPanel>
             </v:SectionExpander>
 
@@ -320,6 +332,36 @@
                             <TextBlock Style="{StaticResource Label}" Margin="0"
                                        Text="{Binding [set_admin], Source={x:Static svc:Loc.Instance}}" />
                             <TextBlock x:Name="AdminText" Style="{StaticResource Hint}" Margin="0,4,12,0" TextWrapping="Wrap" />
+                        </StackPanel>
+                    </DockPanel>
+                    <DockPanel Margin="0,18,0,0">
+                        <CheckBox x:Name="TaskbarPillToggle" DockPanel.Dock="Right" Style="{StaticResource Toggle}"
+                                  VerticalAlignment="Center" Click="OnToggleClick" />
+                        <StackPanel>
+                            <TextBlock Style="{StaticResource Label}" Margin="0" Text="Windows Taskbar mini-kapsula" />
+                            <TextBlock Style="{StaticResource Hint}" Margin="0,4,12,0" TextWrapping="Wrap"
+                                       Text="Soat yonida doimiy turadigan juda ixcham ↓/↑ tezlik kapsulasi." />
+                        </StackPanel>
+                    </DockPanel>
+                    <DockPanel Margin="0,16,0,0">
+                        <CheckBox x:Name="BreathingGlassToggle" DockPanel.Dock="Right" Style="{StaticResource Toggle}"
+                                  VerticalAlignment="Center" Click="OnToggleClick" />
+                        <StackPanel>
+                            <TextBlock Style="{StaticResource Label}" Margin="0" Text="Breathing Glass (Trafikka sezgir fon)" />
+                            <TextBlock Style="{StaticResource Hint}" Margin="0,4,12,0" TextWrapping="Wrap"
+                                       Text="Tarmoq yuklamasi oshganda oyna foni nuri mayin o'zgarib turadi." />
+                        </StackPanel>
+                    </DockPanel>
+                    <DockPanel Margin="0,16,0,0">
+                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                            <Button Style="{StaticResource PillButton}" Padding="9,4" FontSize="11" Margin="0,0,8,0"
+                                    Click="OnTestSoundClick" Content="🔔 Sinash" />
+                            <CheckBox x:Name="SoundAlertsToggle" Style="{StaticResource Toggle}" Click="OnToggleClick" />
+                        </StackPanel>
+                        <StackPanel>
+                            <TextBlock Style="{StaticResource Label}" Margin="0" Text="Tovushli signallar (Soundscape)" />
+                            <TextBlock Style="{StaticResource Hint}" Margin="0,4,12,0" TextWrapping="Wrap"
+                                       Text="Uzilish, yuklama tugashi va xavfsizlik hodisalarida minimalist tovush." />
                         </StackPanel>
                     </DockPanel>
                     <DockPanel Margin="0,20,0,0">

@@ -1,6 +1,6 @@
-# NetMeter 4.1.0 — Loyiha Holati
+# NetMeter 5.0.0 — Loyiha Holati
 
-- **Arxitektura:** `NetMeter.sln` (4 ta loyiha: `NetMeter.Core`, `NetMeter.Service`, `NetMeter`, `NetMeter.Tests`), `Version=4.1.0`.
+- **Arxitektura:** `NetMeter.sln` (4 ta loyiha: `NetMeter.Core`, `NetMeter.Service`, `NetMeter`, `NetMeter.Tests`), `Version=5.0.0`.
 - **Ma'lumotlar bazasi:** SQLite WAL (`NetMeterDb`) + `AppPaths.MigrateLegacyData()` (`%ProgramData%\NetMeter`, `AuthenticatedUserSid` Modify ACL) + `ImportLegacyJsonIfEmpty()` + `EnsureColumnNames()`.
 - **NetLimiter 2.1 (Ravon va Aniq):**
   - `WinDivertEngine`: 5-tuple bog'lanish, big-endian port konvertatsiyasi (`HostPort`), oldindan ochiq ulanishlarni ham `ActiveConnectionsService` orqali darhol tutish.
@@ -87,4 +87,8 @@
     - 4 ta jonli KPI karta (Yuklab olish/s, Yuborish/s, Eng ko'p sarflayotgan + `%` ulush, Sessiya jami), Pause/Resume, Sessiyani tozalash va CSV eksport.
     - `Barchasi / Ilovalar / Platformalar / Saytlar` filtri, `Faqat faol`, `Bloklangan`, tezkor qidiruv, barcha ustunlar bo'yicha saralash.
     - Virtualizatsiyalangan miltillamaydigan (`INotifyPropertyChanged`) jadval, 24 soniyalik GPU `SparklineControl`, qator ichida `Limit / Blok / Qalqon` tezkor tugmalari va pastki **Selected-Row Inspector Bar** (1-klik `NetLimiter da ochish`, `1 MB/s cheklash`, `Bloklash`, `DNS Qalqonda bloklash`).
-- **Testlar:** `dotnet test -c Release` — 20/20 o'tdi (0 xato, 0 ogohlantirish).
+- **NetMeter 5.0.0 — 40 ta kengaytirilgan interaktiv-vizual yangilik:**
+  - **Jonli Jadval & Jonli (`LiveTablePage` + `LivePage`):** kengayuvchi ichki bog'lanishlar (`Children`), `Pufaklar` & `Treemap` (`LiveBubbleTreemapControl`), `Sankey` (`SankeyFlowControl`), `Paketlar` (Mini Wireshark Lite), Qadalgan kuzatuv (`Pinned Watchlist`), 60s `DVR` slayderi, `TachometerGaugeControl` spidometri va 5 daqiqalik `WaterfallSpectrumControl`.
+  - **Analitika & Infografika (`StatsPage` + `AppsPage` + `HomePage`):** 7×24 issiqlik matritsasi (`WeeklyHeatmapControl`), `Taqqoslash` (Compare Mode overlay on `StatsChart`), `SunburstChartControl` toifalar diagrammasi, Trafik narxi kalkulyatori, 50 MB+ `Yuklamalar` jurnali, `Idle Audit`, `NetMeter Wrapped`, interaktiv `HTML/PDF` hisobot, `Ilova Pasporti`, `Strim & Qo'ng'iroq Tayyorligi`, moslanuvchan `Bento Tartiblash` va lokal `Tarmoq Maslahatchisi` (`Smart Insights`).
+  - **Xavfsizlik, NetLimiter, Tezlik, Radar & UI (`ShieldPage` + `SecurityPage` + `LimiterPage` + `SpeedPage` + `RadarPage` + `SettingsPage` + `AppWindow`):** DNS Qalqon tejalgan vaqt/MB, `TrackerGraphControl`, 1-klik `Paranoia` rejimi, Zoom/Pan Kiber-Xarita (`WorldMapControl`), `HTTP:80 & Shifrlash Auditi`, `ARP Spoofing & Evil Twin Guard`, kunlik GB kvota (`AppQuotaStore`), Drag-and-Drop `QoS Kanban`, `Avto-Balanser` (Anti-Bufferbloat), `MultiPingStripControl`, `VPN Taqqoslash`, `ISP Sifat Pasporti`, `Router UPnP Gateway`, `TaskbarPillWindow`, `Breathing Glass`, `Spring/Odometer` animatsiyalari, `Split-View (Ctrl+\)`, `SoundscapeService`, AES-256-GCM `.nmbackup` zaxira va `Telefon Web-Hub v2 (PWA + Jonli jadval)`.
+- **Testlar:** `dotnet test -c Release` — 22/22 o'tdi (0 xato, 0 ogohlantirish).

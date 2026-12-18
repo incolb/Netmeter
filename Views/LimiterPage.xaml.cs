@@ -39,11 +39,16 @@ public partial class LimiterPage : UserControl
         foreach (var rb in Radios(Fields).Where(r => r.GroupName == "lt"))
             rb.Checked += (_, _) => CustomTimerRow.Visibility = TCustom.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
 
-        _timer.Tick += (_, _) => RefreshState();
+        _timer.Tick += (_, _) =>
+        {
+            RefreshState();
+            if (ModeKanbanBtn?.IsChecked == true) RebuildKanban();
+        };
         Loaded += (_, _) =>
         {
             _app.Settings.Changed -= OnSettingsChanged;
             _app.Settings.Changed += OnSettingsChanged;
+            if (AntiBufferToggle != null) AntiBufferToggle.IsChecked = _app.Settings.AntiBufferbloatEnabled;
             RefreshState();
             _timer.Start();
         };
@@ -514,5 +519,107 @@ public partial class LimiterPage : UserControl
         QuotaBox.Text = "";
         Status(Loc.T("limiter_saved"));
         RefreshState();
+    }
+
+    // #26 Avto-Balanser (Anti-Bufferbloat)
+    private void OnAntiBufferClick(object sender, RoutedEventArgs e)
+    {
+        _app.Settings.AntiBufferbloatEnabled = AntiBufferToggle.IsChecked == true;
+        _app.Settings.Commit();
+    }
+
+    // #24 Kunlik GB Kvota saqlash
+    private async void OnSaveDailyGbQuota(object sender, RoutedEventArgs e)
+    {
+        var row = Selected;
+        if (row == null) return;
+        if (!TryNumber(DailyGbQuotaBox.Text, out double gb) || gb < 0) { Status(Loc.T("limiter_invalid")); return; }
+        if (gb <= 0)
+        {
+            await Task.Run(() => _app.Backend.RemoveAppQuota(row.Name));
+            DailyQuotaStatusText.Text = "Kunlik GB kvota o'chirildi";
+        }
+        else
+        {
+            string act = (DailyQuotaActionBox.SelectedItem as ComboBoxItem)?.Tag as string ?? "Throttle";
+            long bytes = (long)(gb * GiB);
+            await Task.Run(() => _app.Backend.UpsertAppQuota(new AppQuotaRule(row.Name, bytes, act, 256 * 1024, true)));
+            DailyQuotaStatusText.Text = $"Faol: {gb:0.##} GB/kun ({act})";
+        }
+        await _app.RefreshSnapshotAsync();
+    }
+
+    // #25 Drag-and-Drop QoS Kanban taxtasi
+    private void OnLimiterViewChanged(object sender, RoutedEventArgs e)
+    {
+        if (KanbanBoard == null || RowsList == null) return;
+        bool kanban = ModeKanbanBtn?.IsChecked == true;
+        RowsList.Visibility = kanban ? Visibility.Collapsed : Visibility.Visible;
+        KanbanBoard.Visibility = kanban ? Visibility.Visible : Visibility.Collapsed;
+        if (kanban) RebuildKanban();
+    }
+
+    private void RebuildKanban()
+    {
+        if (KanbanKritik == null) return;
+        KanbanKritik.Children.Clear(); KanbanYuqori.Children.Clear(); KanbanOddiy.Children.Clear();
+        KanbanChek.Children.Clear(); KanbanBlok.Children.Clear();
+
+        foreach (var row in _app.Hub.Rows.Take(35))
+        {
+            var r = FindRule(row.Name);
+            StackPanel col = row.Blocked ? KanbanBlok
+                : r is { Enabled: true, DownloadCapBps: > 0 and <= 512 * 1024 } ? KanbanChek
+                : r is { Enabled: true, DownloadCapBps: > 512 * 1024 and <= 4 * 1024 * 1024 } ? KanbanOddiy
+                : r is { Enabled: true, DownloadCapBps: > 4 * 1024 * 1024 } ? KanbanYuqori
+                : KanbanKritik;
+
+            var card = new Border
+            {
+                Margin = new Thickness(0, 0, 0, 5),
+                Padding = new Thickness(8, 5, 8, 5),
+                CornerRadius = new CornerRadius(7),
+                Background = TryFindResource("Card") as System.Windows.Media.Brush ?? System.Windows.Media.Brushes.Transparent,
+                BorderBrush = TryFindResource("CardBorder") as System.Windows.Media.Brush ?? System.Windows.Media.Brushes.Gray,
+                BorderThickness = new Thickness(1),
+                Cursor = System.Windows.Input.Cursors.SizeAll,
+                Tag = row.Name
+            };
+            card.MouseMove += (s, ev) =>
+            {
+                if (ev.LeftButton == System.Windows.Input.MouseButtonState.Pressed && s is Border { Tag: string appName })
+                    DragDrop.DoDragDrop(card, appName, DragDropEffects.Move);
+            };
+            var sp = new StackPanel();
+            sp.Children.Add(new TextBlock { Text = row.Display, FontWeight = FontWeights.SemiBold, FontSize = 11, TextTrimming = TextTrimming.CharacterEllipsis });
+            sp.Children.Add(new TextBlock { Text = $"↓ {Format.Speed(row.DownBps, _app.Settings.SpeedUnit)}", FontSize = 9.5, Foreground = TryFindResource("TextSecondary") as System.Windows.Media.Brush ?? System.Windows.Media.Brushes.Gray });
+            card.Child = sp;
+            col.Children.Add(card);
+        }
+    }
+
+    private void OnKanbanDragOver(object sender, DragEventArgs e)
+    {
+        e.Effects = e.Data.GetDataPresent(DataFormats.StringFormat) ? DragDropEffects.Move : DragDropEffects.None;
+        e.Handled = true;
+    }
+
+    private async void OnKanbanDrop(object sender, DragEventArgs e)
+    {
+        if (sender is not Border { Tag: string lane } || e.Data.GetData(DataFormats.StringFormat) is not string appName) return;
+        var row = _app.Hub.Rows.FirstOrDefault(x => x.Name.Equals(appName, StringComparison.OrdinalIgnoreCase));
+        var rule = FindRule(appName) ?? new LimitRule { App = appName, ExePath = row?.Path ?? "" };
+        rule.Enabled = true;
+        switch (lane)
+        {
+            case "Blok": rule.ManualBlock = true; break;
+            case "Cheklangan": rule.ManualBlock = false; rule.DownloadCapBps = 256 * 1024; rule.UploadCapBps = 128 * 1024; break;
+            case "Oddiy": rule.ManualBlock = false; rule.DownloadCapBps = 2 * 1024 * 1024; rule.UploadCapBps = 1024 * 1024; break;
+            case "Yuqori": rule.ManualBlock = false; rule.DownloadCapBps = 10 * 1024 * 1024; rule.UploadCapBps = 5 * 1024 * 1024; break;
+            default: rule.ManualBlock = false; rule.DownloadCapBps = 0; rule.UploadCapBps = 0; break;
+        }
+        await Task.Run(() => _app.Backend.UpsertRule(rule));
+        await _app.RefreshSnapshotAsync();
+        RebuildKanban();
     }
 }

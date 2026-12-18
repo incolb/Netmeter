@@ -63,4 +63,10 @@ public interface ITrafficBackend : IDisposable
     WebHubStatus SetWebHubRunning(bool running);
     WebHubStatus AddWebHubSharedFile(string path);
     WebHubStatus RemoveWebHubSharedFile(string id);
+
+    // 4.2+: Paranoia Mode, Per-App Daily Quotas, ARP/Evil-Twin Guard
+    void SetParanoiaMode(bool enabled);
+    void UpsertAppQuota(AppQuotaRule rule);
+    void RemoveAppQuota(string app);
+    ArpGuardStatus CheckArpGuardNow();
 }

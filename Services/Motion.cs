@@ -87,6 +87,36 @@ public static class Motion
         }
     }
 
+    /// <summary>#33 Silliq spring sahifa o'tishi.</summary>
+    public static void PageEnter(UIElement el)
+    {
+        if (!Enabled) { el.Opacity = 1; return; }
+        Anim(el, UIElement.OpacityProperty, 0, 1, 210, EaseOut, null);
+        Anim(Translate(el), TranslateTransform.YProperty, 12, 0, 260, Springy, null);
+    }
+
+    /// <summary>#33 Odometer: raqamni silliq sanab o'zgartirish.</summary>
+    public static void AnimateNumber(double from, double to, int ms, Action<double> apply)
+    {
+        if (!Enabled || ms <= 0 || Math.Abs(to - from) < 0.001)
+        {
+            apply(to);
+            return;
+        }
+        int steps = Math.Clamp(ms / 20, 4, 18);
+        int cur = 0;
+        var dt = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(20) };
+        dt.Tick += (_, _) =>
+        {
+            cur++;
+            double t = (double)cur / steps;
+            double eased = 1 - Math.Pow(1 - t, 3);
+            apply(from + (to - from) * eased);
+            if (cur >= steps) { dt.Stop(); apply(to); }
+        };
+        dt.Start();
+    }
+
     private static readonly IEasingFunction Springy = MakeBack();
     private static IEasingFunction MakeBack()
     {

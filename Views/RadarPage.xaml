@@ -121,6 +121,19 @@
                         </ItemsControl>
                     </StackPanel>
                 </Border>
+                <!-- #29 Router / Modem UPnP Gateway ko'rsatkichlari -->
+                <Border Style="{StaticResource CardPanel}" Padding="18" Margin="0,0,0,12">
+                    <StackPanel>
+                        <DockPanel Margin="0,0,0,8">
+                            <Button x:Name="QueryRouterBtn" DockPanel.Dock="Right" Style="{StaticResource PillButton}"
+                                    Click="OnQueryRouterClick" Content="Router tekshirish (UPnP)" />
+                            <TextBlock Style="{StaticResource CardTitle}" Margin="0" VerticalAlignment="Center"
+                                       Text="🌐 Router / Modem (UPnP Gateway)" />
+                        </DockPanel>
+                        <TextBlock x:Name="RouterSummaryText" FontSize="12.5" FontWeight="SemiBold" Text="Router ma'lumotlari yuklanmoqda..." />
+                        <TextBlock x:Name="RouterPortsText" FontSize="11" Foreground="{DynamicResource TextSecondary}" Margin="0,4,0,0" TextWrapping="Wrap" />
+                    </StackPanel>
+                </Border>
             </StackPanel>
 
             <!-- TAB 2: LAN AIRDROP (PC <-> TELEFON) -->

@@ -141,5 +141,10 @@ public sealed class RemotePipeBackend : ITrafficBackend
     public WebHubStatus AddWebHubSharedFile(string path) => Call("webhub_add_file", path, fallback: new WebHubStatus(false, "", "", "", "", LocalWebHubService.DefaultPort, new(), ""));
     public WebHubStatus RemoveWebHubSharedFile(string id) => Call("webhub_remove_file", id, fallback: new WebHubStatus(false, "", "", "", "", LocalWebHubService.DefaultPort, new(), ""));
 
+    public void SetParanoiaMode(bool enabled) => CallVoid("paranoia_set", enabled);
+    public void UpsertAppQuota(AppQuotaRule rule) => CallVoid("quota_upsert", rule);
+    public void RemoveAppQuota(string app) => CallVoid("quota_remove", app);
+    public ArpGuardStatus CheckArpGuardNow() => Call("arp_check", fallback: new ArpGuardStatus(true, "", "", "", "", "Servis ulanmadi", DateTime.UtcNow));
+
     public void Dispose() { }
 }

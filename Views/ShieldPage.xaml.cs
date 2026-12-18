@@ -191,6 +191,16 @@ public partial class ShieldPage : UserControl
         if (!simple && _snap != null) RenderProExtras(_snap);
     }
 
+    private async void OnParanoiaToggleClick(object sender, RoutedEventArgs e)
+    {
+        bool next = !(_app.LatestSnapshot?.ParanoiaMode == true || _app.Settings.ParanoiaMode);
+        _app.Settings.ParanoiaMode = next;
+        _app.Settings.Commit();
+        await Task.Run(() => _app.Backend.SetParanoiaMode(next));
+        await _app.RefreshSnapshotAsync();
+        await RefreshAsync();
+    }
+
     private void LoadDetectedBrowsers()
     {
         try { BrowserTerminatorService.EnsureExtensionGenerated(config: _snap?.Config, urlRules: _snap?.UrlRules, customBlockedDomains: _snap?.CustomBlock); } catch { }
@@ -297,8 +307,17 @@ public partial class ShieldPage : UserControl
 
             BlockedCountText.Text = snap.BlockedToday.ToString("N0");
             BlockRateText.Text = $"{ratio * 100:0.0}% {Loc.T("shield_of_queries")}";
-            SavedBytesText.Text = Format.Volume(snap.SavedBytesToday, _app.Settings.StatsUnit);
+            var sav = AdvancedAnalyticsService.EstimateShieldSavings(snap.BlockedToday);
+            SavedBytesText.Text = snap.SavedBytesToday > 0 ? Format.Volume(snap.SavedBytesToday, _app.Settings.StatsUnit) : $"{sav.SavedMb:0.#} MB";
+            SavedTimeText.Text = $"⏱ ~{sav.SavedMinutes:0.#} daq va ~{sav.SavedMb:0.#} MB tejaldi";
             QueriesCountText.Text = snap.QueriesToday.ToString("N0");
+
+            // #23 Paranoia holati
+            bool paranoia = _app.LatestSnapshot?.ParanoiaMode == true || _app.Settings.ParanoiaMode;
+            ParanoiaBtn.Content = paranoia ? "🔒 Paranoia: YOQIQ" : "🔒 Paranoia";
+
+            // #21 Trekerlar bog'lanish grafigi
+            TrackerGraph?.SetLinks(AdvancedAnalyticsService.BuildTrackerGraph(NetMeterDb.Default, snap.RecentQueries));
 
             // 7 kunlik grafik + 4 modul hisoblagichi (Umumiy ekranda)
             StatAntiBannerText.Text = snap.AntiBannerBlockedToday.ToString("N0");

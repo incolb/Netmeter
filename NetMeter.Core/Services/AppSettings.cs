@@ -81,6 +81,22 @@ public sealed class AppSettings
     public string UpdateRepo { get; set; } = "incolb/Netmeter";
     public bool AutoCheckUpdates { get; set; } = true;
 
+    // ---- 4.2 / 5.0 Kengaytirilgan tahlil, QoS, vizual va himoya sozlamalari ----
+    public double PricePerGb { get; set; } = 0;
+    public string CurrencySymbol { get; set; } = "UZS";
+    public bool ParanoiaMode { get; set; }
+    public bool AntiBufferbloatEnabled { get; set; }
+    public double LinkCapacityDownMbps { get; set; } = 100;
+    public double LinkCapacityUpMbps { get; set; } = 50;
+    public bool TaskbarPillEnabled { get; set; }
+    public bool BreathingGlassEnabled { get; set; } = true;
+    public string HomeCardOrder { get; set; } = "Health,Modes,Speed,Tachometer,Stream,Insights,Vpn,Focus";
+    public string HiddenHomeCards { get; set; } = "";
+    public bool SoundAlertsEnabled { get; set; }
+    public double IspPromisedDownMbps { get; set; } = 100;
+    public double IspPromisedUpMbps { get; set; } = 50;
+    public string IspName { get; set; } = "";
+
     public const double MinFontSize = 8, MaxFontSize = 32;
     public const double MinScale = 0.5, MaxScale = 3.0;
     public const double MinOpacity = 0.4, MaxOpacity = 1.0;
@@ -161,6 +177,15 @@ public sealed class AppSettings
         AlertDailyLimitBytes = Math.Max(0, AlertDailyLimitBytes);
         if (string.IsNullOrWhiteSpace(UptimeTarget)) UptimeTarget = "1.1.1.1";
         if (string.IsNullOrWhiteSpace(UpdateRepo)) UpdateRepo = "incolb/Netmeter";
+        PricePerGb = double.IsNaN(PricePerGb) ? 0 : Math.Max(0, PricePerGb);
+        if (string.IsNullOrWhiteSpace(CurrencySymbol)) CurrencySymbol = "UZS";
+        LinkCapacityDownMbps = double.IsNaN(LinkCapacityDownMbps) ? 100 : Math.Clamp(LinkCapacityDownMbps, 1, 10000);
+        LinkCapacityUpMbps = double.IsNaN(LinkCapacityUpMbps) ? 50 : Math.Clamp(LinkCapacityUpMbps, 1, 10000);
+        IspPromisedDownMbps = double.IsNaN(IspPromisedDownMbps) ? 100 : Math.Clamp(IspPromisedDownMbps, 1, 10000);
+        IspPromisedUpMbps = double.IsNaN(IspPromisedUpMbps) ? 50 : Math.Clamp(IspPromisedUpMbps, 1, 10000);
+        if (string.IsNullOrWhiteSpace(HomeCardOrder)) HomeCardOrder = "Health,Modes,Speed,Tachometer,Stream,Insights,Vpn,Focus";
+        HiddenHomeCards ??= "";
+        IspName ??= "";
     }
 
     public static AppSettings Load()

@@ -1,11 +1,16 @@
 using System.Collections.ObjectModel;
+using System.Diagnostics;
 using System.Globalization;
+using System.IO;
+using System.Text;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Threading;
+using Microsoft.Win32;
 using TrafficMonitor.Services;
+using TrafficMonitor.Services.Net;
 
 namespace TrafficMonitor.Views;
 
@@ -14,7 +19,7 @@ public sealed record StatRow(DateTime Start, string Title, string Subtitle, stri
 public partial class StatsPage : UserControl
 {
     private enum Period { Days, Weeks, Months }
-    private enum VisualMode { Line, Bars, Hourly, Calendar }
+    private enum VisualMode { Line, Bars, Hourly, Calendar, Matrix7x24 }
 
     private static readonly Brush OnlineBrush = Freeze(Color.FromRgb(0x34, 0xD3, 0x99));
     private static readonly Brush OfflineBrush = Freeze(Color.FromRgb(0xF8, 0x71, 0x71));
@@ -117,8 +122,15 @@ public partial class StatsPage : UserControl
             "Bars" => VisualMode.Bars,
             "Hourly" => VisualMode.Hourly,
             "Calendar" => VisualMode.Calendar,
+            "Matrix7x24" => VisualMode.Matrix7x24,
             _ => VisualMode.Line
         };
+        _chartSignature = 0;
+        Refresh();
+    }
+
+    private void OnCompareToggleClick(object sender, RoutedEventArgs e)
+    {
         _chartSignature = 0;
         Refresh();
     }
@@ -296,10 +308,22 @@ public partial class StatsPage : UserControl
     private void UpdateChart(UsageStore store)
     {
         bool isCal = _visualMode == VisualMode.Calendar;
-        Chart.Visibility = isCal ? Visibility.Collapsed : Visibility.Visible;
+        bool isMat = _visualMode == VisualMode.Matrix7x24;
+        Chart.Visibility = (isCal || isMat) ? Visibility.Collapsed : Visibility.Visible;
         CalHeatmap.Visibility = isCal ? Visibility.Visible : Visibility.Collapsed;
+        WeeklyMatrix.Visibility = isMat ? Visibility.Visible : Visibility.Collapsed;
 
         var unit = _app.Settings.StatsUnit;
+        if (isMat)
+        {
+            WeeklyMatrix.SetData(store.WeeklyHourMatrix(28), unit);
+            InfoTitle.Text = "7×24 Issiqlik Matritsasi";
+            InfoSub.Text = "Oxirgi 28 kun · Kun × Soat";
+            InfoTotal.Text = "24 soat";
+            InfoDown.Text = "Sichqonchani katak ustiga olib boring";
+            InfoUp.Text = "";
+            return;
+        }
         if (isCal)
         {
             var dailyMap = store.Daily(400).ToDictionary(r => r.Start.Date, r => r.Total);
@@ -369,6 +393,7 @@ public partial class StatsPage : UserControl
         }).ToList();
 
         int sig = HashCode.Combine(_period, _visualMode, _app.Settings.SmoothGraphs, unit,
+            CompareToggle?.IsChecked == true,
             _app.Settings.Style, _app.Settings.Theme,
             string.Join("|", _chartRows.Select(c => c.Label + ":" + c.Row.Total)));
         if (sig == _chartSignature) return;
@@ -377,6 +402,21 @@ public partial class StatsPage : UserControl
         Chart.Smooth = _app.Settings.SmoothGraphs;
         Chart.Mode = _visualMode == VisualMode.Bars ? StatsChartMode.Bars : StatsChartMode.Line;
         Chart.ValueFormatter = v => Format.Volume((long)v, unit);
+        // #10 Taqqoslash (Compare Mode): oldingi davrni ustma-ust shaffof chizish
+        if (CompareToggle?.IsChecked == true && _visualMode == VisualMode.Line)
+        {
+            var prev = _period switch
+            {
+                Period.Weeks => store.Weekly().Skip(12).Take(12).Reverse().Select(r => (double)r.Total).ToList(),
+                Period.Months => store.Monthly().Skip(12).Take(12).Reverse().Select(r => (double)r.Total).ToList(),
+                _ => store.Daily().Skip(14).Take(14).Reverse().Select(r => (double)r.Total).ToList()
+            };
+            Chart.SetCompareData(prev);
+        }
+        else
+        {
+            Chart.SetCompareData(null);
+        }
         bool periodChanged = _chartPeriod != _period;
         _chartPeriod = _period;
         int keep = !periodChanged && Chart.SelectedIndex >= 0 && Chart.SelectedIndex < _chartRows.Count ? Chart.SelectedIndex : -1;
@@ -399,11 +439,14 @@ public partial class StatsPage : UserControl
         InfoUp.Text = "▲ " + Format.Volume(c.Row.Up, unit);
     }
 
-    private static void SetSummary(TextBlock total, TextBlock detail, TextBlock shareText, ProgressBar shareBar, (long Down, long Up) v, StatsUnit unit)
+    private void SetSummary(TextBlock total, TextBlock detail, TextBlock shareText, ProgressBar shareBar, (long Down, long Up) v, StatsUnit unit)
     {
         long sum = v.Down + v.Up;
+        string cost = TrafficCostCalculator.FormatCost(sum, _app.Settings.PricePerGb, _app.Settings.CurrencySymbol);
         total.Text = Format.Volume(sum, unit);
-        detail.Text = $"▼ {Format.Volume(v.Down, unit)}  ▲ {Format.Volume(v.Up, unit)}";
+        detail.Text = string.IsNullOrEmpty(cost)
+            ? $"▼ {Format.Volume(v.Down, unit)}  ▲ {Format.Volume(v.Up, unit)}"
+            : $"▼ {Format.Volume(v.Down, unit)}  ▲ {Format.Volume(v.Up, unit)}  ·  {cost}";
         double ratio = sum > 0 ? (double)v.Down / sum : 0;
         shareBar.Value = ratio;
         shareText.Text = sum > 0 ? $"▼ {Math.Round(ratio * 100):0}%" : "—";
@@ -475,5 +518,85 @@ public partial class StatsPage : UserControl
         var dt = DateTime.Now.AddMinutes(-(MinuteHistory.Capacity - 1 - idx));
         ScrubberTimeText.Text = dt.ToString("dd.MM HH:mm", CultureInfo.InvariantCulture);
         ScrubberSpeedText.Text = $"↓ {Format.Speed(d, _app.Settings.SpeedUnit)}  ·  ↑ {Format.Speed(u, _app.Settings.SpeedUnit)}";
+    }
+
+    // #13 Katta yuklamalar (50 MB+) jurnali
+    private void OnShowDownloadsClick(object sender, RoutedEventArgs e)
+    {
+        var items = new DownloadHistoryStore(NetMeterDb.Default).GetRecent(30);
+        var u = _app.Settings.StatsUnit;
+        var su = _app.Settings.SpeedUnit;
+        var sb = new StringBuilder();
+        if (items.Count == 0)
+            sb.AppendLine("Hali 50 MB+ katta yuklab olishlar qayd etilmagan. Katta fayl yuklaganingizda avtomatik shu yerda paydo bo'ladi.");
+        else
+            foreach (var it in items)
+                sb.AppendLine($"• {it.FinishedUtc.ToLocalTime():dd.MM HH:mm}  |  {it.App} ({it.Site})  —  {Format.Volume(it.Bytes, u)}  ({it.DurationSec:0}s, o'rt. {Format.Speed(it.AvgBps, su)})");
+        MessageBox.Show(sb.ToString(), "Katta yuklamalar jurnali (50 MB+)", MessageBoxButton.OK, MessageBoxImage.Information);
+    }
+
+    // #15 Qarovsiz holat auditi (Idle Drain)
+    private void OnShowIdleAuditClick(object sender, RoutedEventArgs e)
+    {
+        var items = new IdleUsageStore(NetMeterDb.Default).GetRange(DateTime.Today.AddDays(-7), DateTime.Today);
+        var u = _app.Settings.StatsUnit;
+        var sb = new StringBuilder();
+        sb.AppendLine("Oxirgi 7 kunda kompyuter 5+ daqiqa qarovsiz qolganda sarflangan fon trafik:\n");
+        if (items.Count == 0)
+            sb.AppendLine("Qarovsiz holatda ortiqcha trafik qayd etilmagan.");
+        else
+            foreach (var it in items.Take(15))
+                sb.AppendLine($"• {it.App,-22}  Jami: {Format.Volume(it.Total, u)}  (↓ {Format.Volume(it.DownBytes, u)}  ↑ {Format.Volume(it.UpBytes, u)})");
+        MessageBox.Show(sb.ToString(), "Qarovsiz holat auditi (Idle Drain)", MessageBoxButton.OK, MessageBoxImage.Information);
+    }
+
+    // #16 Oylik "NetMeter Wrapped" xulosa kartasi
+    private void OnShowWrappedClick(object sender, RoutedEventArgs e)
+    {
+        var u = _app.Settings.StatsUnit;
+        long ads = _app.LatestSnapshot?.Shield?.BlockedToday ?? 0;
+        var w = AdvancedAnalyticsService.BuildMonthlyWrapped(_app.Store, _app.Hub.Usage, ads, DateTime.Now);
+        var sb = new StringBuilder();
+        sb.AppendLine($"✨ NETMETER WRAPPED — {w.MonthLabel}\n");
+        sb.AppendLine($"Jami trafik: {Format.Volume(w.TotalBytes, u)} (↓ {Format.Volume(w.DownBytes, u)} / ↑ {Format.Volume(w.UpBytes, u)})");
+        sb.AppendLine($"Eng faol kun: {w.PeakDay} ({Format.Volume(w.PeakDayBytes, u)})");
+        sb.AppendLine($"Bloklangan reklamalar: {w.AdsBlocked:N0} ta (~{w.SavedMb:0.#} MB va ~{w.SavedMinutes:0.#} daq tejaldi)\n");
+        sb.AppendLine("Top 3 ilovalar:");
+        int rank = 1;
+        foreach (var (name, bytes) in w.Top3Apps)
+            sb.AppendLine($"  {rank++}. {name} — {Format.Volume(bytes, u)}");
+        MessageBox.Show(sb.ToString(), "NetMeter Wrapped", MessageBoxButton.OK, MessageBoxImage.Information);
+    }
+
+    // #36 Interaktiv HTML / PDF hisobot eksporti
+    private void OnExportHtmlReportClick(object sender, RoutedEventArgs e)
+    {
+        var dlg = new SaveFileDialog
+        {
+            Filter = "HTML Hisobot (*.html)|*.html",
+            FileName = $"NetMeter-Hisobot-{DateTime.Now:yyyyMMdd}.html"
+        };
+        if (dlg.ShowDialog() != true) return;
+        try
+        {
+            var days = _app.Store.Daily(30);
+            var apps = _app.Hub.Usage.Range(DateTime.Today.AddDays(-30), DateTime.Today).Apps;
+            var snap = _app.LatestSnapshot;
+            var savings = AdvancedAnalyticsService.EstimateShieldSavings(snap?.Shield?.BlockedToday ?? 0);
+            var speedStore = new SpeedHistoryStore(NetMeterDb.Default);
+            var tests = speedStore.Recent(30);
+            var isp = AdvancedAnalyticsService.BuildIspPassport(
+                _app.Settings.IspName, _app.Settings.IspPromisedDownMbps, _app.Settings.IspPromisedUpMbps,
+                tests, snap?.TodayUptimePercent ?? 100, snap?.RecentOutages?.Count ?? 0);
+            string html = AdvancedAnalyticsService.GenerateHtmlReport(
+                DateTime.Now, days, apps, snap?.TodayUptimePercent ?? 100,
+                snap?.RecentOutages ?? new(), savings, isp, _app.Settings);
+            File.WriteAllText(dlg.FileName, html, new UTF8Encoding(false));
+            Process.Start(new ProcessStartInfo(dlg.FileName) { UseShellExecute = true });
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(ex.Message, "NetMeter", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
     }
 }

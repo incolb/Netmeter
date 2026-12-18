@@ -24,6 +24,8 @@ public sealed class LocalWebHubService : IDisposable
     private readonly Action<bool> _setKillSwitch;
     private readonly Action<LimiterProfile> _applyProfile;
     private readonly Action<ProtectionLevel> _applyShieldLevel;
+    private readonly Action<string, bool>? _blockApp;
+    private readonly Action<string, long>? _limitApp;
     private readonly ConcurrentDictionary<string, SharedDropFile> _shared = new(StringComparer.OrdinalIgnoreCase);
 
     private HttpListener? _listener;
@@ -38,12 +40,16 @@ public sealed class LocalWebHubService : IDisposable
         Func<BackendSnapshot> getSnapshot,
         Action<bool> setKillSwitch,
         Action<LimiterProfile> applyProfile,
-        Action<ProtectionLevel> applyShieldLevel)
+        Action<ProtectionLevel> applyShieldLevel,
+        Action<string, bool>? blockApp = null,
+        Action<string, long>? limitApp = null)
     {
         _getSnapshot = getSnapshot;
         _setKillSwitch = setKillSwitch;
         _applyProfile = applyProfile;
         _applyShieldLevel = applyShieldLevel;
+        _blockApp = blockApp;
+        _limitApp = limitApp;
     }
 
     public WebHubStatus GetStatus()
@@ -143,7 +149,20 @@ public sealed class LocalWebHubService : IDisposable
             string path = (req.Url?.AbsolutePath ?? "/").TrimEnd('/');
             if (path == "") path = "/";
 
-            if (path == "/")
+            if (path == "/manifest.json")
+            {
+                string manifest = JsonSerializer.Serialize(new
+                {
+                    name = "NetMeter Remote",
+                    short_name = "NetMeter",
+                    display = "standalone",
+                    background_color = "#090d16",
+                    theme_color = "#090d16",
+                    start_url = "/?t=" + _token
+                });
+                await WriteTextAsync(resp, manifest, "application/manifest+json; charset=utf-8");
+            }
+            else if (path == "/")
             {
                 await WriteTextAsync(resp, BuildMobileDashboardHtml(_token), "text/html; charset=utf-8");
             }
@@ -158,15 +177,40 @@ public sealed class LocalWebHubService : IDisposable
                 {
                     down = Format.Speed(snap.DownBps, SpeedUnit.MBps),
                     up = Format.Speed(snap.UpBps, SpeedUnit.MBps),
+                    downBps = snap.DownBps,
+                    upBps = snap.UpBps,
                     todayDown = Format.Volume(snap.TodayDown, StatsUnit.GB),
                     todayUp = Format.Volume(snap.TodayUp, StatsUnit.GB),
                     killSwitch = snap.KillSwitch,
                     profile = snap.ActiveProfile.ToString(),
                     online = snap.IsOnline,
                     shieldOn = snap.Shield?.Enabled ?? false,
-                    shieldBlocked = snap.Shield?.BlockedToday ?? 0
+                    shieldBlocked = snap.Shield?.BlockedToday ?? 0,
+                    liveApps = (snap.LiveApps ?? new()).Take(12).Select(a => new
+                    {
+                        name = a.Name,
+                        related = a.Related ?? "",
+                        down = Format.Speed(a.DownBps, SpeedUnit.MBps),
+                        up = Format.Speed(a.UpBps, SpeedUnit.MBps),
+                        blocked = a.Blocked,
+                        limit = a.LimitText
+                    }).ToList()
                 };
                 await WriteTextAsync(resp, JsonSerializer.Serialize(dto), "application/json; charset=utf-8");
+            }
+            else if (path == "/api/app/block" && req.HttpMethod == "POST")
+            {
+                string app = req.QueryString["app"] ?? "";
+                bool on = req.QueryString["on"] == "1";
+                if (!string.IsNullOrWhiteSpace(app)) _blockApp?.Invoke(app, on);
+                await WriteTextAsync(resp, "{\"ok\":true}", "application/json");
+            }
+            else if (path == "/api/app/limit" && req.HttpMethod == "POST")
+            {
+                string app = req.QueryString["app"] ?? "";
+                long.TryParse(req.QueryString["bps"], out long bps);
+                if (!string.IsNullOrWhiteSpace(app)) _limitApp?.Invoke(app, bps);
+                await WriteTextAsync(resp, "{\"ok\":true}", "application/json");
             }
             else if (path == "/api/killswitch" && req.HttpMethod == "POST")
             {
@@ -247,18 +291,22 @@ public sealed class LocalWebHubService : IDisposable
 
     private static string BuildMobileDashboardHtml(string t) => $$"""
 <!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>NetMeter Remote</title>
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="theme-color" content="#090d16">
+<link rel="manifest" href="/manifest.json?t={{t}}">
+<title>NetMeter Remote v2</title>
 <style>
-body{margin:0;font-family:-apple-system,Segoe UI,sans-serif;background:#090d16;color:#f8fafc;padding:18px}
-.card{background:rgba(30,41,59,.65);border:1px solid rgba(148,163,184,.2);border-radius:16px;padding:16px;margin-bottom:14px}
-.row{display:flex;justify-content:space-between;align-items:center;gap:10px}
-.big{font-size:26px;font-weight:800}.down{color:#38bdf8}.up{color:#fb923c}.red{color:#f43f5e}.grn{color:#34d399}
-.btn{border:1px solid rgba(148,163,184,.3);background:#1e293b;color:#fff;padding:10px 14px;border-radius:12px;font-weight:600;font-size:14px;cursor:pointer;flex:1}
-.btn.danger{background:#991b1b;border-color:#ef4444}.btn.active{background:#0284c7;border-color:#38bdf8}
-.grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:10px}
+body{margin:0;font-family:-apple-system,Segoe UI,sans-serif;background:#090d16;color:#f8fafc;padding:16px}
+.card{background:rgba(30,41,59,.65);border:1px solid rgba(148,163,184,.2);border-radius:16px;padding:14px;margin-bottom:12px}
+.row{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.big{font-size:24px;font-weight:800}.down{color:#38bdf8}.up{color:#fb923c}.red{color:#f43f5e}.grn{color:#34d399}
+.btn{border:1px solid rgba(148,163,184,.3);background:#1e293b;color:#fff;padding:9px 12px;border-radius:11px;font-weight:600;font-size:13px;cursor:pointer;flex:1}
+.btn.sm{padding:5px 8px;font-size:11px;flex:none}.btn.danger{background:#991b1b;border-color:#ef4444}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px}
+.approw{display:flex;justify-content:space-between;align-items:center;padding:8px 0;border-bottom:1px solid rgba(148,163,184,.12);gap:6px}
+canvas{width:100%;height:70px;display:block;margin-top:8px}
 </style></head><body>
-<div class="row" style="margin-bottom:14px"><h2 style="margin:0">⚡ NetMeter Remote</h2><a href="/drop?t={{t}}" style="color:#38bdf8;text-decoration:none;font-weight:700">📁 AirDrop →</a></div>
-<div class="card"><div class="row"><div><small>Download</small><div id="d" class="big down">0</div></div><div style="text-align:right"><small>Upload</small><div id="u" class="big up">0</div></div></div></div>
+<div class="row" style="margin-bottom:12px"><h2 style="margin:0">⚡ NetMeter v2 PWA</h2><a href="/drop?t={{t}}" style="color:#38bdf8;text-decoration:none;font-weight:700">📁 AirDrop →</a></div>
+<div class="card"><div class="row"><div><small>Download</small><div id="d" class="big down">0</div></div><div style="text-align:right"><small>Upload</small><div id="u" class="big up">0</div></div></div><canvas id="cv" width="320" height="70"></canvas></div>
 <div class="card"><div class="row"><div><small>DNS Shield Blocked</small><div id="sh" class="big red">0</div></div><div style="text-align:right"><small>Profile</small><div id="pr" class="big grn">Normal</div></div></div></div>
 <div class="card"><b>Quick Controls</b>
 <div class="grid">
@@ -269,9 +317,11 @@ body{margin:0;font-family:-apple-system,Segoe UI,sans-serif;background:#090d16;c
 <button class="btn" onclick="cmd('/api/shield?lvl=Terminator')">🔴 Terminator</button>
 <button class="btn" onclick="cmd('/api/shield?lvl=Family')">🟣 Anti-Porn</button>
 </div></div>
+<div class="card"><b>📊 Jonli jadval (Ilovalar)</b><div id="apps" style="margin-top:6px"><small>Yuklanmoqda...</small></div></div>
 <script>
-const T="{{t}}";
-async function poll(){try{const r=await fetch('/api/status?t='+T);const j=await r.json();d.textContent=j.down;u.textContent=j.up;sh.textContent=j.shieldBlocked;pr.textContent=j.killSwitch?'KILL SWITCH':j.profile;}catch(e){ } }
+const T="{{t}}",hist=[];
+function draw(){const c=cv.getContext('2d');c.clearRect(0,0,320,70);if(hist.length<2)return;const mx=Math.max(100000,...hist);c.beginPath();c.strokeStyle='#38bdf8';c.lineWidth=2;hist.forEach((v,i)=>{const x=i/(hist.length-1)*320,y=66-(v/mx)*60;i?c.lineTo(x,y):c.moveTo(x,y)});c.stroke();}
+async function poll(){try{const r=await fetch('/api/status?t='+T);const j=await r.json();d.textContent=j.down;u.textContent=j.up;sh.textContent=j.shieldBlocked;pr.textContent=j.killSwitch?'KILL SWITCH':j.profile;hist.push(j.downBps||0);if(hist.length>40)hist.shift();draw();apps.innerHTML=(j.liveApps||[]).map(a=>`<div class="approw"><div><b>${a.name}</b><br><small style="color:#94a3b8">${a.related||''} · ↓${a.down} ↑${a.up}</small></div><div class="row"><button class="btn sm" onclick="cmd('/api/app/limit?app='+encodeURIComponent('${a.name}')+'&bps=1048576')">1M</button><button class="btn sm ${a.blocked?'':'danger'}" onclick="cmd('/api/app/block?app='+encodeURIComponent('${a.name}')+'&on=${a.blocked?0:1}')">${a.blocked?'Ochish':'Blok'}</button></div></div>`).join('')||'<small>Faol ilova yoq</small>';}catch(e){ } }
 async function cmd(u){await fetch(u+'&t='+T,{method:'POST'});poll();}
 poll();setInterval(poll,1500);
 </script></body></html>
