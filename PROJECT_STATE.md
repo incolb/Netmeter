@@ -1,6 +1,6 @@
-# NetMeter 6.0.0 — Loyiha Holati
+# NetMeter 6.1.0 — Loyiha Holati
 
-- **Arxitektura:** `NetMeter.sln` (4 ta loyiha: `NetMeter.Core`, `NetMeter.Service`, `NetMeter`, `NetMeter.Tests`), `Version=6.0.0`.
+- **Arxitektura:** `NetMeter.sln` (4 ta loyiha: `NetMeter.Core`, `NetMeter.Service`, `NetMeter`, `NetMeter.Tests`), `Version=6.1.0`.
 - **Ma'lumotlar bazasi:** SQLite WAL (`NetMeterDb`) + `AppPaths.MigrateLegacyData()` (`%ProgramData%\NetMeter`, `AuthenticatedUserSid` Modify ACL) + `ImportLegacyJsonIfEmpty()` + `EnsureColumnNames()`.
 - **NetLimiter 2.1 (Ravon va Aniq):**
   - `WinDivertEngine`: 5-tuple bog'lanish, big-endian port konvertatsiyasi (`HostPort`), oldindan ochiq ulanishlarni ham `ActiveConnectionsService` orqali darhol tutish.
@@ -96,4 +96,13 @@
   - **Vizualizatsiya (#41–#46):** `3D Shahar` (`IsometricCityControl`), `EKG` puls kengashi (`EkgPulseGridControl`), `Protokol Ulushi` (`ProtocolMixBarControl`), `DNS Kechikishi & Cache Hit` (`DnsLatencyChartControl`), `TCP Retransmission & SYN Handshake` (`TcpQualityService`) va `Tezlik Chegara Signali`.
   - **Xavfsizlik & Tarmoq Injiniringi (#47–#58):** Windows `hosts` vizual tahrirchisi, `Geo-Fence Whitelist`, `Kripto-Mayner & C2 Detektor`, `Authenticode` raqamli imzo tekshiruvi, `IP/Domen Whois`, `Ochiq/Kafe Wi-Fi Avto-Qalqoni`, `Ilovalar Guruhi` (`AppGroupStore`), `Domen Bo'yicha Limit` (`DomainThrottleStore`), `1-Klik Ping Booster`, `Multi-NIC` adapterlar monitori, `Ochiq LISTENING Portlar Radari` va `Avto-Qayta Ulanish` Watchdog.
   - **Analitika & Ekotizim (#59–#70):** `Kunlik Tarif Byudjeti`, `Haftalik Trend O'qchalari`, `Eng Tez Vaqt` tavsiyasi, `Ish Sessiyasi Trafik Taymeri`, `CPU % / RAM MB` bog'lanmasi, `Avtomatik Oylik Hisobot Arxivi`, `Ish Stoli Mini-Vidjetlari` (`DesktopGadgetWindow`), `Maxsus Mavzu Studiyasi (.nmtheme)`, `Global Hotkeys (Ctrl+Alt+K/G/H)`, `Jonli Tray Ikonka Indikatori`, `Telegram/Discord Webhook` va `LAN Fleet` ko'p kompyuterli monitor.
-- **Testlar:** `dotnet test -c Release` — 23/23 o'tdi (0 xato, 0 ogohlantirish).
+- **NetMeter 6.1.0 — HD Vektorli Global Kiber-Xarita & `Net.Doctor` Tarmoq Klinikasi:**
+  - **HD Vektorli Global Jonli Kiber-Xarita (`Assets\world_countries_110m.json` + `WorldMapControl.cs` + `GeoFirewallService.cs` + `SecurityPage`):**
+    - Natural Earth 50m asosidagi **235+ davlatning aniq vektor chegaralari** (273 KB WPF resurs, Miller silindrik proyeksiya, zoom da ham qirrali hairline chegaralar, Tungi/Kunduzgi/Monoxrom kontrastli kartografiya, `+` / `−` / `1x` tugmalari va sichqoncha g'ildiragi bilan markazli Zoom/Pan).
+    - Har bir faol davlat va oqim yoyida aniq **`Ilova → Sayt / Platforma`** kapsulasi va suzuvchi glass Tooltip (top 5 jonli oqim `App → Platform (Site) :Port [Protocol]`).
+    - Xarita ostida **Jonli Davlat va Oqimlar Inspektori**: barcha faol global oqimlarni yoki chap-klik bilan tanlangan davlat oqimlarini real vaqtda ko'rsatadi (har bir qatorda `Whois` va `Blok` tugmalari); davlatni bloklash endi tasodifiy chap-klikda emas, **O'ng klik** yoki aniq **`⛔ Davlatni bloklash`** tugmasi orqali bajariladi.
+  - **Alohida `Net.Doctor` Tarmoq Klinikasi (`DoctorPage` + `DashboardPage.Doctor` + `DiagnosticsService.RunFullDoctorAsync`):**
+    - Chap menyuda (ham `Oddiy`, ham `Advanced` rejimlarda ko'rinadi!), `Split-View` va `Ctrl+K` da yangi **`Net.Doctor`** bo'limi.
+    - 6 bosqichli to'liq diagnostika (**Tarmoq Adapteri**, **Router/Shlyuz 4x ping/jitter/loss**, **DNS + 4 server benchmark**, **Internet/TLS Handshake/TCP Retransmit**, **Xavfsizlik Kill Switch/ARP/HTTP:80**, **Windows Ping Booster & Router UPnP**), 0–100 `HealthRingControl` + `A+..D` baho + asosiy sabab (**Root Cause**) xulosasi.
+    - Har bir muammoli kartada inline 1-klik tuzatish + 6 ta **Repair Toolkit** tugmasi (`DNS Kesh Tozalash`, `IP / DHCP Yangilash`, `Cloudflare 1.1.1.1`, `AdGuard DNS`, `Ping Booster`, `Winsock / TCP Tiklash`), jonli `MultiPingStripControl`, `DnsLatencyChartControl`, tezkor nishonli vizual `TracerouteControl` va **Hisobotni nusxalash (Clipboard)**.
+- **Testlar:** `dotnet test -c Release` — 24/24 o'tdi (0 xato, 0 ogohlantirish).

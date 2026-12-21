@@ -1039,7 +1039,12 @@ public sealed class LocalBackend : ITrafficBackend
     public bool SendWakeOnLan(string mac) => LanRadarService.SendWakeOnLan(mac);
     public WifiScanSummary ScanWifiChannels() => LanRadarService.ScanWifiChannels();
 
-    public List<GeoCountryPoint> GetGeoMapPoints() => _geoFirewall.BuildMapPointsAsync(GetConnections()).GetAwaiter().GetResult();
+    public List<GeoCountryPoint> GetGeoMapPoints() =>
+        _geoFirewall.BuildMapPointsAsync(
+            GetConnections(),
+            ip => _etw.Dns.TryGet(ip),
+            app => _liveRates.TryGetValue(app, out var r) ? r.DownBps + r.UpBps : 0)
+        .GetAwaiter().GetResult();
     public void SetCountryBlocked(string code, bool blocked) => _geoFirewall.SetCountryBlocked(code, blocked);
 
     public List<AnomalyEvent> GetAnomalies() => _anomalies.Recent(50);

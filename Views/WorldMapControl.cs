@@ -1,4 +1,6 @@
 using System.Globalization;
+using System.IO;
+using System.Text.Json;
 using System.Windows;
 using System.Windows.Input;
 using System.Windows.Media;
@@ -9,74 +11,198 @@ using TrafficMonitor.Services.Net;
 namespace TrafficMonitor.Views;
 
 /// <summary>
-/// Kiber-Dunyo Xaritasi (GeoFirewall & Global Aloqa Yoylari):
-/// Vektorli qit'alar + joylashuvingizdan dunyo bo'ylab harakatlanuvchi yorug'lik yoylari + bosib davlatni bloklash!
+/// HD Vektorli Global Jonli Kiber-Xarita (Natural Earth 50m — 235+ davlat chegaralari):
+/// - Har bir davlat alohida vektor poligoni va aniq chegaralar (zoom da ham o'tkir)
+/// - Har bir jonli oqim yoyida ilova + sayt/platforma nishonchasi va suzuvchi tafsilot kartasi
+/// - Chap bosish: davlat oqimlarini batafsil ko'rish; O'ng bosish: GeoFirewall bloklash/ruxsat
 /// </summary>
 public sealed class WorldMapControl : FrameworkElement
 {
-    private sealed record CountryHit(GeoCountryPoint Point, Point Pos);
+    private const double MapW = 1000.0;
+    private const double MapH = 490.0;
+    private const double MinLat = -56.0;
+    private const double MaxLat = 78.0;
 
-    // Soddalashtirilgan zamonaviy vektor qit'a konturlari (Lon, Lat)
-    private static readonly (double Lon, double Lat)[][] Continents =
+    private sealed class CountryFeature
     {
-        // Shimoliy Amerika
-        new[] { (-165.0,65.0), (-140.0,68.0), (-110.0,70.0), (-80.0,62.0), (-60.0,48.0), (-75.0,35.0), (-82.0,25.0), (-97.0,20.0), (-105.0,20.0), (-118.0,33.0), (-125.0,49.0), (-150.0,60.0) },
-        // Janubiy Amerika
-        new[] { (-78.0,10.0), (-62.0,10.0), (-50.0,0.0), (-35.0,-8.0), (-42.0,-23.0), (-58.0,-38.0), (-70.0,-54.0), (-75.0,-42.0), (-72.0,-18.0), (-81.0,-5.0) },
-        // Yevropa
-        new[] { (-10.0,36.0), (-5.0,44.0), (2.0,51.0), (10.0,55.0), (18.0,68.0), (32.0,69.0), (42.0,60.0), (38.0,46.0), (28.0,41.0), (18.0,40.0), (8.0,44.0), (0.0,39.0) },
-        // Afrika
-        new[] { (-17.0,15.0), (-6.0,35.0), (11.0,37.0), (33.0,31.0), (43.0,12.0), (51.0,11.0), (40.0,-10.0), (34.0,-26.0), (20.0,-35.0), (14.0,-20.0), (9.0,4.0), (-8.0,5.0) },
-        // Osiyo
-        new[] { (35.0,42.0), (42.0,60.0), (70.0,70.0), (130.0,70.0), (168.0,64.0), (142.0,45.0), (128.0,35.0), (120.0,22.0), (105.0,10.0), (98.0,18.0), (80.0,8.0), (68.0,24.0), (52.0,26.0), (40.0,36.0) },
-        // Avstraliya
-        new[] { (114.0,-22.0), (130.0,-12.0), (145.0,-15.0), (153.0,-28.0), (146.0,-38.0), (132.0,-33.0), (115.0,-34.0) }
-    };
+        public string Code { get; init; } = "";
+        public string Name { get; init; } = "";
+        public Point MapCenter { get; init; }
+        public StreamGeometry Geometry { get; init; } = null!;
+        public Rect Bounds { get; init; }
+    }
+
+    private sealed record PinHit(GeoCountryPoint Point, Point ScreenPos, Point ArcMid);
+
+    private static readonly Lazy<List<CountryFeature>> CountriesCache = new(LoadCountries);
+    private static readonly Lazy<Dictionary<string, CountryFeature>> CountryByCode = new(() =>
+    {
+        var dict = new Dictionary<string, CountryFeature>(StringComparer.OrdinalIgnoreCase);
+        foreach (var c in CountriesCache.Value)
+            if (!dict.ContainsKey(c.Code)) dict[c.Code] = c;
+        return dict;
+    });
 
     private readonly DispatcherTimer _anim = new() { Interval = TimeSpan.FromMilliseconds(40) };
     private double _phase;
     private List<GeoCountryPoint> _points = new();
-    private List<CountryHit> _hits = new();
+    private List<PinHit> _hits = new();
     private string? _hoverCode;
+    private string? _hoverPolygonCode;
+    private string? _selectedCode;
+    private Point _mousePos;
+    private bool _mouseInside;
+
     private double _zoom = 1.0;
     private double _panX, _panY;
     private bool _dragging;
     private Point _dragStart;
     private double _panStartX, _panStartY;
 
+    // Har chizilganda hisoblanadigan ekran <-> xarita transformatsiya parametrlari
+    private double _lastScale = 1.0, _lastOffX, _lastOffY;
+
+    public event Action<GeoCountryPoint>? CountrySelected;
     public event Action<GeoCountryPoint>? CountryClicked;
     public event Action<GeoCountryPoint>? CountryInspected;
+    public event Action<string, string>? AnyCountryPolygonClicked;
 
     public WorldMapControl()
     {
         ClipToBounds = true;
+        SnapsToDevicePixels = true;
         Cursor = Cursors.Hand;
-        _anim.Tick += (_, _) => { _phase = (_phase + 0.015) % 1.0; InvalidateVisual(); };
+        _anim.Tick += (_, _) => { _phase = (_phase + 0.014) % 1.0; InvalidateVisual(); };
         Loaded += (_, _) => { if (Motion.Enabled) _anim.Start(); };
         Unloaded += (_, _) => _anim.Stop();
         IsVisibleChanged += (_, _) => { if (IsVisible && IsLoaded && Motion.Enabled) _anim.Start(); else _anim.Stop(); };
     }
 
     public void ResetZoom() { _zoom = 1.0; _panX = 0; _panY = 0; InvalidateVisual(); }
-
-    public void SetPoints(List<GeoCountryPoint> pts)
+    public void ZoomBy(double factor)
     {
-        _points = pts;
+        _zoom = Math.Clamp(_zoom * factor, 1.0, 5.5);
+        if (_zoom <= 1.01) { _panX = 0; _panY = 0; }
         InvalidateVisual();
     }
 
+    public void SetSelectedCountry(string? code)
+    {
+        _selectedCode = code;
+        InvalidateVisual();
+    }
+
+    public void SetPoints(List<GeoCountryPoint> pts)
+    {
+        _points = pts ?? new();
+        InvalidateVisual();
+    }
+
+    // ---------- Proyeksiya (Miller Cylindrical — mutanosib qit'alar va Yevropa/Osiyo) ----------
+
+    private static readonly double YMaxMiller = MillerRaw(MaxLat);
+    private static readonly double YMinMiller = MillerRaw(MinLat);
+
+    private static double MillerRaw(double latDeg)
+    {
+        double rad = Math.Clamp(latDeg, -82.0, 82.0) * Math.PI / 180.0;
+        return 1.25 * Math.Log(Math.Tan(Math.PI / 4.0 + 0.4 * rad));
+    }
+
+    private static Point LonLatToMap(double lon, double lat)
+    {
+        double x = (Math.Clamp(lon, -180.0, 180.0) + 180.0) / 360.0 * MapW;
+        double my = MillerRaw(Math.Clamp(lat, MinLat, MaxLat));
+        double y = (YMaxMiller - my) / (YMaxMiller - YMinMiller) * MapH;
+        return new Point(x, y);
+    }
+
+    private Point MapToScreen(Point mp) => new(mp.X * _lastScale + _lastOffX, mp.Y * _lastScale + _lastOffY);
+    private Point ScreenToMap(Point sp) => new((sp.X - _lastOffX) / Math.Max(0.001, _lastScale), (sp.Y - _lastOffY) / Math.Max(0.001, _lastScale));
+
+    private static List<CountryFeature> LoadCountries()
+    {
+        var list = new List<CountryFeature>();
+        try
+        {
+            var uri = new Uri("pack://application:,,,/Assets/world_countries_110m.json", UriKind.Absolute);
+            var sri = Application.GetResourceStream(uri);
+            if (sri == null) return list;
+            using var sr = new StreamReader(sri.Stream);
+            using var doc = JsonDocument.Parse(sr.ReadToEnd());
+
+            foreach (var el in doc.RootElement.EnumerateArray())
+            {
+                string code = el.GetProperty("c").GetString() ?? "";
+                string name = el.GetProperty("n").GetString() ?? code;
+                double cx = el.GetProperty("x").GetDouble();
+                double cy = el.GetProperty("y").GetDouble();
+
+                var geo = new StreamGeometry { FillRule = FillRule.Nonzero };
+                using (var ctx = geo.Open())
+                {
+                    foreach (var ring in el.GetProperty("p").EnumerateArray())
+                    {
+                        bool first = true;
+                        foreach (var pt in ring.EnumerateArray())
+                        {
+                            double lon = pt[0].GetDouble();
+                            double lat = pt[1].GetDouble();
+                            Point mp = LonLatToMap(lon, lat);
+                            if (first) { ctx.BeginFigure(mp, true, true); first = false; }
+                            else ctx.LineTo(mp, true, false);
+                        }
+                    }
+                }
+                geo.Freeze();
+                list.Add(new CountryFeature
+                {
+                    Code = code,
+                    Name = name,
+                    MapCenter = LonLatToMap(cx, cy),
+                    Geometry = geo,
+                    Bounds = geo.Bounds
+                });
+            }
+        }
+        catch { }
+        return list;
+    }
+
+    // ---------- Sichqoncha bilan Zoom, Pan, Hover va Klik ----------
+
     protected override void OnMouseWheel(MouseWheelEventArgs e)
     {
-        double factor = e.Delta > 0 ? 1.2 : 0.84;
-        double next = Math.Clamp(_zoom * factor, 1.0, 4.5);
-        if (Math.Abs(next - _zoom) > 0.01)
+        var p = e.GetPosition(this);
+        double factor = e.Delta > 0 ? 1.24 : 0.80;
+        double oldZoom = _zoom;
+        double next = Math.Clamp(_zoom * factor, 1.0, 5.5);
+        if (Math.Abs(next - oldZoom) > 0.01)
         {
+            // Sichqoncha turgan nuqtaga qarab yaqinlashtirish
+            double cx = ActualWidth / 2.0, cy = ActualHeight / 2.0;
+            double relX = (p.X - cx - _panX) / oldZoom;
+            double relY = (p.Y - cy - _panY) / oldZoom;
             _zoom = next;
             if (_zoom <= 1.01) { _panX = 0; _panY = 0; }
+            else
+            {
+                _panX = p.X - cx - relX * _zoom;
+                _panY = p.Y - cy - relY * _zoom;
+                ClampPan();
+            }
             InvalidateVisual();
         }
         e.Handled = true;
         base.OnMouseWheel(e);
+    }
+
+    private void ClampPan()
+    {
+        double maxX = ActualWidth * (_zoom - 1) * 0.65;
+        double maxY = ActualHeight * (_zoom - 1) * 0.65;
+        _panX = Math.Clamp(_panX, -maxX, maxX);
+        _panY = Math.Clamp(_panY, -maxY, maxY);
     }
 
     protected override void OnMouseLeftButtonDown(MouseButtonEventArgs e)
@@ -93,22 +219,42 @@ public sealed class WorldMapControl : FrameworkElement
     protected override void OnMouseMove(MouseEventArgs e)
     {
         Point p = e.GetPosition(this);
+        _mousePos = p;
+        _mouseInside = true;
+
         if (_dragging && _zoom > 1.01)
         {
             var d = p - _dragStart;
-            _panX = Math.Clamp(_panStartX + d.X, -ActualWidth * (_zoom - 1) * 0.6, ActualWidth * (_zoom - 1) * 0.6);
-            _panY = Math.Clamp(_panStartY + d.Y, -ActualHeight * (_zoom - 1) * 0.6, ActualHeight * (_zoom - 1) * 0.6);
+            _panX = _panStartX + d.X;
+            _panY = _panStartY + d.Y;
+            ClampPan();
             InvalidateVisual();
             return;
         }
-        string? found = null;
-        foreach (var h in _hits)
-            if ((p - h.Pos).Length <= 15) { found = h.Point.Code; break; }
-        if (found != _hoverCode) { _hoverCode = found; InvalidateVisual(); }
+
+        string? hitPin = FindPinAt(p);
+        string? hitPoly = hitPin ?? FindCountryPolygonAt(p);
+        if (hitPin != _hoverCode || hitPoly != _hoverPolygonCode)
+        {
+            _hoverCode = hitPin;
+            _hoverPolygonCode = hitPoly;
+            InvalidateVisual();
+        }
+        else if (hitPoly != null)
+        {
+            InvalidateVisual(); // tooltip sichqoncha bilan silliq siljisin
+        }
         base.OnMouseMove(e);
     }
 
-    protected override void OnMouseLeave(MouseEventArgs e) { _hoverCode = null; InvalidateVisual(); base.OnMouseLeave(e); }
+    protected override void OnMouseLeave(MouseEventArgs e)
+    {
+        _mouseInside = false;
+        _hoverCode = null;
+        _hoverPolygonCode = null;
+        InvalidateVisual();
+        base.OnMouseLeave(e);
+    }
 
     protected override void OnMouseLeftButtonUp(MouseButtonEventArgs e)
     {
@@ -118,112 +264,394 @@ public sealed class WorldMapControl : FrameworkElement
         if (IsMouseCaptured) ReleaseMouseCapture();
         if (!moved)
         {
-            foreach (var h in _hits)
-                if ((p - h.Pos).Length <= 15)
+            string? code = FindPinAt(p) ?? FindCountryPolygonAt(p);
+            if (!string.IsNullOrEmpty(code))
+            {
+                _selectedCode = code;
+                var pt = _points.FirstOrDefault(x => x.Code.Equals(code, StringComparison.OrdinalIgnoreCase));
+                if (pt != null)
                 {
-                    CountryInspected?.Invoke(h.Point);
-                    CountryClicked?.Invoke(h.Point);
-                    return;
+                    CountrySelected?.Invoke(pt);
+                    CountryInspected?.Invoke(pt);
                 }
+                else if (CountryByCode.Value.TryGetValue(code, out var feat))
+                {
+                    AnyCountryPolygonClicked?.Invoke(feat.Code, feat.Name);
+                }
+                InvalidateVisual();
+            }
         }
         base.OnMouseLeftButtonUp(e);
     }
 
-    private Point Project(double lon, double lat, double w, double h)
+    protected override void OnMouseRightButtonUp(MouseButtonEventArgs e)
     {
-        double bx = (lon + 180.0) / 360.0 * (w - 24) + 12;
-        double by = (82.0 - lat) / 145.0 * (h - 24) + 12;
-        double x = (bx - w / 2) * _zoom + w / 2 + _panX;
-        double y = (by - h / 2) * _zoom + h / 2 + _panY;
-        return new Point(x, y);
+        Point p = e.GetPosition(this);
+        string? code = FindPinAt(p) ?? FindCountryPolygonAt(p);
+        if (!string.IsNullOrEmpty(code))
+        {
+            var pt = _points.FirstOrDefault(x => x.Code.Equals(code, StringComparison.OrdinalIgnoreCase));
+            if (pt != null)
+            {
+                CountryClicked?.Invoke(pt);
+            }
+            else if (CountryByCode.Value.TryGetValue(code, out var feat))
+            {
+                CountryClicked?.Invoke(new GeoCountryPoint(feat.Code, feat.Name, 0, 0, 0, false, new()));
+            }
+        }
+        base.OnMouseRightButtonUp(e);
     }
+
+    private string? FindPinAt(Point screenPt)
+    {
+        foreach (var h in _hits)
+            if ((screenPt - h.ScreenPos).Length <= 16) return h.Point.Code;
+        return null;
+    }
+
+    private string? FindCountryPolygonAt(Point screenPt)
+    {
+        Point mp = ScreenToMap(screenPt);
+        foreach (var c in CountriesCache.Value)
+        {
+            if (c.Bounds.Contains(mp) && c.Geometry.FillContains(mp))
+                return c.Code;
+        }
+        return null;
+    }
+
+    // ---------- HD Render ----------
 
     protected override void OnRender(DrawingContext dc)
     {
         double w = ActualWidth, h = ActualHeight;
-        if (w < 160 || h < 100) return;
+        if (w < 180 || h < 120) return;
 
-        dc.DrawRectangle(Brushes.Transparent, null, new Rect(0, 0, w, h));
+        bool dark = Application.Current is App a && a.Settings.Theme == AppTheme.Dark;
+        bool mono = ThemeManager.IsMonochrome;
         double dpi = VisualTreeHelper.GetDpi(this).PixelsPerDip;
 
-        // Kiber to'r chiziqlari
-        var gridPen = new Pen(new SolidColorBrush(Color.FromArgb(20, 148, 163, 184)), 1);
-        for (int i = 1; i < 6; i++) dc.DrawLine(gridPen, new Point(0, h * i / 6), new Point(w, h * i / 6));
-        for (int i = 1; i < 10; i++) dc.DrawLine(gridPen, new Point(w * i / 10, 0), new Point(w * i / 10, h));
+        // 1. Okean foni (Kunduzgi va Tungi mavzularda yuqori kontrastli kartografiya)
+        Brush oceanBg = dark
+            ? new LinearGradientBrush(Color.FromRgb(0x07, 0x0C, 0x16), Color.FromRgb(0x0E, 0x17, 0x2A), 90)
+            : mono
+                ? new LinearGradientBrush(Color.FromRgb(0xEC, 0xEE, 0xF2), Color.FromRgb(0xE2, 0xE6, 0xEC), 90)
+                : new LinearGradientBrush(Color.FromRgb(0xE6, 0xEF, 0xF8), Color.FromRgb(0xD8, 0xE6, 0xF4), 90);
+        var framePen = new Pen(new SolidColorBrush(dark ? Color.FromArgb(65, 56, 189, 248) : Color.FromArgb(80, 100, 116, 139)), 1);
+        dc.DrawRoundedRectangle(oceanBg, framePen, new Rect(0, 0, w, h), 12, 12);
 
-        // Vektorli qit'alar
-        var landFill = new SolidColorBrush(Color.FromArgb(42, 56, 189, 248));
-        var landStroke = new Pen(new SolidColorBrush(Color.FromArgb(75, 56, 189, 248)), 1.0);
-        foreach (var poly in Continents)
+        // Xarita o'lchov transformatsiyasi
+        double pad = 10;
+        double baseScale = Math.Min((w - pad * 2) / MapW, (h - pad * 2) / MapH);
+        _lastScale = baseScale * _zoom;
+        _lastOffX = (w - MapW * _lastScale) / 2.0 + _panX;
+        _lastOffY = (h - MapH * _lastScale) / 2.0 + _panY;
+
+        // 2. Kenglik va uzunlik to'ri (Graticule)
+        var gridPen = new Pen(new SolidColorBrush(dark ? Color.FromArgb(24, 148, 163, 184) : Color.FromArgb(36, 71, 85, 105)), 0.7);
+        var eqPen = new Pen(new SolidColorBrush(dark ? Color.FromArgb(46, 56, 189, 248) : Color.FromArgb(52, 51, 65, 85)), 0.8) { DashStyle = DashStyles.Dash };
+        for (int lon = -150; lon <= 150; lon += 30)
         {
-            var geo = new StreamGeometry();
-            using (var g = geo.Open())
-            {
-                g.BeginFigure(Project(poly[0].Lon, poly[0].Lat, w, h), true, true);
-                for (int i = 1; i < poly.Length; i++)
-                    g.LineTo(Project(poly[i].Lon, poly[i].Lat, w, h), true, true);
-            }
-            geo.Freeze();
-            dc.DrawGeometry(landFill, landStroke, geo);
+            Point p1 = MapToScreen(LonLatToMap(lon, MaxLat));
+            Point p2 = MapToScreen(LonLatToMap(lon, MinLat));
+            dc.DrawLine(gridPen, p1, p2);
+        }
+        for (int lat = -30; lat <= 60; lat += 30)
+        {
+            Point p1 = MapToScreen(LonLatToMap(-180, lat));
+            Point p2 = MapToScreen(LonLatToMap(180, lat));
+            dc.DrawLine(lat == 0 ? eqPen : gridPen, p1, p2);
         }
 
-        // Boshlang'ich nuqta (Toshkent / Lokal markaz)
-        Point origin = Project(69.2, 41.3, w, h);
-        dc.DrawEllipse(new SolidColorBrush(Color.FromArgb(70, 16, 185, 129)), null, origin, 10, 10);
-        dc.DrawEllipse(new SolidColorBrush(Color.FromRgb(0x10, 0xB9, 0x81)), new Pen(Brushes.White, 1.4), origin, 4.5, 4.5);
+        // Faol va bloklangan davlatlar lug'ati
+        var activeByCode = new Dictionary<string, GeoCountryPoint>(StringComparer.OrdinalIgnoreCase);
+        foreach (var pt in _points) activeByCode[pt.Code] = pt;
 
-        Brush prim = TryFindResource("TextPrimary") as Brush ?? Brushes.White;
-        _hits = new List<CountryHit>();
+        // 3. Barcha 235+ davlatlar chegaralari va poligonlari (bitta GPU Transform ichida)
+        var mat = new Matrix(_lastScale, 0, 0, _lastScale, _lastOffX, _lastOffY);
+        var xform = new MatrixTransform(mat);
+        xform.Freeze();
+
+        Brush landDefault = new SolidColorBrush(dark
+            ? (mono ? Color.FromRgb(0x1B, 0x1D, 0x22) : Color.FromRgb(0x18, 0x24, 0x3A))
+            : (mono ? Color.FromRgb(0xFC, 0xFC, 0xFD) : Color.FromRgb(0xF8, 0xFA, 0xFC)));
+        Brush landHover = new SolidColorBrush(dark
+            ? (mono ? Color.FromRgb(0x2A, 0x2D, 0x35) : Color.FromRgb(0x23, 0x35, 0x54))
+            : (mono ? Color.FromRgb(0xDC, 0xE0, 0xE8) : Color.FromRgb(0xE0, 0xF2, 0xFE)));
+        Brush landActive = new SolidColorBrush(dark
+            ? (mono ? Color.FromArgb(140, 220, 220, 220) : Color.FromArgb(110, 14, 165, 233))
+            : (mono ? Color.FromArgb(95, 24, 24, 27) : Color.FromArgb(92, 2, 132, 199)));
+        Brush landBlocked = new SolidColorBrush(dark
+            ? Color.FromArgb(125, 225, 29, 72)
+            : Color.FromArgb(92, 220, 38, 38));
+
+        double invScale = 1.0 / Math.Max(0.4, _lastScale);
+        Pen borderDefault = new(new SolidColorBrush(dark
+            ? (mono ? Color.FromArgb(130, 140, 145, 155) : Color.FromArgb(150, 71, 102, 145))
+            : (mono ? Color.FromArgb(185, 100, 105, 115) : Color.FromArgb(200, 120, 144, 172))), 0.85 * invScale)
+        { LineJoin = PenLineJoin.Round };
+        Pen borderActive = new(new SolidColorBrush(mono
+            ? (dark ? Color.FromRgb(0xFA, 0xFA, 0xFA) : Color.FromRgb(0x18, 0x18, 0x1B))
+            : (dark ? Color.FromRgb(0x38, 0xBD, 0xF8) : Color.FromRgb(0x02, 0x84, 0xC7))), 1.45 * invScale)
+        { LineJoin = PenLineJoin.Round };
+        Pen borderBlocked = new(new SolidColorBrush(Color.FromRgb(0xF4, 0x3F, 0x5E)), 1.55 * invScale)
+        { LineJoin = PenLineJoin.Round };
+        Pen borderSelected = new(new SolidColorBrush(dark ? Color.FromRgb(0xFB, 0xBF, 0x24) : Color.FromRgb(0xD9, 0x77, 0x06)), 2.0 * invScale)
+        { LineJoin = PenLineJoin.Round };
+
+        dc.PushTransform(xform);
+        CountryFeature? hoveredFeat = null;
+        foreach (var c in CountriesCache.Value)
+        {
+            bool isActive = activeByCode.TryGetValue(c.Code, out var ap);
+            bool isBlocked = isActive && ap!.Blocked;
+            bool isSel = string.Equals(c.Code, _selectedCode, StringComparison.OrdinalIgnoreCase);
+            bool isHov = string.Equals(c.Code, _hoverPolygonCode, StringComparison.OrdinalIgnoreCase);
+            if (isHov) hoveredFeat = c;
+
+            Brush fill = isBlocked ? landBlocked
+                : isActive ? landActive
+                : isHov ? landHover
+                : landDefault;
+            Pen pen = isSel ? borderSelected
+                : isBlocked ? borderBlocked
+                : isActive ? borderActive
+                : borderDefault;
+
+            dc.DrawGeometry(fill, pen, c.Geometry);
+        }
+        if (hoveredFeat != null && !string.Equals(hoveredFeat.Code, _selectedCode, StringComparison.OrdinalIgnoreCase))
+        {
+            Pen hovPen = new(new SolidColorBrush(dark ? Color.FromRgb(0xF8, 0xFA, 0xFC) : Color.FromRgb(0x0F, 0x17, 0x2A)), 1.6 * invScale);
+            dc.DrawGeometry(null, hovPen, hoveredFeat.Geometry);
+        }
+        dc.Pop();
+
+        // Zoom qilinganda barcha yirik davlatlarning ISO/nom yozuvlari ko'rinsin
+        if (_zoom >= 1.55)
+        {
+            Brush subtleLbl = new SolidColorBrush(dark ? Color.FromArgb(140, 203, 213, 225) : Color.FromArgb(165, 51, 65, 85));
+            foreach (var c in CountriesCache.Value)
+            {
+                if (activeByCode.ContainsKey(c.Code)) continue;
+                if (c.Bounds.Width * _lastScale < 28) continue;
+                Point sp = MapToScreen(c.MapCenter);
+                if (sp.X < 10 || sp.X > w - 10 || sp.Y < 10 || sp.Y > h - 10) continue;
+                var cft = MakeText(_zoom >= 2.4 ? c.Name : c.Code, 9.0, subtleLbl, false, dpi);
+                dc.DrawText(cft, new Point(sp.X - cft.Width / 2, sp.Y - cft.Height / 2));
+            }
+        }
+
+        // 4. Boshlang'ich nuqta (Lokal markaz — O'zbekiston / Toshkent)
+        Point origin = MapToScreen(LonLatToMap(69.24, 41.30));
+        Color origCol = mono ? (dark ? Color.FromRgb(0xFA, 0xFA, 0xFA) : Color.FromRgb(0x18, 0x18, 0x1B)) : Color.FromRgb(0x10, 0xB9, 0x81);
+        dc.DrawEllipse(new SolidColorBrush(Color.FromArgb(55, origCol.R, origCol.G, origCol.B)), null, origin, 12, 12);
+        dc.DrawEllipse(new SolidColorBrush(origCol), new Pen(Brushes.White, 1.8), origin, 5.2, 5.2);
+
+        // 5. Har bir davlatga jonli oqim yoylari, zarrachalar va Ilova/Sayt yorliqlari
+        _hits = new List<PinHit>(_points.Count);
+        var placedLabels = new List<Rect>();
 
         for (int i = 0; i < _points.Count; i++)
         {
             var cp = _points[i];
-            Point dst = Project(cp.Lon, cp.Lat, w, h);
-            _hits.Add(new CountryHit(cp, dst));
+            Point dst = CountryByCode.Value.TryGetValue(cp.Code, out var cf) && cp.Lat == 0 && cp.Lon == 0
+                ? MapToScreen(cf.MapCenter)
+                : MapToScreen(LonLatToMap(cp.Lon, cp.Lat));
 
-            Color col = cp.Blocked ? Color.FromRgb(0xF4, 0x3F, 0x5E) : Color.FromRgb(0x38, 0xBD, 0xF8);
-            bool hi = cp.Code == _hoverCode;
+            bool isHov = string.Equals(cp.Code, _hoverCode, StringComparison.OrdinalIgnoreCase) ||
+                         string.Equals(cp.Code, _hoverPolygonCode, StringComparison.OrdinalIgnoreCase);
+            bool isSel = string.Equals(cp.Code, _selectedCode, StringComparison.OrdinalIgnoreCase);
 
-            // Egri yorug'lik yoyi (Quadratic Bezier)
-            Point mid = new((origin.X + dst.X) / 2, Math.Min(origin.Y, dst.Y) - Math.Max(22, Math.Abs(dst.X - origin.X) * 0.18));
-            var arc = new StreamGeometry();
-            using (var g = arc.Open())
+            double dist = (dst - origin).Length;
+            double lift = Math.Clamp(dist * 0.22, 18, 120);
+            Point mid = new((origin.X + dst.X) / 2.0, Math.Min(origin.Y, dst.Y) - lift);
+            _hits.Add(new PinHit(cp, dst, mid));
+
+            Color col = cp.Blocked
+                ? Color.FromRgb(0xEF, 0x44, 0x44)
+                : mono
+                    ? (dark ? Color.FromRgb(0xE4, 0xE4, 0xE7) : Color.FromRgb(0x18, 0x18, 0x1B))
+                    : (dark ? Color.FromRgb(0x38, 0xBD, 0xF8) : Color.FromRgb(0x02, 0x84, 0xC7));
+
+            if (dist > 6)
             {
-                g.BeginFigure(origin, false, false);
-                g.QuadraticBezierTo(mid, dst, true, false);
+                var arc = new StreamGeometry();
+                using (var g = arc.Open())
+                {
+                    g.BeginFigure(origin, false, false);
+                    g.QuadraticBezierTo(mid, dst, true, false);
+                }
+                arc.Freeze();
+
+                double baseThick = Math.Clamp(1.3 + Math.Log2(Math.Max(1, cp.ConnectionCount)) * 0.55, 1.3, 3.6);
+                if (isHov || isSel) baseThick += 1.0;
+
+                // Yumshoq glow ostki chiziq
+                dc.DrawGeometry(null, new Pen(new SolidColorBrush(Color.FromArgb((byte)(isHov || isSel ? 90 : 40), col.R, col.G, col.B)), baseThick + 4.0), arc);
+
+                var pen = new Pen(new SolidColorBrush(Color.FromArgb((byte)(isHov || isSel ? 245 : 175), col.R, col.G, col.B)), baseThick)
+                { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round };
+                if (cp.Blocked) pen.DashStyle = DashStyles.Dash;
+                dc.DrawGeometry(null, pen, arc);
+
+                // Harakatlanuvchi yorug'lik paketlari (2 ta ketma-ket zarracha)
+                if (!cp.Blocked && Motion.Enabled)
+                {
+                    for (int k = 0; k < 2; k++)
+                    {
+                        double t = (_phase + i * 0.17 + k * 0.5) % 1.0;
+                        double u = 1 - t;
+                        var pt = new Point(
+                            u * u * origin.X + 2 * u * t * mid.X + t * t * dst.X,
+                            u * u * origin.Y + 2 * u * t * mid.Y + t * t * dst.Y);
+                        dc.DrawEllipse(new SolidColorBrush(Color.FromArgb(115, col.R, col.G, col.B)), null, pt, 5.2, 5.2);
+                        dc.DrawEllipse(Brushes.White, null, pt, 2.2, 2.2);
+                    }
+                }
             }
-            arc.Freeze();
 
-            var pen = new Pen(new SolidColorBrush(Color.FromArgb((byte)(hi ? 210 : 105), col.R, col.G, col.B)), hi ? 2.2 : 1.3);
-            if (cp.Blocked) pen.DashStyle = DashStyles.Dash;
-            dc.DrawGeometry(null, pen, arc);
+            // Davlat tuguni (Pin)
+            double r = (isHov || isSel) ? 7.5 : 5.6;
+            dc.DrawEllipse(new SolidColorBrush(Color.FromArgb(65, col.R, col.G, col.B)), null, dst, r + 5, r + 5);
+            dc.DrawEllipse(new SolidColorBrush(col), new Pen(Brushes.White, 1.5), dst, r, r);
 
-            // Harakatlanuvchi nur zarrachasi
-            if (!cp.Blocked && Motion.Enabled)
-            {
-                double t = (_phase + i * 0.19) % 1.0;
-                double u = 1 - t;
-                var pt = new Point(u * u * origin.X + 2 * u * t * mid.X + t * t * dst.X,
-                                   u * u * origin.Y + 2 * u * t * mid.Y + t * t * dst.Y);
-                dc.DrawEllipse(new SolidColorBrush(Color.FromArgb(90, col.R, col.G, col.B)), null, pt, 5, 5);
-                dc.DrawEllipse(Brushes.White, null, pt, 2, 2);
-            }
+            // Har bir oqim va davlat uchun aniq "Davlat + Top Ilova / Sayt" kapsulasi (to'qnashuvsiz)
+            string flowTag = BuildShortFlowLabel(cp);
+            string badgeTxt = cp.Blocked
+                ? $"⛔ {cp.Code}" + (string.IsNullOrEmpty(flowTag) ? "" : $" · {flowTag}")
+                : $"{cp.Code} ({cp.ConnectionCount})" + (string.IsNullOrEmpty(flowTag) ? "" : $" · {flowTag}");
 
-            double r = hi ? 7.5 : 5.5;
-            dc.DrawEllipse(new SolidColorBrush(Color.FromArgb(60, col.R, col.G, col.B)), null, dst, r + 4, r + 4);
-            dc.DrawEllipse(new SolidColorBrush(col), new Pen(Brushes.White, 1), dst, r, r);
+            var bft = MakeText(badgeTxt, 10.0, Brushes.White, true, dpi);
+            double bw = bft.Width + 12, bh = bft.Height + 5;
+            Point labelPos = PlaceWithoutOverlap(new Point(dst.X + 10, dst.Y - bh / 2), bw, bh, w, h, placedLabels);
+            var pillRect = new Rect(labelPos.X, labelPos.Y, bw, bh);
+            placedLabels.Add(pillRect);
 
-            string tag = cp.Blocked ? $"{cp.Code} ⛔" : $"{cp.Code} ({cp.ConnectionCount})";
-            var ft = new FormattedText(tag, CultureInfo.CurrentUICulture, FlowDirection.LeftToRight,
-                new Typeface(new FontFamily("Segoe UI"), FontStyles.Normal, FontWeights.Bold, FontStretches.Normal),
-                10, prim, dpi);
-            dc.DrawText(ft, new Point(dst.X + 8, dst.Y - ft.Height / 2));
+            Brush pillBg = new SolidColorBrush(cp.Blocked
+                ? Color.FromArgb(228, 185, 28, 28)
+                : (isHov || isSel)
+                    ? Color.FromArgb(240, 15, 23, 42)
+                    : (dark ? Color.FromArgb(212, 15, 23, 42) : Color.FromArgb(220, 15, 23, 42)));
+            Pen pillPen = new(new SolidColorBrush(isSel ? Color.FromRgb(0xFB, 0xBF, 0x24) : col), isSel ? 1.5 : 1.0);
+            dc.DrawRoundedRectangle(pillBg, pillPen, pillRect, 6, 6);
+            dc.DrawText(bft, new Point(pillRect.X + 6, pillRect.Y + 2.5));
         }
 
-        // #18 Zoom/Pan holat nishonchasi
-        string zHint = _zoom > 1.02 ? $"Zoom {_zoom:0.0}x · 2x klik: tiklash" : "G'ildirak: Zoom · Sudrash: Pan";
-        var zft = new FormattedText(zHint, CultureInfo.CurrentUICulture, FlowDirection.LeftToRight,
-            new Typeface("Segoe UI"), 9.5, new SolidColorBrush(Color.FromArgb(165, 148, 163, 184)), dpi);
-        dc.DrawText(zft, new Point(w - zft.Width - 10, h - zft.Height - 6));
+        // 6. Sichqoncha ustida turgan davlat uchun batafsil suzuvchi glass Tooltip (Ilova -> Sayt ro'yxati)
+        if (_mouseInside && !string.IsNullOrEmpty(_hoverPolygonCode))
+        {
+            DrawHoverTooltip(dc, w, h, dpi, activeByCode);
+        }
+
+        // 7. Pastki o'ng burchakda Zoom / Boshqaruv yordamchisi
+        string zHint = _zoom > 1.02
+            ? $"Zoom {_zoom:0.0}x · 2x klik: 1x · Chap klik: Oqimlar · O'ng klik: Blok"
+            : "G'ildirak: Zoom · Sudrash: Pan · Chap klik: Oqimlar · O'ng klik: Blok";
+        var zft = MakeText(zHint, 9.5, new SolidColorBrush(dark ? Color.FromArgb(185, 203, 213, 225) : Color.FromArgb(190, 51, 65, 85)), false, dpi);
+        var hintBg = new SolidColorBrush(dark ? Color.FromArgb(160, 15, 23, 42) : Color.FromArgb(185, 255, 255, 255));
+        dc.DrawRoundedRectangle(hintBg, null, new Rect(w - zft.Width - 20, h - zft.Height - 10, zft.Width + 12, zft.Height + 4), 5, 5);
+        dc.DrawText(zft, new Point(w - zft.Width - 14, h - zft.Height - 8));
     }
+
+    private static string BuildShortFlowLabel(GeoCountryPoint cp)
+    {
+        if (cp.Flows is { Count: > 0 })
+        {
+            var top = cp.Flows[0];
+            string target = !string.IsNullOrWhiteSpace(top.Platform) ? top.Platform : top.Site;
+            if (target.Length > 18) target = target[..17] + "…";
+            return $"{top.App} → {target}";
+        }
+        if (cp.Sites is { Count: > 0 }) return cp.Sites[0];
+        if (cp.Apps is { Count: > 0 }) return cp.Apps[0];
+        return "";
+    }
+
+    private static Point PlaceWithoutOverlap(Point ideal, double bw, double bh, double w, double h, List<Rect> placed)
+    {
+        Point[] candidates =
+        {
+            ideal,
+            new(ideal.X, ideal.Y - bh - 4),
+            new(ideal.X, ideal.Y + bh + 4),
+            new(ideal.X - bw - 20, ideal.Y),
+            new(ideal.X - bw - 20, ideal.Y - bh - 4),
+            new(ideal.X - bw / 2, ideal.Y - bh - 12),
+            new(ideal.X - bw / 2, ideal.Y + bh + 10)
+        };
+        foreach (var c in candidates)
+        {
+            double x = Math.Clamp(c.X, 6, Math.Max(6, w - bw - 6));
+            double y = Math.Clamp(c.Y, 6, Math.Max(6, h - bh - 26));
+            var r = new Rect(x, y, bw, bh);
+            if (!placed.Any(p => p.IntersectsWith(r))) return new Point(x, y);
+        }
+        return new Point(Math.Clamp(ideal.X, 6, Math.Max(6, w - bw - 6)), Math.Clamp(ideal.Y, 6, Math.Max(6, h - bh - 26)));
+    }
+
+    private void DrawHoverTooltip(DrawingContext dc, double w, double h, double dpi, Dictionary<string, GeoCountryPoint> activeByCode)
+    {
+        string code = _hoverPolygonCode!;
+        bool hasActive = activeByCode.TryGetValue(code, out var cp);
+        string title = hasActive
+            ? $"{cp!.Name} ({cp.Code})"
+            : (CountryByCode.Value.TryGetValue(code, out var feat) ? $"{feat.Name} ({feat.Code})" : code);
+
+        var lines = new List<(string Text, Brush Color, bool Bold)>();
+        lines.Add((title, Brushes.White, true));
+
+        if (hasActive && cp != null)
+        {
+            string st = cp.Blocked ? "⛔ GeoFirewall da BLOKLANGAN" : $"● {cp.ConnectionCount} ta faol ulanish";
+            lines.Add((st, cp.Blocked ? new SolidColorBrush(Color.FromRgb(0xFB, 0x71, 0x85)) : new SolidColorBrush(Color.FromRgb(0x34, 0xD3, 0x99)), true));
+
+            if (cp.Flows is { Count: > 0 })
+            {
+                foreach (var f in cp.Flows.Take(5))
+                {
+                    string target = !string.IsNullOrWhiteSpace(f.Platform) && !f.Platform.Equals(f.Site, StringComparison.OrdinalIgnoreCase)
+                        ? $"{f.Platform} ({f.Site})" : f.Site;
+                    lines.Add(($"  • {f.App} → {target} :{f.Port} [{f.Protocol}]", new SolidColorBrush(Color.FromRgb(0xE2, 0xE8, 0xF0)), false));
+                }
+                if (cp.Flows.Count > 5)
+                    lines.Add(($"  + yana {cp.Flows.Count - 5} ta oqim (bosing)", new SolidColorBrush(Color.FromRgb(0x94, 0xA3, 0xB8)), false));
+            }
+            else if (cp.Apps.Count > 0)
+            {
+                lines.Add(($"  Ilovalar: {string.Join(", ", cp.Apps)}", new SolidColorBrush(Color.FromRgb(0xE2, 0xE8, 0xF0)), false));
+            }
+        }
+        else
+        {
+            lines.Add(("Faol aloqa yo'q · O'ng klik: bloklash", new SolidColorBrush(Color.FromRgb(0x94, 0xA3, 0xB8)), false));
+        }
+
+        var fts = lines.Select(l => MakeText(l.Text, l.Bold ? 11.0 : 10.2, l.Color, l.Bold, dpi)).ToList();
+        double tw = Math.Min(350, fts.Max(f => f.Width) + 22);
+        double th = fts.Sum(f => f.Height + 2) + 14;
+
+        double tx = _mousePos.X + 16;
+        double ty = _mousePos.Y + 14;
+        if (tx + tw > w - 8) tx = Math.Max(8, _mousePos.X - tw - 14);
+        if (ty + th > h - 8) ty = Math.Max(8, _mousePos.Y - th - 14);
+
+        dc.DrawRoundedRectangle(
+            new SolidColorBrush(Color.FromArgb(242, 11, 17, 30)),
+            new Pen(new SolidColorBrush(Color.FromArgb(180, 56, 189, 248)), 1.2),
+            new Rect(tx, ty, tw, th), 10, 10);
+
+        double cy = ty + 7;
+        foreach (var ft in fts)
+        {
+            dc.DrawText(ft, new Point(tx + 11, cy));
+            cy += ft.Height + 2;
+        }
+    }
+
+    private static FormattedText MakeText(string s, double size, Brush b, bool bold, double dpi) =>
+        new(s, CultureInfo.CurrentUICulture, FlowDirection.LeftToRight,
+            new Typeface(new FontFamily("Segoe UI"), FontStyles.Normal, bold ? FontWeights.Bold : FontWeights.Normal, FontStretches.Normal),
+            size, b, dpi);
 }

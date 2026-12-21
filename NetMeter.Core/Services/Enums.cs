@@ -50,4 +50,4 @@ public enum WindowBackdrop { Default, Mica, Acrylic }
 [JsonConverter(typeof(JsonStringEnumConverter))]
 public enum UiExperienceMode { Simple, Advanced }
 
-public enum DashboardPage { Home, Stats, Apps, LiveTable, Live, Connections, Shield, Radar, Security, Speed, Limiter, Settings }
+public enum DashboardPage { Home, Stats, Apps, LiveTable, Live, Connections, Shield, Radar, Security, Speed, Doctor, Limiter, Settings }

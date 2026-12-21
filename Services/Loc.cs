@@ -574,7 +574,7 @@ public sealed class Loc : INotifyPropertyChanged
         ["sec_tab_geo"] = new[] { "Kiber-Xarita & GeoFirewall", "Кибер-Карта и GeoFirewall", "Cyber-Map & GeoFirewall" },
         ["sec_tab_auto"] = new[] { "Avtopilot & Qoidalar", "Автопилот и Правила", "Autopilot & Rules" },
         ["sec_geo_title"] = new[] { "Global Jonli Kiber-Xarita", "Глобальная живая Кибер-Карта", "Global Live Cyber-Map" },
-        ["sec_geo_hint"] = new[] { "Xaritadagi davlatni bosing — u yerga barcha ulanishlarni GeoFirewall orqali bloklang", "Нажмите на страну на карте — заблокируйте соединения через GeoFirewall", "Click any country on the map to block connections via GeoFirewall" },
+        ["sec_geo_hint"] = new[] { "Chap klik: davlatdagi barcha ilova va sayt oqimlarini ko'rish · O'ng klik: GeoFirewall orqali bloklash/ruxsat · G'ildirak: Zoom", "ЛКМ: просмотр приложений и сайтов страны · ПКМ: блок/разрешение в GeoFirewall · Колесо: Zoom", "Left-click: inspect apps & sites for a country · Right-click: block/allow in GeoFirewall · Scroll: Zoom" },
         ["sec_geo_countries"] = new[] { "GeoFirewall davlatlari", "Страны GeoFirewall", "GeoFirewall Countries" },
         ["sec_watch_hint"] = new[] { "Shubhali portlar, Temp papkadagi exe lar va tungi trafik sizib chiqishini real vaqtda aniqlaydi.", "Обнаруживает подозрительные порты, запуск из Temp и ночные утечки трафика в реальном времени.", "Detects suspicious ports, Temp executables, and night upload spikes in real time." },
         ["sec_watch_empty"] = new[] { "Hozircha shubhali faollik aniqlanmadi — tarmoq toza ✓", "Подозрительной активности не обнаружено — сеть чиста ✓", "No anomalies detected — your network is clean ✓" },
@@ -615,5 +615,16 @@ public sealed class Loc : INotifyPropertyChanged
         ["lt_shield_short"] = new[] { "Qalqon", "Щит", "Shield" },
         ["lt_shield_block"] = new[] { "DNS Qalqonda bloklash", "Блокировать в DNS Щите", "Block in DNS Shield" },
         ["lt_empty"] = new[] { "Hozircha mos jonli trafik yo'q", "Нет подходящего онлайн-трафика", "No matching live traffic yet" },
+
+        // ---- 6.1: Net.Doctor (Tarmoq Diagnostika Klinikasi) ----
+        ["nav_doctor"] = new[] { "Net.Doctor", "Net.Doctor", "Net.Doctor" },
+        ["doc_title"] = new[] { "Net.Doctor — Tarmoq Shifokori", "Net.Doctor — Сетевой Доктор", "Net.Doctor — Network Clinic" },
+        ["doc_subtitle"] = new[] { "6 bosqichli chuqur diagnostika, muammo manbasini aniqlash va 1-klik tarmoqni davolash markazi", "6-этапная глубокая диагностика, поиск первопричины и лечение сети в 1 клик", "6-stage deep diagnostics, root-cause detection, and 1-click network repair clinic" },
+        ["doc_run_btn"] = new[] { "🩺 To'liq Diagnostika", "🩺 Полная Диагностика", "🩺 Run Full Checkup" },
+        ["doc_copy_report"] = new[] { "📋 Hisobotni nusxalash", "📋 Копировать отчёт", "📋 Copy Report" },
+        ["doc_ready_title"] = new[] { "Tarmoq tekshiruvga tayyor", "Сеть готова к проверке", "Ready for Network Checkup" },
+        ["doc_ready_desc"] = new[] { "Adapter, Router, DNS, Internet/TLS, Xavfsizlik va Ping holatini to'liq tekshirish uchun tugmani bosing.", "Нажмите кнопку для полной проверки адаптера, роутера, DNS, TLS, безопасности и пинга.", "Click to run a full 6-stage check across adapter, router, DNS, TLS, security, and ping." },
+        ["doc_scanning"] = new[] { "Tarmoq chuqur tekshirilmoqda...", "Глубокая диагностика сети...", "Running deep network checkup..." },
+        ["doc_repair_title"] = new[] { "🧰 1-Klik Tezkor Davolash Asboblari (Repair Toolkit)", "🧰 Инструменты быстрого лечения сети (1 клик)", "🧰 1-Click Network Repair Toolkit" },
     };
 }

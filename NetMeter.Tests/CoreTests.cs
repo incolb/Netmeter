@@ -1167,4 +1167,95 @@ public sealed class CoreTests : IDisposable
         sess.Save("Revit Upload", DateTime.UtcNow.AddMinutes(-10), DateTime.UtcNow, 50_000_000, 200_000_000, "revit");
         Assert.Single(sess.Recent(10));
     }
+
+    [Fact]
+    public async Task GeoMap_PerCountryAppSiteFlows_And_DoctorReport_Work()
+    {
+        using var db = NewDb("geomap_doctor.db");
+        var geo = new GeoFirewallService(db);
+        geo.RegisterIpCountry("142.250.185.78", "US");
+        geo.RegisterIpCountry("149.154.167.50", "NL");
+        geo.RegisterIpCountry("77.88.55.242", "RU");
+        geo.SetCountryBlocked("FR", true);
+
+        var conns = new List<ActiveConnection>
+        {
+            new("TCP", "chrome", 100, "192.168.1.5", 52001, "142.250.185.78", 443, "ESTABLISHED"),
+            new("TCP", "Telegram", 200, "192.168.1.5", 52002, "149.154.167.50", 443, "ESTABLISHED"),
+            new("UDP", "browser", 300, "192.168.1.5", 52003, "77.88.55.242", 443, "OPEN"),
+            new("TCP", "localapp", 400, "192.168.1.5", 52004, "127.0.0.1", 8080, "ESTABLISHED")
+        };
+
+        var dns = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["142.250.185.78"] = "rr3---sn.googlevideo.com",
+            ["149.154.167.50"] = "web.telegram.org",
+            ["77.88.55.242"] = "ya.ru"
+        };
+        var bps = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["chrome"] = 2_400_000,
+            ["Telegram"] = 180_000,
+            ["browser"] = 500_000
+        };
+
+        var pts = await geo.BuildMapPointsAsync(
+            conns,
+            ip => dns.TryGetValue(ip, out var h) ? h : null,
+            app => bps.TryGetValue(app, out var v) ? v : 0);
+
+        Assert.Equal(4, pts.Count); // US, NL, RU + blocked FR
+
+        var us = Assert.Single(pts, p => p.Code == "US");
+        Assert.NotNull(us.Flows);
+        Assert.NotNull(us.Sites);
+        var usFlow = Assert.Single(us.Flows!);
+        Assert.Equal("chrome", usFlow.App);
+        Assert.Equal("YouTube", usFlow.Platform);
+        Assert.Equal("googlevideo.com", usFlow.Site);
+        Assert.Equal(443, usFlow.Port);
+        Assert.Equal(2_400_000, usFlow.LiveBps);
+
+        var nl = Assert.Single(pts, p => p.Code == "NL");
+        Assert.Contains(nl.Flows!, f => f.App == "Telegram" && f.Platform == "Telegram");
+
+        var fr = Assert.Single(pts, p => p.Code == "FR");
+        Assert.True(fr.Blocked);
+
+        // Net.Doctor text report formatting
+        var report = new FullDoctorReport(
+            DateTime.UtcNow, 88, "A",
+            "Tarmog'ingiz to'liq sog'lom!",
+            "Barcha tugunlar barqaror.",
+            new List<FullDoctorCheck>
+            {
+                new("adapter", "Tarmoq Adapteri", "Ok", 0, "Wi-Fi · 866 Mbps", "Sog'lom", ""),
+                new("dns", "DNS Tizimi", "Warn", 10, "180 ms", "Cloudflare 1.1.1.1 ga o'ting", "dns_cloudflare")
+            },
+            new List<DnsBenchmarkRow>
+            {
+                new("Cloudflare", "1.1.1.1", 14, true),
+                new("Google DNS", "8.8.8.8", 22, true)
+            },
+            new TcpQualitySnapshot(0.2, 2, 24.5, "A'lo"),
+            new ArpGuardStatus(true, "192.168.1.1", "aa:bb:cc:dd:ee:ff", "OfficeWiFi", "11:22:33", "Xavfsiz", DateTime.UtcNow),
+            new EncryptionAuditReport(10, 10, 0, 100, new()),
+            new GatewayRouterInfo(true, "192.168.1.1", "TP-Link Archer", "185.74.1.2", "Connected", 3600, new(), "OK")
+        );
+
+        string txt = DiagnosticsService.BuildDoctorTextReport(report);
+        Assert.Contains("88/100 (A)", txt);
+        Assert.Contains("Cloudflare (1.1.1.1): 14 ms", txt);
+        Assert.Contains("[WARN] DNS Tizimi", txt);
+        Assert.Contains("TP-Link Archer", txt);
+
+        // HD country borders JSON integrity check
+        string assetPath = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "Assets", "world_countries_110m.json"));
+        Assert.True(File.Exists(assetPath), $"Missing world map borders asset at {assetPath}");
+        using var doc = System.Text.Json.JsonDocument.Parse(File.ReadAllText(assetPath));
+        var codes = doc.RootElement.EnumerateArray().Select(e => e.GetProperty("c").GetString()).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        Assert.True(codes.Count >= 200, $"Expected >=200 countries, got {codes.Count}");
+        foreach (string must in new[] { "UZ", "US", "DE", "FR", "NL", "RU", "SG", "AE" })
+            Assert.Contains(must, codes);
+    }
 }

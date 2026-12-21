@@ -26,6 +26,10 @@
                     <StackPanel>
                         <DockPanel Margin="0,0,0,10">
                             <StackPanel Orientation="Horizontal" DockPanel.Dock="Right">
+                                <Button Style="{StaticResource PillButton}" Margin="0,0,4,0" Padding="9,5" FontSize="12" FontWeight="Bold"
+                                        Click="OnZoomOutMapClick" Content="−" ToolTip="Kichraytirish" />
+                                <Button Style="{StaticResource PillButton}" Margin="0,0,4,0" Padding="9,5" FontSize="12" FontWeight="Bold"
+                                        Click="OnZoomInMapClick" Content="+" ToolTip="Yaqinlashtirish" />
                                 <Button Style="{StaticResource PillButton}" Margin="0,0,6,0" Padding="10,5" FontSize="11.5"
                                         Click="OnResetMapZoomClick" Content="🔍 1x" />
                                 <Button x:Name="RefreshMapBtn" Style="{StaticResource PillButton}"
@@ -34,7 +38,9 @@
                             <TextBlock Style="{StaticResource CardTitle}" Margin="0" VerticalAlignment="Center"
                                        Text="{Binding [sec_geo_title], Source={x:Static svc:Loc.Instance}}" />
                         </DockPanel>
-                        <v:WorldMapControl x:Name="WorldMap" Height="310" />
+                        <Border CornerRadius="12" ClipToBounds="True" BorderBrush="{DynamicResource CardBorder}" BorderThickness="1">
+                            <v:WorldMapControl x:Name="WorldMap" Height="420" />
+                        </Border>
                         <TextBlock x:Name="GeoInfoText" Style="{StaticResource Hint}" Margin="0,8,0,0"
                                    Text="{Binding [sec_geo_hint], Source={x:Static svc:Loc.Instance}}" />
                         <!-- #48 Geo-Fence Whitelist + #51 IP/Domen Whois Razvedka -->
@@ -50,6 +56,73 @@
                     </StackPanel>
                 </Border>
 
+                <!-- Jonli Davlat va Oqimlar Inspektori (Ilova -> Sayt / Platforma) -->
+                <Border Style="{StaticResource CardPanel}" Padding="18" Margin="0,0,0,14">
+                    <StackPanel>
+                        <DockPanel Margin="0,0,0,6">
+                            <StackPanel Orientation="Horizontal" DockPanel.Dock="Right" VerticalAlignment="Center">
+                                <Button x:Name="FlowShowAllBtn" Style="{StaticResource PillButton}" Padding="10,4" FontSize="11" Margin="0,0,6,0"
+                                        Visibility="Collapsed" Click="OnShowAllFlowsClick" Content="Barcha davlatlar" />
+                                <Button x:Name="FlowBlockCountryBtn" Style="{StaticResource DangerPillButton}" Padding="11,4" FontSize="11"
+                                        Visibility="Collapsed" Click="OnToggleSelectedCountryBlockClick" Content="⛔ Davlatni bloklash" />
+                            </StackPanel>
+                            <StackPanel>
+                                <TextBlock x:Name="FlowInspectorTitle" Style="{StaticResource CardTitle}" Margin="0,0,0,2"
+                                           Text="🌍 Barcha faol global oqimlar (Ilova → Sayt / Platforma)" />
+                                <TextBlock x:Name="FlowInspectorSub" Style="{StaticResource Hint}" Margin="0"
+                                           Text="Xaritadagi istalgan davlatni bosing — unga ketayotgan barcha ilova va sayt aloqalari shu yerda ko'rinadi." />
+                            </StackPanel>
+                        </DockPanel>
+
+                        <ScrollViewer MaxHeight="270" VerticalScrollBarVisibility="Auto" Margin="0,6,0,0">
+                            <ItemsControl x:Name="FlowList" Focusable="False">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <Border Margin="0,0,0,6" Padding="11,8" CornerRadius="9" Background="{DynamicResource SegBg}"
+                                                BorderBrush="{Binding RowBorder}" BorderThickness="1">
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="52" />
+                                                    <ColumnDefinition Width="1.2*" />
+                                                    <ColumnDefinition Width="1.6*" />
+                                                    <ColumnDefinition Width="150" />
+                                                    <ColumnDefinition Width="82" />
+                                                    <ColumnDefinition Width="Auto" />
+                                                </Grid.ColumnDefinitions>
+                                                <Border Grid.Column="0" Padding="6,3" CornerRadius="6" Background="{Binding CountryBg}"
+                                                        HorizontalAlignment="Left" VerticalAlignment="Center">
+                                                    <TextBlock Text="{Binding CountryCode}" FontSize="11" FontWeight="ExtraBold" Foreground="{Binding CountryFg}" />
+                                                </Border>
+                                                <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="4,0,8,0">
+                                                    <TextBlock Text="{Binding App}" FontWeight="Bold" FontSize="12.5" TextTrimming="CharacterEllipsis" />
+                                                    <TextBlock Text="{Binding CountryName}" FontSize="10" Foreground="{DynamicResource TextSecondary}" TextTrimming="CharacterEllipsis" />
+                                                </StackPanel>
+                                                <StackPanel Grid.Column="2" VerticalAlignment="Center" Margin="0,0,8,0">
+                                                    <TextBlock Text="{Binding TargetTitle}" FontWeight="SemiBold" FontSize="12.5" Foreground="#38BDF8" TextTrimming="CharacterEllipsis" />
+                                                    <TextBlock Text="{Binding TargetSub}" FontSize="10.5" Foreground="{DynamicResource TextSecondary}" TextTrimming="CharacterEllipsis" />
+                                                </StackPanel>
+                                                <TextBlock Grid.Column="3" Text="{Binding Endpoint}" FontSize="11" VerticalAlignment="Center"
+                                                           Foreground="{DynamicResource TextSecondary}" Typography.NumeralAlignment="Tabular" TextTrimming="CharacterEllipsis" />
+                                                <TextBlock Grid.Column="4" Text="{Binding SpeedText}" FontSize="11.5" FontWeight="SemiBold"
+                                                           VerticalAlignment="Center" HorizontalAlignment="Right" Margin="0,0,10,0"
+                                                           Foreground="{DynamicResource DownBrush}" Typography.NumeralAlignment="Tabular" />
+                                                <StackPanel Grid.Column="5" Orientation="Horizontal" VerticalAlignment="Center">
+                                                    <Button Style="{StaticResource PillButton}" Padding="8,3" FontSize="10.5" Margin="0,0,5,0"
+                                                            Tag="{Binding RemoteIp}" Click="OnWhoisFlowClick" Content="Whois" />
+                                                    <Button Style="{StaticResource DangerPillButton}" Padding="8,3" FontSize="10.5"
+                                                            Tag="{Binding App}" Click="OnBlockFlowAppClick" Content="Blok" />
+                                                </StackPanel>
+                                            </Grid>
+                                        </Border>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </ScrollViewer>
+                        <TextBlock x:Name="FlowEmptyText" Style="{StaticResource Hint}" Margin="0,6,0,0" Visibility="Collapsed"
+                                   Text="Ushbu davlat uchun hozircha faol tashqi aloqa aniqlanmadi." />
+                    </StackPanel>
+                </Border>
+
                 <Border Style="{StaticResource CardPanel}" Padding="18">
                     <StackPanel>
                         <TextBlock Style="{StaticResource CardTitle}" Text="{Binding [sec_geo_countries], Source={x:Static svc:Loc.Instance}}" />
@@ -61,13 +134,16 @@
                             </ItemsControl.ItemsPanel>
                             <ItemsControl.ItemTemplate>
                                 <DataTemplate>
-                                    <Border Margin="0,0,8,8" Padding="11,8" CornerRadius="9" Background="{DynamicResource SegBg}">
+                                    <Border Margin="0,0,8,8" Padding="11,8" CornerRadius="9" Background="{DynamicResource SegBg}"
+                                            BorderBrush="{Binding CardBorder}" BorderThickness="1" Cursor="Hand"
+                                            Tag="{Binding}" MouseLeftButtonUp="OnCountryCardClick">
                                         <DockPanel>
                                             <Button DockPanel.Dock="Right" Style="{StaticResource PillButton}" Padding="9,4" FontSize="11"
                                                     Tag="{Binding}" Click="OnToggleCountryBlockClick" Content="{Binding ActionLabel}" />
                                             <StackPanel Margin="0,0,8,0">
-                                                <TextBlock Text="{Binding Title}" FontWeight="SemiBold" FontSize="12.5" />
+                                                <TextBlock Text="{Binding Title}" FontWeight="SemiBold" FontSize="12.5" TextTrimming="CharacterEllipsis" />
                                                 <TextBlock Text="{Binding Sub}" FontSize="10.5" Foreground="{DynamicResource TextSecondary}" TextTrimming="CharacterEllipsis" />
+                                                <TextBlock Text="{Binding SitesLine}" FontSize="10" Foreground="#38BDF8" TextTrimming="CharacterEllipsis" />
                                             </StackPanel>
                                         </DockPanel>
                                     </Border>

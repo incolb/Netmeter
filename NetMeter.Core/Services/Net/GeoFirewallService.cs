@@ -4,7 +4,25 @@ using System.Text.Json;
 
 namespace TrafficMonitor.Services.Net;
 
-public sealed record GeoCountryPoint(string Code, string Name, double Lat, double Lon, int ConnectionCount, bool Blocked, List<string> Apps);
+public sealed record GeoFlowDetail(
+    string App,
+    string Site,
+    string Platform,
+    string RemoteIp,
+    int Port,
+    string Protocol,
+    double LiveBps);
+
+public sealed record GeoCountryPoint(
+    string Code,
+    string Name,
+    double Lat,
+    double Lon,
+    int ConnectionCount,
+    bool Blocked,
+    List<string> Apps,
+    List<string>? Sites = null,
+    List<GeoFlowDetail>? Flows = null);
 
 /// <summary>
 /// GeoFirewall & Global Aloqa Xaritasi xizmati:
@@ -34,6 +52,8 @@ public sealed class GeoFirewallService
 
     private readonly NetMeterDb? _db;
     private readonly ConcurrentDictionary<string, string> _ipCountry = new(StringComparer.OrdinalIgnoreCase);
+    private readonly ConcurrentDictionary<string, (string Name, double Lat, double Lon)> _dynamicCountries = new(StringComparer.OrdinalIgnoreCase);
+    private readonly ConcurrentDictionary<string, string> _ipOrg = new(StringComparer.OrdinalIgnoreCase);
     private readonly object _lock = new();
     private readonly HashSet<string> _blockedCountries = new(StringComparer.OrdinalIgnoreCase);
     private volatile HashSet<string> _blockedSnap = new(StringComparer.OrdinalIgnoreCase);
@@ -127,8 +147,12 @@ public sealed class GeoFirewallService
             _ipCountry[ip] = countryCode.ToUpperInvariant();
     }
 
-    /// <summary>Faol ulanishlardagi tashqi IP larni davlatlarga ajratib xarita nuqtalarini qaytaradi.</summary>
-    public async Task<List<GeoCountryPoint>> BuildMapPointsAsync(List<ActiveConnection> connections, CancellationToken ct = default)
+    /// <summary>Faol ulanishlardagi tashqi IP larni davlatlarga ajratib xarita nuqtalari va ilova/sayt oqimlarini qaytaradi.</summary>
+    public async Task<List<GeoCountryPoint>> BuildMapPointsAsync(
+        List<ActiveConnection> connections,
+        Func<string, string?>? resolveDomain = null,
+        Func<string, double>? resolveAppBps = null,
+        CancellationToken ct = default)
     {
         var external = connections
             .Where(c => !string.IsNullOrEmpty(c.RemoteAddress) && !IsPrivateIp(c.RemoteAddress))
@@ -136,13 +160,13 @@ public sealed class GeoFirewallService
 
         var unknownIps = external.Select(c => c.RemoteAddress).Distinct()
             .Where(ip => !_ipCountry.ContainsKey(ip))
-            .Take(25)
+            .Take(40)
             .ToList();
 
         if (unknownIps.Count > 0)
             await ResolveBatchAsync(unknownIps, ct).ConfigureAwait(false);
 
-        var groups = new Dictionary<string, (int Count, HashSet<string> Apps)>(StringComparer.OrdinalIgnoreCase);
+        var groups = new Dictionary<string, (int Count, HashSet<string> Apps, HashSet<string> Sites, List<GeoFlowDetail> Flows)>(StringComparer.OrdinalIgnoreCase);
         foreach (var c in external)
         {
             if (!_ipCountry.TryGetValue(c.RemoteAddress, out string? cc))
@@ -150,31 +174,108 @@ public sealed class GeoFirewallService
             if (string.IsNullOrEmpty(cc)) continue;
 
             if (!groups.TryGetValue(cc, out var g))
-                g = (0, new HashSet<string>(StringComparer.OrdinalIgnoreCase));
+                g = (0, new HashSet<string>(StringComparer.OrdinalIgnoreCase), new HashSet<string>(StringComparer.OrdinalIgnoreCase), new List<GeoFlowDetail>());
             g.Count++;
-            if (!string.IsNullOrWhiteSpace(c.ProcessName)) g.Apps.Add(c.ProcessName);
+
+            string app = string.IsNullOrWhiteSpace(c.ProcessName) ? $"pid:{c.Pid}" : c.ProcessName;
+            g.Apps.Add(app);
+
+            string? rawHost = resolveDomain?.Invoke(c.RemoteAddress);
+            string site = !string.IsNullOrWhiteSpace(rawHost)
+                ? PlatformCatalog.RegistrableDomain(rawHost)
+                : (_ipOrg.TryGetValue(c.RemoteAddress, out var org) && !string.IsNullOrWhiteSpace(org)
+                    ? org
+                    : GuessOrgByIp(c.RemoteAddress) ?? c.RemoteAddress);
+            string plat = !string.IsNullOrWhiteSpace(rawHost)
+                ? PlatformCatalog.Platform(site)
+                : GuessPlatformFromOrg(site);
+
+            if (!string.IsNullOrWhiteSpace(site)) g.Sites.Add(string.IsNullOrWhiteSpace(plat) ? site : plat);
+            double bps = resolveAppBps?.Invoke(app) ?? 0;
+
+            g.Flows.Add(new GeoFlowDetail(app, site, plat, c.RemoteAddress, c.RemotePort, c.Protocol, bps));
             groups[cc] = g;
         }
 
         // Bloklangan davlatlarni ham xaritada ko'rsatamiz
         foreach (string bc in _blockedSnap)
-            if (!groups.ContainsKey(bc)) groups[bc] = (0, new HashSet<string>());
+            if (!groups.ContainsKey(bc))
+                groups[bc] = (0, new HashSet<string>(), new HashSet<string>(), new List<GeoFlowDetail>());
 
         var result = new List<GeoCountryPoint>();
         foreach (var kv in groups)
         {
-            if (!CountryCoords.TryGetValue(kv.Key, out var info)) continue;
-            result.Add(new GeoCountryPoint(kv.Key.ToUpperInvariant(), info.Name, info.Lat, info.Lon,
-                kv.Value.Count, _blockedSnap.Contains(kv.Key), kv.Value.Apps.Take(5).ToList()));
+            string code = kv.Key.ToUpperInvariant();
+            if (!CountryCoords.TryGetValue(code, out var info) && !_dynamicCountries.TryGetValue(code, out info))
+                continue;
+
+            var dedupFlows = kv.Value.Flows
+                .GroupBy(f => (f.App.ToLowerInvariant(), f.Site.ToLowerInvariant(), f.Port, f.Protocol))
+                .Select(grp => grp.OrderByDescending(x => x.LiveBps).First())
+                .OrderByDescending(f => f.LiveBps)
+                .ThenBy(f => f.App, StringComparer.OrdinalIgnoreCase)
+                .Take(32)
+                .ToList();
+
+            var topSites = dedupFlows
+                .Select(f => !string.IsNullOrWhiteSpace(f.Platform) && f.Platform != f.Site ? $"{f.Platform} ({f.Site})" : f.Site)
+                .Where(s => !string.IsNullOrWhiteSpace(s))
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .Take(8)
+                .ToList();
+
+            var topApps = dedupFlows
+                .Select(f => f.App)
+                .Concat(kv.Value.Apps)
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .Take(8)
+                .ToList();
+
+            result.Add(new GeoCountryPoint(
+                code, info.Name, info.Lat, info.Lon,
+                kv.Value.Count, _blockedSnap.Contains(code),
+                topApps, topSites, dedupFlows));
         }
         return result.OrderByDescending(p => p.ConnectionCount).ToList();
+    }
+
+    private static string? GuessOrgByIp(string ip)
+    {
+        if (ip.StartsWith("149.154.")) return "telegram.org";
+        if (ip.StartsWith("77.88.") || ip.StartsWith("5.255.") || ip.StartsWith("87.250.") || ip.StartsWith("213.180.")) return "yandex.ru";
+        if (ip.StartsWith("142.250.") || ip.StartsWith("172.217.") || ip.StartsWith("8.8.")) return "google.com";
+        if (ip.StartsWith("1.1.1.") || ip.StartsWith("104.16.") || ip.StartsWith("104.18.")) return "cloudflare.com";
+        if (ip.StartsWith("155.133.") || ip.StartsWith("146.66.")) return "steampowered.com";
+        if (ip.StartsWith("162.249.")) return "riotgames.com";
+        if (ip.StartsWith("185.74.") || ip.StartsWith("195.158.") || ip.StartsWith("213.230.")) return "uztelecom.uz";
+        return null;
+    }
+
+    private static string GuessPlatformFromOrg(string text)
+    {
+        if (string.IsNullOrWhiteSpace(text)) return "";
+        string t = text.ToLowerInvariant();
+        if (t.Contains("youtube") || t.Contains("googlevideo")) return "YouTube";
+        if (t.Contains("google")) return "Google";
+        if (t.Contains("telegram")) return "Telegram";
+        if (t.Contains("yandex")) return "Yandex";
+        if (t.Contains("cloudflare")) return "Cloudflare";
+        if (t.Contains("microsoft") || t.Contains("azure")) return "Microsoft";
+        if (t.Contains("amazon") || t.Contains("aws")) return "AWS";
+        if (t.Contains("meta") || t.Contains("facebook") || t.Contains("instagram")) return "Meta";
+        if (t.Contains("valve") || t.Contains("steam")) return "Steam";
+        if (t.Contains("discord")) return "Discord";
+        if (t.Contains("github")) return "GitHub";
+        if (t.Contains("tiktok") || t.Contains("bytedance")) return "TikTok";
+        if (t.Contains("netflix")) return "Netflix";
+        return "";
     }
 
     private async Task ResolveBatchAsync(List<string> ips, CancellationToken ct)
     {
         try
         {
-            string body = JsonSerializer.Serialize(ips.Select(ip => new { query = ip, fields = "query,countryCode,status" }));
+            string body = JsonSerializer.Serialize(ips.Select(ip => new { query = ip, fields = "query,countryCode,country,lat,lon,isp,org,status" }));
             using var content = new StringContent(body, System.Text.Encoding.UTF8, "application/json");
             using var resp = await Http.PostAsync("http://ip-api.com/batch", content, ct).ConfigureAwait(false);
             if (!resp.IsSuccessStatusCode) return;
@@ -186,7 +287,22 @@ public sealed class GeoFirewallService
                 string? q = el.TryGetProperty("query", out var qp) ? qp.GetString() : null;
                 string? cc = el.TryGetProperty("countryCode", out var cp) ? cp.GetString() : null;
                 if (!string.IsNullOrEmpty(q) && !string.IsNullOrEmpty(cc) && cc.Length == 2)
-                    _ipCountry[q] = cc.ToUpperInvariant();
+                {
+                    string code = cc.ToUpperInvariant();
+                    _ipCountry[q] = code;
+                    string? org = el.TryGetProperty("org", out var op) ? op.GetString() : null;
+                    string? isp = el.TryGetProperty("isp", out var ipP) ? ipP.GetString() : null;
+                    string label = !string.IsNullOrWhiteSpace(org) ? org : (isp ?? "");
+                    if (!string.IsNullOrWhiteSpace(label))
+                        _ipOrg[q] = label.Length > 28 ? label[..28] : label;
+
+                    if (!CountryCoords.ContainsKey(code) &&
+                        el.TryGetProperty("lat", out var lp) && el.TryGetProperty("lon", out var lop))
+                    {
+                        string cname = el.TryGetProperty("country", out var cn) ? cn.GetString() ?? code : code;
+                        _dynamicCountries[code] = (cname, lp.GetDouble(), lop.GetDouble());
+                    }
+                }
             }
         }
         catch { }

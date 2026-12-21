@@ -1,5 +1,6 @@
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Media;
 using TrafficMonitor.Services;
 using TrafficMonitor.Services.Net;
@@ -8,11 +9,57 @@ namespace TrafficMonitor.Views;
 
 public sealed class CountryRowVm
 {
+    private static readonly Brush ActiveBorder = Freeze(Color.FromArgb(0x45, 0x38, 0xBD, 0xF8));
+    private static readonly Brush BlockedBorder = Freeze(Color.FromArgb(0x78, 0xF4, 0x3F, 0x5E));
+    private static Brush Freeze(Color c) { var b = new SolidColorBrush(c); b.Freeze(); return b; }
+
     public GeoCountryPoint Raw { get; }
-    public string Title => $"{Raw.Code} — {Raw.Name}";
-    public string Sub => $"{Raw.ConnectionCount} conn" + (Raw.Apps.Count > 0 ? $" • {string.Join(", ", Raw.Apps)}" : "");
+    public string Title => Raw.Blocked ? $"⛔ {Raw.Code} — {Raw.Name}" : $"{Raw.Code} — {Raw.Name}";
+    public string Sub => $"{Raw.ConnectionCount} ulanish" + (Raw.Apps.Count > 0 ? $" · {string.Join(", ", Raw.Apps.Take(3))}" : "");
+    public string SitesLine => Raw.Sites is { Count: > 0 } ? $"Saytlar: {string.Join(", ", Raw.Sites.Take(3))}" : "";
     public string ActionLabel => Raw.Blocked ? Loc.T("shield_btn_allow") : Loc.T("shield_btn_block");
+    public Brush CardBorder => Raw.Blocked ? BlockedBorder : ActiveBorder;
     public CountryRowVm(GeoCountryPoint raw) => Raw = raw;
+}
+
+public sealed class GeoFlowRowVm
+{
+    private static readonly Brush ActiveFg = Freeze(Color.FromRgb(0x38, 0xBD, 0xF8));
+    private static readonly Brush ActiveBg = Freeze(Color.FromArgb(0x24, 0x38, 0xBD, 0xF8));
+    private static readonly Brush BlockedFg = Freeze(Color.FromRgb(0xFB, 0x71, 0x85));
+    private static readonly Brush BlockedBg = Freeze(Color.FromArgb(0x28, 0xF4, 0x3F, 0x5E));
+    private static readonly Brush ActiveRowBorder = Freeze(Color.FromArgb(0x32, 0x38, 0xBD, 0xF8));
+    private static readonly Brush BlockedRowBorder = Freeze(Color.FromArgb(0x64, 0xF4, 0x3F, 0x5E));
+    private static Brush Freeze(Color c) { var b = new SolidColorBrush(c); b.Freeze(); return b; }
+
+    public string CountryCode { get; }
+    public string CountryName { get; }
+    public string App { get; }
+    public string TargetTitle { get; }
+    public string TargetSub { get; }
+    public string RemoteIp { get; }
+    public string Endpoint { get; }
+    public string SpeedText { get; }
+    public Brush CountryFg { get; }
+    public Brush CountryBg { get; }
+    public Brush RowBorder { get; }
+
+    public GeoFlowRowVm(GeoCountryPoint country, GeoFlowDetail flow, SpeedUnit unit)
+    {
+        CountryCode = country.Code;
+        CountryName = country.Name;
+        App = flow.App;
+        RemoteIp = flow.RemoteIp;
+        bool hasDistinctPlatform = !string.IsNullOrWhiteSpace(flow.Platform)
+            && !flow.Platform.Equals(flow.Site, StringComparison.OrdinalIgnoreCase);
+        TargetTitle = hasDistinctPlatform ? $"→ {flow.Platform}" : $"→ {flow.Site}";
+        TargetSub = hasDistinctPlatform ? flow.Site : (flow.Port == 443 ? "HTTPS / TLS" : flow.Port == 80 ? "HTTP (Ochiq)" : $"{flow.Protocol} port {flow.Port}");
+        Endpoint = $"{flow.RemoteIp}:{flow.Port} · {flow.Protocol}";
+        SpeedText = flow.LiveBps > 512 ? Format.Speed(flow.LiveBps, unit) : "Faol";
+        CountryFg = country.Blocked ? BlockedFg : ActiveFg;
+        CountryBg = country.Blocked ? BlockedBg : ActiveBg;
+        RowBorder = country.Blocked ? BlockedRowBorder : ActiveRowBorder;
+    }
 }
 
 public sealed class AnomalyRowVm
@@ -50,11 +97,16 @@ public sealed class AutoRuleRowVm
 public partial class SecurityPage : UserControl
 {
     private readonly App _app = (App)Application.Current;
+    private List<GeoCountryPoint> _lastPoints = new();
+    private string? _selectedCountryCode;
+    private string? _selectedCountryName;
     private bool _syncing;
 
     public SecurityPage()
     {
         InitializeComponent();
+        WorldMap.CountrySelected += SelectCountryForFlows;
+        WorldMap.AnyCountryPolygonClicked += SelectEmptyCountryForFlows;
         WorldMap.CountryClicked += cp => _ = ToggleCountryAsync(cp);
         Loaded += (_, _) => _ = RefreshAllAsync();
     }
@@ -73,8 +125,10 @@ public partial class SecurityPage : UserControl
         try
         {
             var pts = await Task.Run(() => _app.Backend.GetGeoMapPoints());
+            _lastPoints = pts;
             WorldMap.SetPoints(pts);
             CountriesList.ItemsSource = pts.Select(p => new CountryRowVm(p)).ToList();
+            RenderFlowInspector();
 
             var anoms = await Task.Run(() => _app.Backend.GetAnomalies());
             AnomaliesList.ItemsSource = anoms.Select(a => new AnomalyRowVm(a)).ToList();
@@ -141,11 +195,74 @@ public partial class SecurityPage : UserControl
         catch { }
     }
 
+    private void SelectCountryForFlows(GeoCountryPoint cp)
+    {
+        _selectedCountryCode = cp.Code;
+        _selectedCountryName = cp.Name;
+        WorldMap.SetSelectedCountry(cp.Code);
+        RenderFlowInspector();
+    }
+
+    private void SelectEmptyCountryForFlows(string code, string name)
+    {
+        _selectedCountryCode = code;
+        _selectedCountryName = name;
+        WorldMap.SetSelectedCountry(code);
+        RenderFlowInspector();
+    }
+
+    private void RenderFlowInspector()
+    {
+        if (FlowList == null) return;
+        var unit = _app.Settings.SpeedUnit;
+        var rows = new List<GeoFlowRowVm>();
+
+        if (!string.IsNullOrEmpty(_selectedCountryCode))
+        {
+            var cp = _lastPoints.FirstOrDefault(p => p.Code.Equals(_selectedCountryCode, StringComparison.OrdinalIgnoreCase));
+            string name = cp?.Name ?? _selectedCountryName ?? _selectedCountryCode;
+            bool blocked = cp?.Blocked ?? false;
+
+            FlowShowAllBtn.Visibility = Visibility.Visible;
+            FlowBlockCountryBtn.Visibility = Visibility.Visible;
+            FlowBlockCountryBtn.Content = blocked ? $"✓ {cp?.Code ?? _selectedCountryCode} ga ruxsat" : $"⛔ {_selectedCountryCode} ni bloklash";
+
+            if (cp?.Flows is { Count: > 0 })
+            {
+                foreach (var f in cp.Flows)
+                    rows.Add(new GeoFlowRowVm(cp, f, unit));
+            }
+
+            FlowInspectorTitle.Text = $"{_selectedCountryCode} — {name} ({rows.Count} ta jonli oqim)";
+            string appsStr = cp?.Apps is { Count: > 0 } ? string.Join(", ", cp.Apps.Take(6)) : "—";
+            string sitesStr = cp?.Sites is { Count: > 0 } ? string.Join(", ", cp.Sites.Take(6)) : "—";
+            FlowInspectorSub.Text = blocked
+                ? $"⛔ GeoFirewall da BLOKLANGAN · Ilovalar: {appsStr}"
+                : $"Ilovalar: {appsStr}   ·   Saytlar / Platformalar: {sitesStr}";
+        }
+        else
+        {
+            FlowShowAllBtn.Visibility = Visibility.Collapsed;
+            FlowBlockCountryBtn.Visibility = Visibility.Collapsed;
+            foreach (var cp in _lastPoints)
+            {
+                if (cp.Flows is not { Count: > 0 }) continue;
+                foreach (var f in cp.Flows)
+                    rows.Add(new GeoFlowRowVm(cp, f, unit));
+            }
+            FlowInspectorTitle.Text = $"🌍 Barcha faol global oqimlar ({rows.Count} ta oqim · {_lastPoints.Count} davlat)";
+            FlowInspectorSub.Text = "Chap klik: davlat oqimlarini filtrlash · O'ng klik: davlatni bloklash/ruxsat · Har bir qatorda aniq Ilova → Sayt ko'rsatilgan.";
+        }
+
+        FlowList.ItemsSource = rows.Take(80).ToList();
+        FlowEmptyText.Visibility = rows.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+    }
+
     private async Task ToggleCountryAsync(GeoCountryPoint cp)
     {
         bool nextBlock = !cp.Blocked;
         await Task.Run(() => _app.Backend.SetCountryBlocked(cp.Code, nextBlock));
-        GeoInfoText.Text = nextBlock ? $"⛔ {cp.Name} ({cp.Code}) blocked in GeoFirewall" : $"✓ {cp.Name} ({cp.Code}) allowed";
+        GeoInfoText.Text = nextBlock ? $"⛔ {cp.Name} ({cp.Code}) GeoFirewall orqali bloklandi" : $"✓ {cp.Name} ({cp.Code}) ruxsat etildi";
         await RefreshAllAsync();
     }
 
@@ -156,7 +273,55 @@ public partial class SecurityPage : UserControl
         finally { RefreshMapBtn.IsEnabled = true; }
     }
 
+    private void OnZoomInMapClick(object sender, RoutedEventArgs e) => WorldMap.ZoomBy(1.35);
+    private void OnZoomOutMapClick(object sender, RoutedEventArgs e) => WorldMap.ZoomBy(0.74);
     private void OnResetMapZoomClick(object sender, RoutedEventArgs e) => WorldMap.ResetZoom();
+
+    private void OnShowAllFlowsClick(object sender, RoutedEventArgs e)
+    {
+        _selectedCountryCode = null;
+        _selectedCountryName = null;
+        WorldMap.SetSelectedCountry(null);
+        RenderFlowInspector();
+    }
+
+    private async void OnToggleSelectedCountryBlockClick(object sender, RoutedEventArgs e)
+    {
+        if (string.IsNullOrEmpty(_selectedCountryCode)) return;
+        var cp = _lastPoints.FirstOrDefault(p => p.Code.Equals(_selectedCountryCode, StringComparison.OrdinalIgnoreCase))
+                 ?? new GeoCountryPoint(_selectedCountryCode, _selectedCountryName ?? _selectedCountryCode, 0, 0, 0, false, new());
+        await ToggleCountryAsync(cp);
+    }
+
+    private void OnCountryCardClick(object sender, MouseButtonEventArgs e)
+    {
+        if (e.OriginalSource is DependencyObject d)
+        {
+            while (d != null)
+            {
+                if (d is Button) return;
+                d = VisualTreeHelper.GetParent(d);
+            }
+        }
+        if (sender is FrameworkElement { Tag: CountryRowVm vm })
+            SelectCountryForFlows(vm.Raw);
+    }
+
+    private async void OnWhoisFlowClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button { Tag: string ip } || string.IsNullOrWhiteSpace(ip)) return;
+        WhoisQueryBox.Text = ip;
+        WhoisOutText.Text = $"Tekshirilmoqda: {ip}...";
+        var res = await IpIntelService.LookupAsync(ip);
+        WhoisOutText.Text = $"{res.Query} -> {res.Ip} | {res.Country}, {res.City} | {res.Isp} ({res.Asn}) | Xavf: {res.RiskLevel}";
+    }
+
+    private void OnBlockFlowAppClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button { Tag: string appName } || string.IsNullOrWhiteSpace(appName)) return;
+        _ = Task.Run(() => _app.Backend.UpsertRule(new LimitRule { App = appName, ManualBlock = true, Enabled = true }));
+        GeoInfoText.Text = $"⛔ {appName} ilovasi NetLimiter orqali bloklandi.";
+    }
 
     private async void OnCheckArpGuardClick(object sender, RoutedEventArgs e) => await RefreshAllAsync();
 
