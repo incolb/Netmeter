@@ -14,6 +14,7 @@ public enum ShieldCategory
     Telemetry,
     Social,
     Adult,
+    Gambling,
     Custom,
     Hunter,
     DoHBypass,
@@ -42,6 +43,7 @@ public sealed class ShieldConfig
     public bool BlockTelemetry { get; set; } = true;
     public bool BlockSocial { get; set; }
     public bool BlockAdult { get; set; }
+    public bool BlockGambling { get; set; } = true;
     public bool SmartAntiPorn { get; set; }
     public bool EnforceSafeSearch { get; set; } = true;
     public bool BlockTlsSni { get; set; } = true;
@@ -61,7 +63,7 @@ public sealed class ShieldConfig
             case ProtectionLevel.Light:
                 Mode = ShieldMode.Standard;
                 BlockAds = true; AntiBanner = true; UrlFilterEnabled = false;
-                BlockTrackers = false; BlockMalware = true; BlockTelemetry = false;
+                BlockTrackers = false; BlockMalware = true; BlockGambling = true; BlockTelemetry = false;
                 BlockAdult = false; SmartAntiPorn = false;
                 BlockTlsSni = true; BlockQuic = false; BlockDohBypass = false;
                 BlockCnameCloaking = false; BlockHttpAds = true;
@@ -69,7 +71,7 @@ public sealed class ShieldConfig
             case ProtectionLevel.Balanced:
                 Mode = ShieldMode.Strict;
                 BlockAds = true; AntiBanner = true; UrlFilterEnabled = true;
-                BlockTrackers = true; BlockMalware = true; BlockTelemetry = true;
+                BlockTrackers = true; BlockMalware = true; BlockGambling = true; BlockTelemetry = true;
                 BlockAdult = false; SmartAntiPorn = false;
                 BlockTlsSni = true; BlockQuic = true; BlockDohBypass = false;
                 BlockCnameCloaking = true; BlockHttpAds = true;
@@ -77,7 +79,7 @@ public sealed class ShieldConfig
             case ProtectionLevel.Terminator:
                 Mode = ShieldMode.Terminator;
                 BlockAds = true; AntiBanner = true; UrlFilterEnabled = true;
-                BlockTrackers = true; BlockMalware = true; BlockTelemetry = true;
+                BlockTrackers = true; BlockMalware = true; BlockGambling = true; BlockTelemetry = true;
                 BlockAdult = false; SmartAntiPorn = false;
                 BlockTlsSni = true; BlockQuic = true; BlockDohBypass = true;
                 BlockCnameCloaking = true; BlockHttpAds = true;
@@ -85,7 +87,7 @@ public sealed class ShieldConfig
             case ProtectionLevel.Family:
                 Mode = ShieldMode.Terminator;
                 BlockAds = true; AntiBanner = true; UrlFilterEnabled = true;
-                BlockTrackers = true; BlockMalware = true; BlockTelemetry = true;
+                BlockTrackers = true; BlockMalware = true; BlockGambling = true; BlockTelemetry = true;
                 BlockAdult = true; SmartAntiPorn = true; EnforceSafeSearch = true;
                 BlockTlsSni = true; BlockQuic = true; BlockDohBypass = true;
                 BlockCnameCloaking = true; BlockHttpAds = true;
@@ -106,6 +108,7 @@ public sealed class ShieldConfig
         BlockTelemetry = BlockTelemetry,
         BlockSocial = BlockSocial,
         BlockAdult = BlockAdult,
+        BlockGambling = BlockGambling,
         SmartAntiPorn = SmartAntiPorn,
         EnforceSafeSearch = EnforceSafeSearch,
         BlockTlsSni = BlockTlsSni,
@@ -447,6 +450,64 @@ public sealed class DnsShieldEngine
         return dec;
     }
 
+    /// <summary>
+    /// Rasmiy ishonchli platformalar himoyasi: YouTube, Google, Telegram, Microsoft, GitHub, UZ davlat/bank
+    /// kabi asosiy platformalar avtomatik ro'yxatlar (OISD/HaGeZi/NSFW) yoki evristika tomonidan
+    /// HECH QACHON bloklanmaydi! Faqat foydalanuvchi o'zi Personal Blocklist ga kiritsa bloklanadi.
+    /// (Alohida reklama/treker subdomenlari, masalan ads.youtube.com, an.yandex.ru bundan mustasno.)
+    /// </summary>
+    private static readonly HashSet<string> OfficialProtectedDomains = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "youtube.com", "www.youtube.com", "m.youtube.com", "music.youtube.com", "studio.youtube.com",
+        "youtu.be", "youtube-nocookie.com", "googlevideo.com", "ytimg.com", "i.ytimg.com",
+        "s.ytimg.com", "ggpht.com", "yt3.ggpht.com", "youtubei.googleapis.com",
+        "google.com", "www.google.com", "google.uz", "google.ru", "googleapis.com", "gstatic.com",
+        "googleusercontent.com", "drive.google.com", "docs.google.com", "mail.google.com", "play.google.com",
+        "accounts.google.com", "translate.google.com", "maps.google.com",
+        "telegram.org", "web.telegram.org", "t.me", "telesco.pe", "tdesktop.com",
+        "github.com", "githubusercontent.com", "raw.githubusercontent.com", "githubassets.com",
+        "microsoft.com", "windowsupdate.com", "office.com", "live.com", "login.microsoftonline.com",
+        "apple.com", "icloud.com", "discord.com", "discordapp.com", "discord.gg",
+        "zoom.us", "openai.com", "chatgpt.com", "anthropic.com", "claude.ai",
+        "wikipedia.org", "wikimedia.org", "stackoverflow.com",
+        "steamcommunity.com", "steampowered.com", "steamstatic.com", "autodesk.com",
+        "yandex.ru", "yandex.uz", "ya.ru", "yastatic.net", "disk.yandex.ru", "mail.yandex.ru",
+        "spotify.com", "netflix.com", "twitch.tv", "whatsapp.com", "web.whatsapp.com",
+        "figma.com", "notion.so", "canva.com", "dropbox.com", "linkedin.com",
+        "kun.uz", "daryo.uz", "gazeta.uz", "uzum.uz", "uzum.market", "payme.uz", "click.uz",
+        "gov.uz", "my.gov.uz", "soliq.uz", "uztelecom.uz", "olx.uz"
+    };
+
+    private static readonly string[] ExplicitAdSubdomainMarkers =
+    {
+        "ads.", "ad.", "adservice.", "pagead", "doubleclick", "googlesyndication", "googleadservices",
+        "analytics.", "an.yandex", "yabs.yandex", "mc.yandex", "adfox.", "telemetry.", "vortex.data.",
+        "beacons", "pixel.", "metrics.", "metrica.", "appmetrica.", "fundingchoices"
+    };
+
+    public static bool IsOfficialProtectedDomain(string cleanDomain)
+    {
+        if (string.IsNullOrEmpty(cleanDomain)) return false;
+        foreach (string marker in ExplicitAdSubdomainMarkers)
+            if (cleanDomain.Contains(marker, StringComparison.OrdinalIgnoreCase))
+                return false;
+
+        if (OfficialProtectedDomains.Contains(cleanDomain)) return true;
+
+        // googlevideo.com / ytimg.com / ggpht.com / youtube.com / telegram.org / github.com subdomenlari
+        if (cleanDomain.EndsWith(".googlevideo.com", StringComparison.OrdinalIgnoreCase)
+            || cleanDomain.EndsWith(".ytimg.com", StringComparison.OrdinalIgnoreCase)
+            || cleanDomain.EndsWith(".ggpht.com", StringComparison.OrdinalIgnoreCase)
+            || cleanDomain.EndsWith(".youtube.com", StringComparison.OrdinalIgnoreCase)
+            || cleanDomain.EndsWith(".googleusercontent.com", StringComparison.OrdinalIgnoreCase)
+            || cleanDomain.EndsWith(".gstatic.com", StringComparison.OrdinalIgnoreCase)
+            || cleanDomain.EndsWith(".telegram.org", StringComparison.OrdinalIgnoreCase)
+            || cleanDomain.EndsWith(".githubusercontent.com", StringComparison.OrdinalIgnoreCase))
+            return true;
+
+        return false;
+    }
+
     /// <summary>Faqat tekshirish (statistikaga yozmasdan — test, SNI, CNAME va HTTP tezkor tekshiruv uchun).</summary>
     public ShieldDecision CheckOnly(string domain)
     {
@@ -459,12 +520,26 @@ public sealed class DnsShieldEngine
         {
             if (!_config.Enabled) return new ShieldDecision(false, null);
             if (MatchesSet(_customAllow, clean)) return new ShieldDecision(false, null);
+            // Foydalanuvchi o'zi qo'shgan Personal Blocklist HAR DOIM ustun (hatto YouTube kiritilgan bo'lsa ham!)
             if (MatchesSet(_customBlock, clean)) return new ShieldDecision(true, ShieldCategory.Custom, "Custom");
+
+            // Rasmiy ishonchli platformalarni avtomatik blok-ro'yxatlar, CNAME va evristikadan himoyalaymiz
+            if (IsOfficialProtectedDomain(clean))
+                return new ShieldDecision(false, null);
+
             if (_config.BlockCnameCloaking && _cnameCloaked.Contains(clean))
                 return new ShieldDecision(true, ShieldCategory.Trackers, "CNAME-Cloak");
 
             var cat = FindCategoryMatchLocked(clean);
             if (cat.HasValue) return new ShieldDecision(true, cat.Value);
+
+            // Qimor, bukmeker, kazino va firibgarlik saytlariga qarshi Zero-Day himoya
+            if (_config.BlockGambling || _config.BlockMalware)
+            {
+                var gambV = AdHunterHeuristics.AnalyzeGamblingAndScam(clean);
+                if (gambV.IsThreat)
+                    return new ShieldDecision(true, ShieldCategory.Gambling, gambV.Reason);
+            }
 
             // Aqlli Anti-Porn Zero-Day evristikasi (.xxx, .porn, cam/hentai/adult tokenlar)
             if (_config.SmartAntiPorn || _config.BlockAdult)
@@ -586,6 +661,7 @@ public sealed class DnsShieldEngine
     private ShieldCategory? FindCategoryMatchLocked(string domain)
     {
         if (_config.BlockMalware && MatchesSet(_sets[ShieldCategory.Malware], domain)) return ShieldCategory.Malware;
+        if (_config.BlockGambling && MatchesSet(_sets[ShieldCategory.Gambling], domain)) return ShieldCategory.Gambling;
         if (_config.BlockDohBypass && MatchesSet(_sets[ShieldCategory.DoHBypass], domain)) return ShieldCategory.DoHBypass;
         if ((_config.BlockAds || _config.AntiBanner) && MatchesSet(_sets[ShieldCategory.Ads], domain)) return ShieldCategory.Ads;
         if (_config.BlockTrackers && MatchesSet(_sets[ShieldCategory.Trackers], domain)) return ShieldCategory.Trackers;
@@ -1127,7 +1203,7 @@ public sealed class DnsShieldEngine
             ShieldCategory[] uiCats =
             {
                 ShieldCategory.Ads, ShieldCategory.Trackers, ShieldCategory.Malware,
-                ShieldCategory.Telemetry, ShieldCategory.Social, ShieldCategory.Adult
+                ShieldCategory.Gambling, ShieldCategory.Telemetry, ShieldCategory.Social, ShieldCategory.Adult
             };
             cats = uiCats.Select(c =>
             {
@@ -1212,7 +1288,9 @@ public sealed class DnsShieldEngine
         (ShieldCategory.Trackers, "trackers-oisd-big.txt", "https://big.oisd.nl/domainswild2"),
         (ShieldCategory.Trackers, "trackers-pgl.txt", "https://pgl.yoyo.org/adservers/serverlist.php?hostformat=hosts&showintro=0&mimetype=plaintext"),
         (ShieldCategory.Malware, "malware-hagezi-tif.txt", "https://raw.githubusercontent.com/hagezi/dns-blocklists/main/wildcard/tif.mini-onlydomains.txt"),
+        (ShieldCategory.Malware, "malware-hagezi-fake.txt", "https://raw.githubusercontent.com/hagezi/dns-blocklists/main/wildcard/fake-onlydomains.txt"),
         (ShieldCategory.Malware, "malware-phishing.txt", "https://phishing.army/download/phishing_army_blocklist.txt"),
+        (ShieldCategory.Gambling, "gambling-hagezi.txt", "https://raw.githubusercontent.com/hagezi/dns-blocklists/main/wildcard/gambling-onlydomains.txt"),
         (ShieldCategory.Telemetry, "telemetry-hagezi-win.txt", "https://raw.githubusercontent.com/hagezi/dns-blocklists/main/wildcard/native.winoffice-onlydomains.txt"),
         (ShieldCategory.DoHBypass, "doh-hagezi.txt", "https://raw.githubusercontent.com/hagezi/dns-blocklists/main/wildcard/doh-onlydomains.txt"),
     };
@@ -1605,6 +1683,23 @@ public sealed class DnsShieldEngine
             "youporn.com", "tube8.com", "spankbang.com", "chaturbate.com", "onlyfans.com",
             "stripchat.com", "bongacams.com", "livejasmin.com", "cam4.com", "eporner.com",
             "beeg.com", "brazzers.com", "realitykings.com", "naughtyamerica.com", "rule34.xxx"
+        });
+
+        // Qimor, bukmeker, kazino, stavka va firibgar/shubhali saytlar bazasi
+        AddBuiltIn(ShieldCategory.Gambling, new[]
+        {
+            "1xbet.com", "1xbet.uz", "1xbet.kz", "1xstavka.ru", "mostbet.com", "mostbet.uz",
+            "melbet.com", "melbet.ru", "melbet.uz", "linebet.com", "pin-up.com", "pin-up.casino",
+            "pinup.bet", "parimatch.com", "parimatch.ru", "fonbet.ru", "fonbet.com", "winline.ru",
+            "betwinner.com", "bet365.com", "1win.pro", "1win.xyz", "1win.com", "olimp.bet",
+            "olimpbet.kz", "betboom.ru", "ligastavok.ru", "marathonbet.com", "betcity.ru",
+            "favbet.com", "leon.ru", "leonbets.com", "vavada.com", "azino777.com", "joycasino.com",
+            "casino-x.com", "vulkanvegas.com", "vulkan.bet", "playfortuna.com", "pokerstars.com",
+            "ggpoker.com", "pokerdom.com", "stake.com", "bc.game", "roobet.com", "rollbit.com",
+            "888casino.com", "888sport.com", "unibet.com", "bwin.com", "williamhill.com",
+            "draftkings.com", "fanduel.com", "csgoroll.com", "csgoempire.com", "hellcase.com",
+            "forcedrop.gg", "key-drop.com", "skin.club", "sol.casino", "fresh.casino", "rox.casino",
+            "jet.casino", "riobet.com", "catcasino.com", "daddy.casino", "gama.casino"
         });
 
         // Brauzerlar (Yandex, Chrome, Edge, Firefox) DNS Qalqonni DoH orqali aylanib o'tmasligi uchun

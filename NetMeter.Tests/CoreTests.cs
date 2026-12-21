@@ -1258,4 +1258,69 @@ public sealed class CoreTests : IDisposable
         foreach (string must in new[] { "UZ", "US", "DE", "FR", "NL", "RU", "SG", "AE" })
             Assert.Contains(must, codes);
     }
+
+    [Fact]
+    public void RealHealthScore_ShieldTrustedPlatforms_GamblingBlock_StrictShaper_And_LanClassifier_Work()
+    {
+        // 1. Real NetworkHealthService: offline = 0 (NEVER fake 90!), 111ms ping penalized honestly
+        var off = NetworkHealthService.EvaluateFromMetrics(isOnline: false, avgPingMs: -1, jitterMs: 0, packetLossPercent: 100, dnsMs: -1);
+        Assert.Equal(0, off.Score);
+        Assert.Equal("OFF", off.Grade);
+
+        var highPing = NetworkHealthService.EvaluateFromMetrics(isOnline: true, avgPingMs: 111, jitterMs: 14, packetLossPercent: 0, dnsMs: 32);
+        Assert.True(highPing.Score <= 75, $"111ms ping must not get fake 90, got {highPing.Score}");
+        Assert.NotEmpty(highPing.Problems);
+
+        var lossy = NetworkHealthService.EvaluateFromMetrics(isOnline: true, avgPingMs: 45, jitterMs: 30, packetLossPercent: 25, dnsMs: 40);
+        Assert.True(lossy.Score <= 60, $"25% loss must heavily penalize, got {lossy.Score}");
+
+        var ideal = NetworkHealthService.EvaluateFromMetrics(isOnline: true, avgPingMs: 18, jitterMs: 3, packetLossPercent: 0, dnsMs: 16);
+        Assert.True(ideal.Score >= 95);
+        Assert.Equal("A+", ideal.Grade);
+
+        // 2. DNS Shield: Official platforms (YouTube/Google/Telegram) NEVER blocked in Family/Terminator unless user explicitly adds to CustomBlock;
+        //    meanwhile Gambling/Betting/Scam sites ARE blocked!
+        var shield = new DnsShieldEngine();
+        var cfg = new ShieldConfig();
+        cfg.ApplyLevel(ProtectionLevel.Family);
+        shield.UpdateConfig(cfg);
+
+        Assert.False(shield.CheckOnly("www.youtube.com").Blocked);
+        Assert.False(shield.CheckOnly("youtube.com").Blocked);
+        Assert.False(shield.CheckOnly("rr3---sn.googlevideo.com").Blocked);
+        Assert.False(shield.CheckOnly("i.ytimg.com").Blocked);
+        Assert.False(shield.CheckOnly("youtubei.googleapis.com").Blocked);
+        Assert.False(shield.CheckOnly("web.telegram.org").Blocked);
+        Assert.True(shield.CheckOnly("ads.youtube.com").Blocked); // Ad subdomain still blocked!
+
+        Assert.True(shield.CheckOnly("1xbet.uz").Blocked);
+        Assert.True(shield.CheckOnly("mostbet.com").Blocked);
+        Assert.True(shield.CheckOnly("pin-up.casino").Blocked);
+        Assert.True(shield.CheckOnly("azino777-mirror.xyz").Blocked);
+        Assert.True(shield.CheckOnly("superlucky.bet").Blocked);
+
+        // User explicit manual block overrides protection
+        shield.AddCustomRule("youtube.com", isAllow: false);
+        Assert.True(shield.CheckOnly("www.youtube.com").Blocked);
+        shield.RemoveCustomRule("youtube.com");
+        Assert.False(shield.CheckOnly("www.youtube.com").Blocked);
+
+        // 3. Strict PacketShaper .exe normalization & cap enforcement
+        var shaper = new PacketShaper();
+        shaper.UpdateCaps(new Dictionary<string, (double, double)> { ["browser.exe"] = (100_000, 50_000) });
+        // Small TCP ACK (54 bytes) passes so connection stays healthy
+        Assert.Equal(PacketVerdict.Allow, shaper.EvaluatePaced("browser", "1.1.1.1", 443, "TCP", false, 54, 1.0).Verdict);
+        // Oversized burst past token bucket drops cleanly without blocking loop
+        int drops = 0;
+        for (int i = 0; i < 30; i++)
+            if (shaper.EvaluatePaced("browser", "1.1.1.1", 443, "TCP", false, 1460, 1.001).Verdict == PacketVerdict.Drop) drops++;
+        Assert.True(drops > 10, $"Strict shaper should drop excess burst, drops={drops}");
+
+        // 4. LAN Radar device classifier & private MAC detection
+        Assert.Equal("Shaxsiy MAC (iOS/Android)", LanRadarService.LookupVendor("DA:A1:19:11:22:33"));
+        var pc = new LanDeviceInfo { Ip = "192.168.1.10", Mac = "00:1B:21:AA:BB:CC", Vendor = "Intel", Ttl = 128 };
+        LanRadarService.ClassifyDevice(pc);
+        Assert.Equal("PC", pc.DeviceType);
+        Assert.Equal("Windows", pc.OsGuess);
+    }
 }

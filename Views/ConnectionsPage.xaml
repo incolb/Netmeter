@@ -18,7 +18,9 @@
             <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                 <TextBlock Text="{Binding [conn_title], Source={x:Static svc:Loc.Instance}}"
                            Style="{StaticResource PageTitle}" VerticalAlignment="Center" />
-                <Border Margin="12,2,0,0" Padding="10,3" CornerRadius="10"
+                <v:InfoTip Title="Tarmoq ulanishlari terminlari"
+                           Text="• TCP — ishonchli aloqa (saytlar, yuklamalar, HTTPS :443).&#x0a;• UDP — tezkor aloqa (o'yinlar, video-qo'ng'iroqlar, DNS :53).&#x0a;• Localhost (127.0.0.1) — kompyuteringiz ichidagi mahalliy xizmatlar (tashqi internet emas).&#x0a;• Oqim (Flow) — ilovalarning qaysi portlarga ulanganini vizual ko'rsatadi." />
+                <Border Margin="10,2,0,0" Padding="10,3" CornerRadius="10"
                         Background="{DynamicResource SegBg}" BorderBrush="{DynamicResource CardBorder}" BorderThickness="1"
                         VerticalAlignment="Center">
                     <TextBlock x:Name="CountText" Text="0" FontSize="12" FontWeight="SemiBold"

@@ -20,6 +20,8 @@ public partial class HomePage : UserControl
     private bool _focusPriorSocial;
     private int _ticks;
     private bool _syncing;
+    private NetworkHealthSnapshot? _lastHealth;
+    private bool _probingHealth;
 
     public HomePage()
     {
@@ -59,20 +61,76 @@ public partial class HomePage : UserControl
         HomeTacho?.Update(curD + curU, unit, _app.Settings.LinkCapacityDownMbps);
 
         var snap = _app.LatestSnapshot;
-        bool online = snap?.IsOnline ?? true;
-        bool shieldOn = snap?.Shield?.Enabled ?? true;
+        bool ksOn = snap?.KillSwitch ?? _app.Settings.KillSwitch;
+        bool online = !ksOn && (_lastHealth?.IsOnline ?? (snap?.IsOnline ?? true));
         double uptime = snap?.TodayUptimePercent ?? 100;
 
-        // Tarmoq Salomatligi (0-100)
-        int score = online ? 70 : 15;
-        score += (int)Math.Round(Math.Clamp(uptime, 0, 100) * 0.20);
-        if (shieldOn) score += 10;
-        score = Math.Clamp(score, 0, 100);
+        // Haqiqiy o'lchangan Tarmoq Salomatligi (hech qachon yolg'on 90 emas!)
+        int score;
+        string grade;
+        string healthSub;
+        if (ksOn)
+        {
+            score = 5; grade = "OFF";
+            healthSub = "Kill Switch YOQIQ — internet to'silgan";
+        }
+        else if (_lastHealth != null)
+        {
+            score = _lastHealth.Score;
+            grade = _lastHealth.Grade;
+            healthSub = !_lastHealth.IsOnline
+                ? "✕ Internet uzilgan (1.1.1.1 / DNS javob yo'q)"
+                : $"Ping: {(_lastHealth.AvgPingMs > 0 ? $"{_lastHealth.AvgPingMs} ms" : "—")} · Loss: {_lastHealth.PacketLossPercent}% · Jitter: {_lastHealth.JitterMs} ms · DNS: {(_lastHealth.DnsMs > 0 ? $"{_lastHealth.DnsMs} ms" : "—")}";
+        }
+        else
+        {
+            score = online ? 0 : 0;
+            grade = "...";
+            healthSub = "Real ping va DNS tekshirilmoqda...";
+        }
 
-        Color c1 = score >= 85 ? Color.FromRgb(0x10, 0xB9, 0x81) : score >= 55 ? Color.FromRgb(0xFB, 0xBF, 0x24) : Color.FromRgb(0xF4, 0x3F, 0x5E);
-        Color c2 = score >= 85 ? Color.FromRgb(0x38, 0xBD, 0xF8) : Color.FromRgb(0xFB, 0x92, 0x3C);
-        HealthRing.SetState(score, score.ToString(), "HEALTH", c1, c2);
-        HealthSummaryText.Text = $"{(online ? Loc.T("uptime_online") : Loc.T("uptime_offline"))} • Uptime {uptime:0.0}% • Shield {(shieldOn ? "ON" : "OFF")}";
+        Color c1 = !online || ksOn || score < 40 ? Color.FromRgb(0xF4, 0x3F, 0x5E)
+                 : score >= 85 ? Color.FromRgb(0x10, 0xB9, 0x81)
+                 : score >= 65 ? Color.FromRgb(0x38, 0xBD, 0xF8)
+                 : Color.FromRgb(0xFB, 0xBF, 0x24);
+        Color c2 = score >= 85 ? Color.FromRgb(0x38, 0xBD, 0xF8) : score >= 55 ? Color.FromRgb(0xFB, 0x92, 0x3C) : Color.FromRgb(0xE1, 0x1D, 0x48);
+        HealthRing.SetState(_lastHealth == null && !ksOn ? 50 : score, _lastHealth == null && !ksOn ? "..." : score.ToString(), $"BAHO {grade}", c1, c2);
+        HealthSummaryText.Text = healthSub;
+
+        // Yuqoridagi "Bir qarashda holat" (Everyday Essentials Strip)
+        QuickNetDot.Fill = new SolidColorBrush(online ? Color.FromRgb(0x10, 0xB9, 0x81) : Color.FromRgb(0xF4, 0x3F, 0x5E));
+        QuickNetStatusText.Text = ksOn ? "Kill Switch yoqiq" : (online ? "Internet faol" : "Internet uzilgan!");
+        QuickNetStatusText.Foreground = new SolidColorBrush(online ? Color.FromRgb(0x10, 0xB9, 0x81) : Color.FromRgb(0xF4, 0x3F, 0x5E));
+        QuickNetSubText.Text = $"Bugungi barqarorlik: {uptime:0.0}%";
+
+        double totSpeed = curD + curU;
+        QuickTrafficStateText.Text = totSpeed > 1024 ? Format.Speed(totSpeed, unit) : "Trafik tinch";
+        QuickTrafficSubText.Text = $"↓ {Format.Speed(curD, unit)}  ·  ↑ {Format.Speed(curU, unit)}";
+
+        if (ksOn)
+        {
+            QuickQualityText.Text = "To'silgan (Kill Switch)";
+            QuickQualityText.Foreground = new SolidColorBrush(Color.FromRgb(0xF4, 0x3F, 0x5E));
+            QuickProblemText.Text = "Internetni ochish uchun Kill Switch ni o'chiring.";
+        }
+        else if (_lastHealth != null)
+        {
+            QuickQualityText.Text = _lastHealth.IsOnline ? $"{_lastHealth.StatusLabel} ({_lastHealth.Grade})" : "Aloqa yo'q (OFF)";
+            QuickQualityText.Foreground = new SolidColorBrush(c1);
+            QuickProblemText.Text = _lastHealth.Problems.Count > 0 ? "⚠ " + _lastHealth.Problems[0] : "✓ Kuzatilayotgan muammo yo'q";
+        }
+
+        var topNow = _app.Hub.Rows.OrderByDescending(r => r.DownBps + r.UpBps).FirstOrDefault();
+        if (topNow != null && (topNow.DownBps + topNow.UpBps) > 1024)
+        {
+            QuickTopAppText.Text = topNow.Display;
+            QuickTopAppSubText.Text = $"{Format.Speed(topNow.DownBps + topNow.UpBps, unit)} · Bugun: {Format.Volume(topNow.TodayTotal, _app.Settings.StatsUnit)}";
+        }
+        else
+        {
+            QuickTopAppText.Text = "Faol yuklama yo'q";
+            QuickTopAppSubText.Text = topNow != null ? $"Bugungi yetakchi: {topNow.Display}" : "Tarmoq tinch";
+        }
 
         // Bugun vs Kecha + Oy oxiri prognozi
         DateTime today = DateTime.Today;
@@ -192,6 +250,20 @@ public partial class HomePage : UserControl
             var anom = await Task.Run(() => _app.Backend.GetAnomalies()).ConfigureAwait(false);
             var speedTests = await Task.Run(() => new SpeedHistoryStore(NetMeterDb.Default).Recent(5)).ConfigureAwait(false);
             var idleItems = await Task.Run(() => new IdleUsageStore(NetMeterDb.Default).GetRange(DateTime.Today.AddDays(-2), DateTime.Today)).ConfigureAwait(false);
+
+            if (!_probingHealth)
+            {
+                _probingHealth = true;
+                try
+                {
+                    var snap0 = _app.LatestSnapshot;
+                    bool ks0 = snap0?.KillSwitch ?? _app.Settings.KillSwitch;
+                    double up0 = snap0?.TodayUptimePercent ?? 100;
+                    int critAnom = anom.Count(a => a.Severity == "Critical");
+                    _lastHealth = await NetworkHealthService.ProbeAsync(ks0, up0, critAnom).ConfigureAwait(false);
+                }
+                finally { _probingHealth = false; }
+            }
             await Dispatcher.InvokeAsync(() =>
             {
                 _syncing = true;
@@ -376,6 +448,8 @@ public partial class HomePage : UserControl
     private void OnGoShieldClick(object sender, MouseButtonEventArgs e) => (Window.GetWindow(this) as AppWindow)?.Navigate(DashboardPage.Shield);
     private void OnGoRadarClick(object sender, MouseButtonEventArgs e) => (Window.GetWindow(this) as AppWindow)?.Navigate(DashboardPage.Radar);
     private void OnGoSecurityClick(object sender, MouseButtonEventArgs e) => (Window.GetWindow(this) as AppWindow)?.Navigate(DashboardPage.Security);
+    private void OnGoDoctorClick(object sender, MouseButtonEventArgs e) => (Window.GetWindow(this) as AppWindow)?.Navigate(DashboardPage.Doctor);
+    private void OnGoLiveTableClick(object sender, MouseButtonEventArgs e) => (Window.GetWindow(this) as AppWindow)?.Navigate(DashboardPage.LiveTable);
 
     private static void SetBadge(Border b, TextBlock t, string label, bool ok)
     {

@@ -7,7 +7,7 @@
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <RootNamespace>TrafficMonitor</RootNamespace>
     <AssemblyName>NetMeter.Core</AssemblyName>
-    <Version>6.1.0</Version>
+    <Version>6.2.0</Version>
   </PropertyGroup>
 
   <ItemGroup>

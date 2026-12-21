@@ -145,6 +145,15 @@ public partial class DoctorPage : UserControl
 
             RootTitleText.Text = rep.RootCauseTitle;
             RootDetailText.Text = rep.RootCauseDetail;
+            if (rep.DetectedProblems is { Count: > 0 })
+            {
+                ProblemsBox.Visibility = Visibility.Visible;
+                ProblemsListText.Text = string.Join("\n", rep.DetectedProblems.Select(p => "• " + p));
+            }
+            else
+            {
+                ProblemsBox.Visibility = Visibility.Collapsed;
+            }
             ChecksList.ItemsSource = rep.Checks.Select(c => new DoctorCheckVm(c)).ToList();
 
             DnsBenchList.ItemsSource = rep.DnsBenchmarks.Select(d => new DnsBenchVm

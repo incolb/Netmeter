@@ -192,12 +192,19 @@ public partial class LiveTablePage : UserControl
     private bool _sortAsc;
     private bool _paused;
     private bool _loading = true;
+    private bool _extendedMode;
+    private bool _userToggledTableMode;
 
     public LiveTablePage()
     {
         InitializeComponent();
         LiveList.ItemsSource = _rows;
-        ScopeAll.IsChecked = true;
+        _extendedMode = _app.Settings.IsAdvanced;
+        LtSimpleBtn.IsChecked = !_extendedMode;
+        LtExtendedBtn.IsChecked = _extendedMode;
+        ScopeAll.IsChecked = _extendedMode;
+        ScopeApps.IsChecked = !_extendedMode;
+        if (!_extendedMode) _scope = "Apps";
         ViewTable.IsChecked = true;
         BubbleTreemap.ItemClicked += name =>
         {
@@ -205,6 +212,7 @@ public partial class LiveTablePage : UserControl
             if (m != null) { LiveList.SelectedItem = m; UpdateDetailBar(m); }
         };
         _loading = false;
+        ApplyModeUi();
 
         _timer.Tick += (_, _) => Refresh(pushSpark: true);
         Loaded += (_, _) =>
@@ -226,18 +234,55 @@ public partial class LiveTablePage : UserControl
 
     private void OnSettingsChanged()
     {
+        if (!_userToggledTableMode)
+        {
+            _extendedMode = _app.Settings.IsAdvanced;
+            _loading = true;
+            LtSimpleBtn.IsChecked = !_extendedMode;
+            LtExtendedBtn.IsChecked = _extendedMode;
+            _loading = false;
+        }
+        ApplyModeUi();
+        Refresh(pushSpark: false);
+    }
+
+    private void OnTableModeChecked(object sender, RoutedEventArgs e)
+    {
+        if (_loading) return;
+        _userToggledTableMode = true;
+        _extendedMode = LtExtendedBtn.IsChecked == true;
+        if (!_extendedMode)
+        {
+            _scope = "Apps";
+            ScopeApps.IsChecked = true;
+        }
+        else if (_scope == "Apps")
+        {
+            _scope = "All";
+            ScopeAll.IsChecked = true;
+        }
         ApplyModeUi();
         Refresh(pushSpark: false);
     }
 
     private void ApplyModeUi()
     {
-        bool adv = _app.Settings.IsAdvanced;
-        var v = adv ? Visibility.Visible : Visibility.Collapsed;
+        bool ext = _extendedMode;
+        var v = ext ? Visibility.Visible : Visibility.Collapsed;
+        if (ScopeBar != null) ScopeBar.Visibility = v;
         if (ProViewModeBar != null) ProViewModeBar.Visibility = v;
         if (ProDvrProtoPanel != null) ProDvrProtoPanel.Visibility = v;
+        if (BlockedFilterPanel != null) BlockedFilterPanel.Visibility = v;
+        if (ResetSessBtn != null) ResetSessBtn.Visibility = v;
+        if (ExportCsvBtn != null) ExportCsvBtn.Visibility = v;
         if (DetailIntelBtn != null) DetailIntelBtn.Visibility = v;
-        if (!adv && _viewMode != "Table")
+
+        // Oddiy rejimda faqat: Ilova nomi + Sarf dinamikasi (Trend) + Real-time (↓ / ↑) + Bugungi sarf!
+        if (ColPeak != null) ColPeak.Width = ext ? 88 : 0;
+        if (ColSession != null) ColSession.Width = ext ? 84 : 0;
+        if (ColShare != null) ColShare.Width = ext ? 105 : 0;
+
+        if (!ext && _viewMode != "Table")
         {
             _viewMode = "Table";
             ViewTable.IsChecked = true;

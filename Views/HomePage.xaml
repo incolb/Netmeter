@@ -25,6 +25,50 @@
                            Text="{Binding [home_title], Source={x:Static svc:Loc.Instance}}" />
             </DockPanel>
 
+            <!-- Bir qarashda asosiy holat (Oddiy hamda Advanced rejimda doim tepada!) -->
+            <Grid Margin="0,0,0,14">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="1.25*" />
+                    <ColumnDefinition Width="1.25*" />
+                </Grid.ColumnDefinitions>
+                <Border Grid.Column="0" Style="{StaticResource CardPanel}" Padding="14,11" Margin="0,0,10,0">
+                    <StackPanel>
+                        <TextBlock Style="{StaticResource Label}" Margin="0,0,0,3" FontSize="11" Text="Internet holati" />
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <Ellipse x:Name="QuickNetDot" Width="9" Height="9" Fill="#10B981" Margin="0,0,7,0" VerticalAlignment="Center" />
+                            <TextBlock x:Name="QuickNetStatusText" Text="Tekshirilmoqda..." FontSize="15" FontWeight="Bold" />
+                        </StackPanel>
+                        <TextBlock x:Name="QuickNetSubText" FontSize="10.5" Foreground="{DynamicResource TextSecondary}" Margin="0,2,0,0" TextTrimming="CharacterEllipsis" />
+                    </StackPanel>
+                </Border>
+                <Border Grid.Column="1" Style="{StaticResource CardPanel}" Padding="14,11" Margin="0,0,10,0">
+                    <StackPanel>
+                        <TextBlock Style="{StaticResource Label}" Margin="0,0,0,3" FontSize="11" Text="Jonli trafik oqimi" />
+                        <TextBlock x:Name="QuickTrafficStateText" Text="Trafik tinch" FontSize="15" FontWeight="Bold" />
+                        <TextBlock x:Name="QuickTrafficSubText" FontSize="10.5" Foreground="{DynamicResource TextSecondary}" Margin="0,2,0,0" Typography.NumeralAlignment="Tabular" />
+                    </StackPanel>
+                </Border>
+                <Border Grid.Column="2" Style="{StaticResource CardPanel}" Padding="14,11" Margin="0,0,10,0" Cursor="Hand" MouseLeftButtonUp="OnGoDoctorClick">
+                    <StackPanel>
+                        <StackPanel Orientation="Horizontal" Margin="0,0,0,3">
+                            <TextBlock Style="{StaticResource Label}" Margin="0" FontSize="11" Text="Aloqa sifati va muammo" />
+                            <v:InfoTip Title="Haqiqiy Aloqa Sifati" Text="Real ping (1.1.1.1 / 8.8.8.8), paket yo'qotish %, jitter va DNS tezligi asosida hisoblanadi. Bosing — Net.Doctor ochiladi." />
+                        </StackPanel>
+                        <TextBlock x:Name="QuickQualityText" Text="O'lchanmoqda..." FontSize="14.5" FontWeight="Bold" TextTrimming="CharacterEllipsis" />
+                        <TextBlock x:Name="QuickProblemText" FontSize="10.5" Foreground="{DynamicResource TextSecondary}" Margin="0,2,0,0" TextTrimming="CharacterEllipsis" />
+                    </StackPanel>
+                </Border>
+                <Border Grid.Column="3" Style="{StaticResource CardPanel}" Padding="14,11" Cursor="Hand" MouseLeftButtonUp="OnGoLiveTableClick">
+                    <StackPanel>
+                        <TextBlock Style="{StaticResource Label}" Margin="0,0,0,3" FontSize="11" Text="Hozir kim internetni yeyapti?" />
+                        <TextBlock x:Name="QuickTopAppText" Text="Tinch" FontSize="14.5" FontWeight="Bold" TextTrimming="CharacterEllipsis" />
+                        <TextBlock x:Name="QuickTopAppSubText" FontSize="10.5" Foreground="{DynamicResource TextSecondary}" Margin="0,2,0,0" TextTrimming="CharacterEllipsis" />
+                    </StackPanel>
+                </Border>
+            </Grid>
+
             <!-- Bento 1-qator: Health Score + Live Speed/Forecast + VPN Guard -->
             <Grid Margin="0,0,0,14">
                 <Grid.ColumnDefinitions>
@@ -33,13 +77,17 @@
                     <ColumnDefinition x:Name="VpnCol" Width="1.15*" />
                 </Grid.ColumnDefinitions>
 
-                <!-- Tarmoq Salomatligi (0-100) -->
+                <!-- Tarmoq Salomatligi (0-100, real mezonlar asosida) -->
                 <Border Grid.Column="0" Style="{StaticResource CardPanel}" Margin="0,0,12,0" Padding="18">
                     <StackPanel HorizontalAlignment="Center">
-                        <TextBlock Style="{StaticResource Label}" HorizontalAlignment="Center" Margin="0,0,0,6"
-                                   Text="{Binding [home_health], Source={x:Static svc:Loc.Instance}}" />
+                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,0,0,6">
+                            <TextBlock Style="{StaticResource Label}" Margin="0"
+                                       Text="{Binding [home_health], Source={x:Static svc:Loc.Instance}}" />
+                            <v:InfoTip Title="Tarmoq Salomatligi qanday hisoblanadi?"
+                                       Text="1) Internet ulanishi (uzilsa = 0 ball)&#x0a;2) Real Ping (35ms gacha a'lo, 100ms+ qattiq jarima)&#x0a;3) Paket yo'qotish % (har 1% yo'qotish ballni tushiradi)&#x0a;4) Jitter (ping tebranishi)&#x0a;5) DNS javob tezligi va kunlik barqarorlik." />
+                        </StackPanel>
                         <v:HealthRingControl x:Name="HealthRing" Width="126" Height="126" HorizontalAlignment="Center" />
-                        <TextBlock x:Name="HealthSummaryText" FontSize="11.5" Foreground="{DynamicResource TextSecondary}"
+                        <TextBlock x:Name="HealthSummaryText" FontSize="11" Foreground="{DynamicResource TextSecondary}"
                                    TextAlignment="Center" TextWrapping="Wrap" Margin="0,10,0,0" />
                     </StackPanel>
                 </Border>
@@ -74,8 +122,12 @@
                     <StackPanel>
                         <DockPanel Margin="0,0,0,10">
                             <Ellipse x:Name="VpnDot" DockPanel.Dock="Right" Width="10" Height="10" Fill="#64748B" VerticalAlignment="Center" />
-                            <TextBlock Style="{StaticResource CardTitle}" Margin="0"
-                                       Text="{Binding [home_vpn_title], Source={x:Static svc:Loc.Instance}}" />
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <TextBlock Style="{StaticResource CardTitle}" Margin="0"
+                                           Text="{Binding [home_vpn_title], Source={x:Static svc:Loc.Instance}}" />
+                                <v:InfoTip Title="VPN Guard &amp; DNS Leak Test"
+                                           Text="VPN ulanishingiz faolligini kuzatadi. 'Avto VPN Kill Switch' yoqilsa, VPN kutilmaganda uzilganda haqiqiy IP manzilingiz oshkor bo'lmasligi uchun internetni darhol to'sadi." />
+                            </StackPanel>
                         </DockPanel>
                         <TextBlock x:Name="VpnStatusText" FontSize="16" FontWeight="Bold" Margin="0,0,0,4" />
                         <TextBlock x:Name="VpnDetailText" FontSize="11.5" Foreground="{DynamicResource TextSecondary}" Margin="0,0,0,12" TextTrimming="CharacterEllipsis" />
@@ -165,13 +217,16 @@
                 <Border x:Name="TachoCard" Grid.Column="0" Style="{StaticResource CardPanel}" Margin="0,0,12,0" Padding="12">
                     <StackPanel>
                         <TextBlock Style="{StaticResource Label}" HorizontalAlignment="Center" Margin="0,0,0,2" Text="JONLI SPIDOMETR" />
-                        <v:TachometerGaugeControl x:Name="HomeTacho" Height="118" />
+                        <v:TachometerGaugeControl x:Name="HomeTacho" Height="142" />
                     </StackPanel>
                 </Border>
 
                 <Border x:Name="StreamCard" Grid.Column="1" Style="{StaticResource CardPanel}" Margin="0,0,12,0" Padding="16">
                     <StackPanel>
-                        <TextBlock Style="{StaticResource CardTitle}" Margin="0,0,0,8" Text="🎬 Strim &amp; Qo'ng'iroq Tayyorligi" />
+                        <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
+                            <TextBlock Style="{StaticResource CardTitle}" Margin="0" Text="🎬 Strim &amp; Qo'ng'iroq Tayyorligi" />
+                            <v:InfoTip Title="Strim &amp; Qo'ng'iroq Tayyorligi" Text="Oxirgi tezlik testi natijalari va joriy ping asosida 4K HDR video, 1080p60 strim, Zoom HD va Cloud Gaming ga tayyorlikni baholaydi." />
+                        </StackPanel>
                         <WrapPanel Margin="0,0,0,8">
                             <Border x:Name="Badge4k" Padding="9,4" CornerRadius="8" Margin="0,0,6,6" Background="{DynamicResource SegBg}">
                                 <TextBlock x:Name="Badge4kText" Text="4K HDR" FontSize="11" FontWeight="Bold" />

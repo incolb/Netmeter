@@ -12,6 +12,7 @@ namespace TrafficMonitor.Views;
 public partial class RadarPage : UserControl
 {
     private readonly App _app = (App)Application.Current;
+    private List<LanDeviceInfo> _allDevices = new();
     private LanDeviceInfo? _selected;
     private WebHubStatus? _webStatus;
     private bool _syncing;
@@ -84,20 +85,72 @@ public partial class RadarPage : UserControl
 
     private void ApplyDevices(List<LanDeviceInfo> devs)
     {
-        LanMap.SetDevices(devs);
-        LanList.ItemsSource = devs;
-        int unknown = devs.Count(d => !d.Trusted);
-        LanSummaryText.Text = $"{devs.Count} {Loc.T("radar_found")} • {(unknown > 0 ? $"⚠ {unknown} {Loc.T("radar_unknown")}" : "✓ " + Loc.T("radar_all_trusted"))}";
-        if (_selected == null && devs.Count > 0) SelectDevice(devs[0]);
+        _allDevices = devs ?? new();
+        LanMap.SetDevices(_allDevices);
+        int trusted = _allDevices.Count(d => d.Trusted);
+        int unknown = _allDevices.Count - trusted;
+        var pings = _allDevices.Where(d => d.PingMs > 0).Select(d => d.PingMs).ToList();
+        KpiLanTotal.Text = _allDevices.Count.ToString();
+        KpiLanTrusted.Text = trusted.ToString();
+        KpiLanUnknown.Text = unknown.ToString();
+        KpiLanPing.Text = pings.Count > 0 ? $"{pings.Average():0.#} ms" : "—";
+
+        LanSummaryText.Text = $"{_allDevices.Count} {Loc.T("radar_found")} • {(unknown > 0 ? $"⚠ {unknown} {Loc.T("radar_unknown")}" : "✓ " + Loc.T("radar_all_trusted"))} · G'ildirak: Zoom";
+        FilterLanList();
+        if (_selected == null && _allDevices.Count > 0) SelectDevice(_allDevices[0]);
     }
+
+    private void FilterLanList()
+    {
+        if (LanList == null) return;
+        string q = (LanSearchBox?.Text ?? "").Trim();
+        IEnumerable<LanDeviceInfo> src = _allDevices;
+        if (LanFilterPc?.IsChecked == true) src = src.Where(d => d.DeviceType == "PC");
+        else if (LanFilterPhone?.IsChecked == true) src = src.Where(d => d.DeviceType == "Telefon");
+        else if (LanFilterUnk?.IsChecked == true) src = src.Where(d => !d.Trusted);
+
+        if (!string.IsNullOrEmpty(q))
+            src = src.Where(d => d.DisplayName.Contains(q, StringComparison.OrdinalIgnoreCase)
+                              || d.Ip.Contains(q, StringComparison.OrdinalIgnoreCase)
+                              || d.Vendor.Contains(q, StringComparison.OrdinalIgnoreCase)
+                              || d.Mac.Contains(q, StringComparison.OrdinalIgnoreCase));
+        LanList.ItemsSource = src.ToList();
+    }
+
+    private void OnLanFilterChanged(object sender, RoutedEventArgs e) => FilterLanList();
+    private void OnLanSearchChanged(object sender, TextChangedEventArgs e) => FilterLanList();
 
     private void SelectDevice(LanDeviceInfo dev)
     {
         _selected = dev;
+        LanMap.SetSelectedIp(dev.Ip);
         SelNameText.Text = dev.DisplayName;
-        SelIpMacText.Text = $"IP: {dev.Ip}  •  MAC: {dev.Mac}  •  {dev.Vendor}" + (dev.PingMs >= 0 ? $"  •  {dev.PingMs} ms" : "");
+        SelTypeText.Text = string.IsNullOrEmpty(dev.OsGuess) ? dev.DeviceType : $"{dev.DeviceType} · {dev.OsGuess}";
+        SelIpMacText.Text = $"IP: {dev.Ip}  •  MAC: {dev.Mac}  •  {dev.Vendor}" + (dev.PingMs >= 0 ? $"  •  Ping: {dev.PingMs} ms" : "");
         DeviceLabelBox.Text = dev.CustomName;
-        DeviceActionOut.Text = dev.Trusted ? "✓ Trusted" : "⚠ Unknown / Unverified device";
+        DeviceActionOut.Text = dev.Trusted ? "✓ Ishonchli qurilma" : "⚠ Noma'lum / Tekshirilmagan qurilma";
+    }
+
+    private async void OnPingDeviceClick(object sender, RoutedEventArgs e)
+    {
+        if (_selected == null) return;
+        DeviceActionOut.Text = $"Ping yuborilmoqda: {_selected.Ip}...";
+        try
+        {
+            using var p = new System.Net.NetworkInformation.Ping();
+            var r = await p.SendPingAsync(_selected.Ip, 1200);
+            DeviceActionOut.Text = r.Status == System.Net.NetworkInformation.IPStatus.Success
+                ? $"✓ {_selected.Ip} javob berdi: {r.RoundtripTime} ms (TTL={r.Options?.Ttl})"
+                : $"✕ {_selected.Ip} pingga javob bermadi ({r.Status})";
+        }
+        catch (Exception ex) { DeviceActionOut.Text = "Xato: " + ex.Message; }
+    }
+
+    private void OnOpenDeviceHttpClick(object sender, RoutedEventArgs e)
+    {
+        if (_selected == null) return;
+        try { Process.Start(new ProcessStartInfo($"http://{_selected.Ip}") { UseShellExecute = true }); }
+        catch { }
     }
 
     private void OnDeviceRowClick(object sender, MouseButtonEventArgs e)

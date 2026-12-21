@@ -626,5 +626,10 @@ public sealed class Loc : INotifyPropertyChanged
         ["doc_ready_desc"] = new[] { "Adapter, Router, DNS, Internet/TLS, Xavfsizlik va Ping holatini to'liq tekshirish uchun tugmani bosing.", "Нажмите кнопку для полной проверки адаптера, роутера, DNS, TLS, безопасности и пинга.", "Click to run a full 6-stage check across adapter, router, DNS, TLS, security, and ping." },
         ["doc_scanning"] = new[] { "Tarmoq chuqur tekshirilmoqda...", "Глубокая диагностика сети...", "Running deep network checkup..." },
         ["doc_repair_title"] = new[] { "🧰 1-Klik Tezkor Davolash Asboblari (Repair Toolkit)", "🧰 Инструменты быстрого лечения сети (1 клик)", "🧰 1-Click Network Repair Toolkit" },
+
+        // ---- 6.2: Net.Booster (Internet Kuchaytirish / Turbo Accelerator) ----
+        ["nav_booster"] = new[] { "Net.Booster", "Net.Booster", "Net.Booster" },
+        ["boost_title"] = new[] { "Net.Booster — Internet Kuchaytirish", "Net.Booster — Ускоритель Интернета", "Net.Booster — Internet Accelerator" },
+        ["boost_subtitle"] = new[] { "TCP/NIC Turbo optimizatsiyasi, bitta ilovaga 95% kanal fokuslash va 16-oqimli tezlashtirilgan yuklab olish", "Турбо-оптимизация TCP/NIC, фокус 95% канала на одно приложение и 16-поточная ускоренная загрузка", "Windows TCP/NIC turbo tuning, 95% single-app focus lane, and 16-stream parallel downloader" },
     };
 }

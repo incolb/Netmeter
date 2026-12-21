@@ -50,4 +50,8 @@ public enum WindowBackdrop { Default, Mica, Acrylic }
 [JsonConverter(typeof(JsonStringEnumConverter))]
 public enum UiExperienceMode { Simple, Advanced }
 
-public enum DashboardPage { Home, Stats, Apps, LiveTable, Live, Connections, Shield, Radar, Security, Speed, Doctor, Limiter, Settings }
+/// <summary>Tezlik testi spidometr vizual uslublar katalogi.</summary>
+[JsonConverter(typeof(JsonStringEnumConverter))]
+public enum SpeedGaugeStyle { CyberNeon, SportCockpit, LiquidGlass, MinimalRing, DigitalMatrix }
+
+public enum DashboardPage { Home, Stats, Apps, LiveTable, Live, Connections, Shield, Radar, Security, Speed, Doctor, Booster, Limiter, Settings }

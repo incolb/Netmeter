@@ -32,6 +32,7 @@ public sealed class WinDivertEngine : IDisposable
     private IntPtr _netHandle = IntPtr.Zero;
     private IntPtr _dnsHandle = IntPtr.Zero;
     private string _dnsFilterSig = "";
+    private int _inFlightPaced;
 
     public bool IsRunning { get; private set; }
     public string? Error { get; private set; }
@@ -133,8 +134,8 @@ public sealed class WinDivertEngine : IDisposable
             bool needNet = _shaper.HasActiveRules;
             if (needNet)
             {
-                // Faol qoidalar bor paytda mavjud ochiq ulanishlarni ham (allaqachon ketayotgan yuklab olishlarni) yangilab turamiz
-                if (loops % 3 == 0 || _netHandle == IntPtr.Zero)
+                // Faol qoidalar bor paytda mavjud ochiq ulanishlarni har 1 soniyada yangilab turamiz (yangi TCP oqimlar qochib ketmasin!)
+                if (loops % 2 == 0 || _netHandle == IntPtr.Zero)
                     RefreshExistingConnections();
 
                 if (_netHandle == IntPtr.Zero)
@@ -284,10 +285,45 @@ public sealed class WinDivertEngine : IDisposable
                 var decision = _shaper.EvaluatePaced(app, remoteIp, remotePort, proto, addr.Outbound, (int)len, _clock.Elapsed.TotalSeconds);
                 if (decision.Verdict == PacketVerdict.Allow)
                 {
-                    if (decision.DelayMs > 0) Thread.Sleep(decision.DelayMs);
-                    WinDivertNative.Send(h, p, len, out _, ref addr);
+                    if (decision.DelayMs <= 0)
+                    {
+                        WinDivertNative.Send(h, p, len, out _, ref addr);
+                    }
+                    else if (Interlocked.Increment(ref _inFlightPaced) <= 64)
+                    {
+                        byte[] copy = new byte[len];
+                        Buffer.BlockCopy(buf, 0, copy, 0, (int)len);
+                        SchedulePacedSend(h, copy, addr, decision.DelayMs, ct);
+                    }
+                    else
+                    {
+                        Interlocked.Decrement(ref _inFlightPaced);
+                    }
                 }
             }
+        }
+    }
+
+    private void SchedulePacedSend(IntPtr h, byte[] copy, WinDivertAddress addrCopy, int delay, CancellationToken ct)
+    {
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                await Task.Delay(delay, ct).ConfigureAwait(false);
+                if (!ct.IsCancellationRequested && _netHandle == h)
+                    SendPacketCopy(h, copy, addrCopy);
+            }
+            catch { }
+            finally { Interlocked.Decrement(ref _inFlightPaced); }
+        }, ct);
+    }
+
+    private static unsafe void SendPacketCopy(IntPtr h, byte[] data, WinDivertAddress addr)
+    {
+        fixed (byte* dp = data)
+        {
+            WinDivertNative.Send(h, dp, (uint)data.Length, out _, ref addr);
         }
     }
 

@@ -22,6 +22,34 @@
 
             <!-- TAB 1: LAN XARITA & WI-FI ANALIZATOR -->
             <StackPanel x:Name="PanelLan">
+                <!-- 4 ta jonli LAN KPI kartochka -->
+                <UniformGrid Columns="4" Margin="0,0,0,12">
+                    <Border Style="{StaticResource CardPanel}" Padding="14,10" Margin="0,0,10,0">
+                        <StackPanel>
+                            <TextBlock Style="{StaticResource Label}" Margin="0,0,0,2" FontSize="11" Text="Jami qurilmalar" />
+                            <TextBlock x:Name="KpiLanTotal" Text="0" FontSize="20" FontWeight="Bold" />
+                        </StackPanel>
+                    </Border>
+                    <Border Style="{StaticResource CardPanel}" Padding="14,10" Margin="0,0,10,0">
+                        <StackPanel>
+                            <TextBlock Style="{StaticResource Label}" Margin="0,0,0,2" FontSize="11" Text="Ishonchli" />
+                            <TextBlock x:Name="KpiLanTrusted" Text="0" FontSize="20" FontWeight="Bold" Foreground="#10B981" />
+                        </StackPanel>
+                    </Border>
+                    <Border Style="{StaticResource CardPanel}" Padding="14,10" Margin="0,0,10,0">
+                        <StackPanel>
+                            <TextBlock Style="{StaticResource Label}" Margin="0,0,0,2" FontSize="11" Text="Begona / Yangi" />
+                            <TextBlock x:Name="KpiLanUnknown" Text="0" FontSize="20" FontWeight="Bold" Foreground="#F43F5E" />
+                        </StackPanel>
+                    </Border>
+                    <Border Style="{StaticResource CardPanel}" Padding="14,10">
+                        <StackPanel>
+                            <TextBlock Style="{StaticResource Label}" Margin="0,0,0,2" FontSize="11" Text="O'rtacha LAN Ping" />
+                            <TextBlock x:Name="KpiLanPing" Text="—" FontSize="20" FontWeight="Bold" Foreground="#38BDF8" />
+                        </StackPanel>
+                    </Border>
+                </UniformGrid>
+
                 <Grid Margin="0,0,0,14">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="1.45*" />
@@ -33,10 +61,13 @@
                             <DockPanel Margin="0,0,0,8">
                                 <Button x:Name="ScanLanBtn" DockPanel.Dock="Right" Style="{StaticResource PillButton}"
                                         Click="OnScanLanClick" Content="{Binding [radar_scan], Source={x:Static svc:Loc.Instance}}" />
-                                <TextBlock Style="{StaticResource CardTitle}" Margin="0" VerticalAlignment="Center"
-                                           Text="{Binding [radar_map_title], Source={x:Static svc:Loc.Instance}}" />
+                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                    <TextBlock Style="{StaticResource CardTitle}" Margin="0" VerticalAlignment="Center"
+                                               Text="{Binding [radar_map_title], Source={x:Static svc:Loc.Instance}}" />
+                                    <v:InfoTip Title="LAN Radar Topologiyasi" Text="Wi-Fi/Routeringizga ulangan barcha qurilmalarni ko'rsatadi. Ichki halqa — kompyuter va ishonchli qurilmalar, tashqi halqa — telefon va boshqalar. Qizil tugun — hali ishonchli deb belgilanmagan qurilma." />
+                                </StackPanel>
                             </DockPanel>
-                            <v:LanTopologyControl x:Name="LanMap" Height="320" />
+                            <v:LanTopologyControl x:Name="LanMap" Height="370" />
                             <TextBlock x:Name="LanSummaryText" Style="{StaticResource Hint}" Margin="0,6,0,0" />
                         </StackPanel>
                     </Border>
@@ -46,36 +77,60 @@
                         <StackPanel>
                             <TextBlock Style="{StaticResource CardTitle}"
                                        Text="{Binding [radar_device_info], Source={x:Static svc:Loc.Instance}}" />
-                            <TextBlock x:Name="SelNameText" FontSize="18" FontWeight="Bold" Text="—" />
-                            <TextBlock x:Name="SelIpMacText" FontSize="12" Foreground="{DynamicResource TextSecondary}" Margin="0,4,0,10" TextWrapping="Wrap" />
+                            <DockPanel>
+                                <Border x:Name="SelTypeBadge" DockPanel.Dock="Right" Padding="8,2" CornerRadius="6" Background="#2238BDF8" VerticalAlignment="Center">
+                                    <TextBlock x:Name="SelTypeText" Text="—" FontSize="10.5" FontWeight="Bold" Foreground="#38BDF8" />
+                                </Border>
+                                <TextBlock x:Name="SelNameText" FontSize="17" FontWeight="Bold" Text="—" TextTrimming="CharacterEllipsis" />
+                            </DockPanel>
+                            <TextBlock x:Name="SelIpMacText" FontSize="11.5" Foreground="{DynamicResource TextSecondary}" Margin="0,4,0,8" TextWrapping="Wrap" />
 
-                            <Grid Margin="0,0,0,10">
+                            <Grid Margin="0,0,0,8">
                                 <TextBox x:Name="DeviceLabelBox" Padding="9,6" />
                                 <TextBlock x:Name="DeviceLabelPh" Text="Nom berish (masalan: Mening telefonim)"
                                            Foreground="{DynamicResource TextSecondary}" Opacity="0.6" FontSize="12"
                                            Margin="10,0,0,0" VerticalAlignment="Center" IsHitTestVisible="False" />
                             </Grid>
 
-                            <WrapPanel Margin="0,0,0,12">
-                                <Button Style="{StaticResource PillButton}" Padding="11,6" FontSize="11.5" Margin="0,0,6,6"
+                            <WrapPanel Margin="0,0,0,8">
+                                <Button Style="{StaticResource PillButton}" Padding="10,5" FontSize="11" Margin="0,0,5,5"
                                         Click="OnTrustDeviceClick" Content="{Binding [radar_trust], Source={x:Static svc:Loc.Instance}}" />
-                                <Button Style="{StaticResource PillButton}" Padding="11,6" FontSize="11.5" Margin="0,0,6,6"
-                                        Click="OnWolClick" Content="⚡ Wake-on-LAN" />
-                                <Button x:Name="PortScanBtn" Style="{StaticResource PillButton}" Padding="11,6" FontSize="11.5" Margin="0,0,0,6"
+                                <Button Style="{StaticResource PillButton}" Padding="10,5" FontSize="11" Margin="0,0,5,5"
+                                        Click="OnWolClick" Content="⚡ WoL" ToolTip="Wake-on-LAN: o'chiq PC ni tarmoq orqali yoqish" />
+                                <Button x:Name="PortScanBtn" Style="{StaticResource PillButton}" Padding="10,5" FontSize="11" Margin="0,0,5,5"
                                         Click="OnPortScanClick" Content="{Binding [radar_ports], Source={x:Static svc:Loc.Instance}}" />
+                                <Button Style="{StaticResource PillButton}" Padding="10,5" FontSize="11" Margin="0,0,5,5"
+                                        Click="OnPingDeviceClick" Content="📡 Ping" />
+                                <Button Style="{StaticResource PillButton}" Padding="10,5" FontSize="11" Margin="0,0,0,5"
+                                        Click="OnOpenDeviceHttpClick" Content="🌐 HTTP" />
                             </WrapPanel>
-                            <TextBlock x:Name="DeviceActionOut" FontSize="12" Foreground="#38BDF8" TextWrapping="Wrap" Margin="0,0,0,12" />
+                            <TextBlock x:Name="DeviceActionOut" FontSize="11.5" Foreground="#38BDF8" TextWrapping="Wrap" Margin="0,0,0,8" />
 
-                            <TextBlock Style="{StaticResource Label}" Text="{Binding [radar_devices_list], Source={x:Static svc:Loc.Instance}}" />
-                            <ScrollViewer MaxHeight="145" VerticalScrollBarVisibility="Auto">
+                            <!-- Filtr & Qidiruv -->
+                            <DockPanel Margin="0,0,0,6">
+                                <Border Style="{StaticResource SegContainer}" DockPanel.Dock="Left" Padding="2" Margin="0,0,6,0">
+                                    <StackPanel Orientation="Horizontal">
+                                        <RadioButton x:Name="LanFilterAll" GroupName="lanf" Style="{StaticResource SegButton}" Padding="7,3" FontSize="10.5" IsChecked="True" Checked="OnLanFilterChanged" Content="Barchasi" />
+                                        <RadioButton x:Name="LanFilterPc" GroupName="lanf" Style="{StaticResource SegButton}" Padding="7,3" FontSize="10.5" Checked="OnLanFilterChanged" Content="PC" />
+                                        <RadioButton x:Name="LanFilterPhone" GroupName="lanf" Style="{StaticResource SegButton}" Padding="7,3" FontSize="10.5" Checked="OnLanFilterChanged" Content="Tel" />
+                                        <RadioButton x:Name="LanFilterUnk" GroupName="lanf" Style="{StaticResource SegButton}" Padding="7,3" FontSize="10.5" Checked="OnLanFilterChanged" Content="Begona" />
+                                    </StackPanel>
+                                </Border>
+                                <TextBox x:Name="LanSearchBox" Padding="7,3" FontSize="11" TextChanged="OnLanSearchChanged" ToolTip="IP, nom yoki vendor qidirish" />
+                            </DockPanel>
+
+                            <ScrollViewer MaxHeight="175" VerticalScrollBarVisibility="Auto">
                                 <ItemsControl x:Name="LanList" Focusable="False">
                                     <ItemsControl.ItemTemplate>
                                         <DataTemplate>
-                                            <Border Padding="8,6" Margin="0,0,0,4" CornerRadius="8" Background="{DynamicResource SegBg}"
+                                            <Border Padding="9,6" Margin="0,0,0,4" CornerRadius="8" Background="{DynamicResource SegBg}"
                                                     Cursor="Hand" MouseLeftButtonUp="OnDeviceRowClick">
                                                 <DockPanel>
-                                                    <TextBlock DockPanel.Dock="Right" Text="{Binding Ip}" FontSize="11" Foreground="{DynamicResource TextSecondary}" VerticalAlignment="Center" />
-                                                    <TextBlock Text="{Binding DisplayName}" FontSize="12" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                                                    <TextBlock DockPanel.Dock="Right" Text="{Binding Ip}" FontSize="10.5" Foreground="{DynamicResource TextSecondary}" VerticalAlignment="Center" Typography.NumeralAlignment="Tabular" />
+                                                    <StackPanel Margin="0,0,6,0">
+                                                        <TextBlock Text="{Binding DisplayName}" FontSize="12" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                                                        <TextBlock Text="{Binding BadgeLine}" FontSize="10" Foreground="{DynamicResource TextSecondary}" TextTrimming="CharacterEllipsis" />
+                                                    </StackPanel>
                                                 </DockPanel>
                                             </Border>
                                         </DataTemplate>
@@ -127,8 +182,11 @@
                         <DockPanel Margin="0,0,0,8">
                             <Button x:Name="QueryRouterBtn" DockPanel.Dock="Right" Style="{StaticResource PillButton}"
                                     Click="OnQueryRouterClick" Content="Router tekshirish (UPnP)" />
-                            <TextBlock Style="{StaticResource CardTitle}" Margin="0" VerticalAlignment="Center"
-                                       Text="🌐 Router / Modem (UPnP Gateway)" />
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <TextBlock Style="{StaticResource CardTitle}" Margin="0" VerticalAlignment="Center"
+                                           Text="🌐 Router / Modem (UPnP Gateway)" />
+                                <v:InfoTip Title="UPnP Gateway" Text="Routeringizning modeli, tashqi IP manzili, ish vaqti (Uptime) va avtomatik ochilgan portlarni ko'rsatadi." />
+                            </StackPanel>
                         </DockPanel>
                         <TextBlock x:Name="RouterSummaryText" FontSize="12.5" FontWeight="SemiBold" Text="Router ma'lumotlari yuklanmoqda..." />
                         <TextBlock x:Name="RouterPortsText" FontSize="11" Foreground="{DynamicResource TextSecondary}" Margin="0,4,0,0" TextWrapping="Wrap" />

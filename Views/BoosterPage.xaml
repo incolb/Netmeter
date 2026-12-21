@@ -1,0 +1,175 @@
+<UserControl x:Class="TrafficMonitor.Views.BoosterPage"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:v="clr-namespace:TrafficMonitor.Views"
+             xmlns:svc="clr-namespace:TrafficMonitor.Services">
+    <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="0,0,10,0">
+        <StackPanel>
+            <!-- Sarlavha + Asosiy 1-Klik Turbo tugmalari -->
+            <DockPanel Margin="0,0,0,14">
+                <StackPanel Orientation="Horizontal" DockPanel.Dock="Right" VerticalAlignment="Center">
+                    <Button x:Name="RestoreDefaultsBtn" Style="{StaticResource PillButton}" Padding="12,7" FontSize="12" Margin="0,0,8,0"
+                            Click="OnRestoreDefaultsClick" Content="↺ Standartga qaytarish" />
+                    <Button x:Name="MaxTurboBtn" Style="{StaticResource PillButton}" Padding="16,7" FontSize="12.5" FontWeight="Bold"
+                            Click="OnApplyMaxTurboClick" Content="🚀 Maksimal Turbo Yoqish" />
+                </StackPanel>
+                <StackPanel VerticalAlignment="Center">
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock Style="{StaticResource PageTitle}" Margin="0,0,0,2"
+                                   Text="{Binding [boost_title], Source={x:Static svc:Loc.Instance}}" />
+                        <v:InfoTip Title="Net.Booster qanday ishlaydi?"
+                                   Text="1) Windows TCP Auto-Tuning, CUBIC, RSS/RSC va 55k portlarni ochib, tizimning 10-paket/ms cheklovini olib tashlaydi.&#x0a;2) Fokus Liniyasi: fon ilovalarini 16 KB/s ga tushirib, 95% kanalni tanlangan bitta ilovaga beradi.&#x0a;3) Multi-Stream Turbo: sekin 1-oqimli serverlardan faylni 8–16 parallel ulanishda maksimal tezlikda tortadi." />
+                    </StackPanel>
+                    <TextBlock Style="{StaticResource Hint}" Margin="0"
+                               Text="{Binding [boost_subtitle], Source={x:Static svc:Loc.Instance}}" />
+                </StackPanel>
+            </DockPanel>
+
+            <!-- 1-qator: Turbo Status Ring + Windows TCP/IP & NIC Holati -->
+            <Border Style="{StaticResource CardPanel}" Padding="18" Margin="0,0,0,14">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="148" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <v:HealthRingControl x:Name="TurboRing" Width="128" Height="128" HorizontalAlignment="Left" VerticalAlignment="Center" />
+                    <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="8,0,0,0">
+                        <DockPanel Margin="0,0,0,6">
+                            <TextBlock x:Name="LiveSpeedBadge" DockPanel.Dock="Right" FontSize="13" FontWeight="Bold"
+                                       Foreground="{DynamicResource DownBrush}" Typography.NumeralAlignment="Tabular" VerticalAlignment="Center" />
+                            <TextBlock x:Name="TurboHeadlineText" FontSize="18" FontWeight="Bold" Text="Windows tarmoq steki tekshirilmoqda..." />
+                        </DockPanel>
+                        <WrapPanel x:Name="StackBadgesPanel" Margin="0,0,0,8" />
+                        <WrapPanel>
+                            <Button x:Name="AutoFastDnsBtn" Style="{StaticResource PillButton}" Padding="11,5" FontSize="11.5" Margin="0,0,8,4"
+                                    Click="OnAutoFastestDnsClick" Content="⚡ Eng Tez DNS ga o'tish (Auto)" />
+                            <Button Style="{StaticResource PillButton}" Padding="11,5" FontSize="11.5" Margin="0,0,0,4"
+                                    Click="OnRefreshStackClick" Content="🔄 Holatni yangilash" />
+                        </WrapPanel>
+                        <TextBlock x:Name="TurboFeedbackText" FontSize="11.5" FontWeight="SemiBold" Foreground="#38BDF8" Margin="0,6,0,0" TextWrapping="Wrap" Visibility="Collapsed" />
+                    </StackPanel>
+                </Grid>
+            </Border>
+
+            <!-- 2-qator: Fokus Liniyasi (95% kanal bitta ilovaga) + Upload & Connection Stabilizer -->
+            <Grid Margin="0,0,0,14">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="1.25*" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+
+                <!-- Fokus Liniyasi -->
+                <Border Grid.Column="0" Style="{StaticResource CardPanel}" Margin="0,0,12,0" Padding="18">
+                    <StackPanel>
+                        <StackPanel Orientation="Horizontal" Margin="0,0,0,6">
+                            <TextBlock Style="{StaticResource CardTitle}" Margin="0" Text="🎯 Fokus Liniyasi — Bitta Ilovaga Maksimal Kanal" />
+                            <v:InfoTip Title="Fokus Liniyasi (Channel Reservation)"
+                                       Text="Tanlangan ilovaga cheksiz ustuvorlik beradi, qolgan barcha faol fon ilovalarini (OneDrive, yangilanishlar, boshqa brauzerlar) NetLimiter orqali 16 KB/s ga vaqtincha tushiradi. Yuklash, upload yoki o'yin paytida kanal faqat bitta ilovada bo'ladi." />
+                        </StackPanel>
+                        <TextBlock Style="{StaticResource Hint}" Margin="0,0,0,10"
+                                   Text="Yuklab olish, upload, strim yoki o'yin paytida butun internet kuchini bitta ilovaga yo'naltiring:" />
+                        <DockPanel Margin="0,0,0,10">
+                            <Button x:Name="FocusStopBtn" DockPanel.Dock="Right" Style="{StaticResource DangerPillButton}" Padding="11,6" FontSize="11.5" Margin="6,0,0,0"
+                                    Click="OnStopFocusLaneClick" Visibility="Collapsed" Content="Bekor qilish" />
+                            <Button x:Name="FocusStartBtn" DockPanel.Dock="Right" Style="{StaticResource PillButton}" Padding="13,6" FontSize="11.5" Margin="8,0,0,0"
+                                    Click="OnStartFocusLaneClick" Content="🎯 Fokusni yoqish" />
+                            <ComboBox x:Name="FocusAppCombo" />
+                        </DockPanel>
+                        <TextBlock x:Name="FocusStatusText" FontSize="11.5" Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap"
+                                   Text="Fokus o'chiq — barcha ilovalar teng huquqda." />
+                    </StackPanel>
+                </Border>
+
+                <!-- Upload & Connection Stabilizer -->
+                <Border Grid.Column="1" Style="{StaticResource CardPanel}" Padding="18">
+                    <StackPanel>
+                        <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
+                            <TextBlock Style="{StaticResource CardTitle}" Margin="0" Text="🛡 Barqarorlik &amp; Upload Himoyasi" />
+                            <v:InfoTip Title="Anti-Bufferbloat &amp; Session Keep-Alive"
+                                       Text="Katta fayl upload qilganda router buferi to'lib, butun internet va ping qotib qoladi (Bufferbloat). Avto-Balanser buni oldini oladi; Session Keep-Alive esa uzoq yuklash/upload sessiyalari NAT sababli uzilib qolmasligi uchun kanalni faol ushlab turadi." />
+                        </StackPanel>
+                        <DockPanel Margin="0,0,0,12">
+                            <CheckBox x:Name="AntiBloatToggle" DockPanel.Dock="Right" Style="{StaticResource Toggle}" Click="OnAntiBloatToggleClick" />
+                            <StackPanel Margin="0,0,10,0">
+                                <TextBlock Text="Avto-Balanser (Anti-Bufferbloat)" FontWeight="SemiBold" FontSize="12.5" />
+                                <TextBlock Text="Yuklama 85%+ bo'lganda fon ilovalarini yumshoq cheklaydi" FontSize="11" Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap" />
+                            </StackPanel>
+                        </DockPanel>
+                        <DockPanel>
+                            <CheckBox x:Name="KeepAliveToggle" DockPanel.Dock="Right" Style="{StaticResource Toggle}" Click="OnKeepAliveToggleClick" />
+                            <StackPanel Margin="0,0,10,0">
+                                <TextBlock Text="Session Keep-Alive (Aloqa ushlagich)" FontWeight="SemiBold" FontSize="12.5" />
+                                <TextBlock x:Name="KeepAliveStatusText" Text="Uzoq upload/yuklash sessiyalarida NAT uzilishini oldini oladi" FontSize="11" Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap" />
+                            </StackPanel>
+                        </DockPanel>
+                    </StackPanel>
+                </Border>
+            </Grid>
+
+            <!-- 3-qator: Haqiqiy Multi-Stream Turbo Downloader (4 / 8 / 16 Parallel Oqimlar!) -->
+            <Border Style="{StaticResource CardPanel}" Padding="18" Margin="0,0,0,14">
+                <StackPanel>
+                    <DockPanel Margin="0,0,0,6">
+                        <Border DockPanel.Dock="Right" Style="{StaticResource SegContainer}" Padding="2" VerticalAlignment="Center">
+                            <StackPanel Orientation="Horizontal">
+                                <RadioButton x:Name="Str4" GroupName="tstr" Tag="4" Style="{StaticResource SegButton}" Padding="9,4" FontSize="11" Content="4 oqim" />
+                                <RadioButton x:Name="Str8" GroupName="tstr" Tag="8" Style="{StaticResource SegButton}" Padding="9,4" FontSize="11" IsChecked="True" Content="8 oqim" />
+                                <RadioButton x:Name="Str16" GroupName="tstr" Tag="16" Style="{StaticResource SegButton}" Padding="9,4" FontSize="11" Content="16 oqim" />
+                            </StackPanel>
+                        </Border>
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <TextBlock Style="{StaticResource CardTitle}" Margin="0" Text="⚡ Ko'p Oqimli Turbo Yuklab Oluvchi (Multi-Stream Accelerator)" />
+                            <v:InfoTip Title="Nega ba'zi saytlardan yuklash sekin bo'ladi?"
+                                       Text="Ko'p serverlar 1 ta brauzer ulanishini 1–2 MB/s ga cheklab qo'yadi, holbuki internet tezligingiz 50+ Mbit/s. Multi-Stream faylni 8 yoki 16 qismga bo'lib bir vaqtda parallel tortadi va internet kanalingizni to'liq band qiladi!" />
+                        </StackPanel>
+                    </DockPanel>
+                    <TextBlock Style="{StaticResource Hint}" Margin="0,0,0,10"
+                               Text="Sekin yuklanayotgan to'g'ridan-to'g'ri fayl havolasini (URL) kiriting — NetMeter uni parallel oqimlarda maksimal tezlikda Downloads papkasiga yuklaydi:" />
+
+                    <DockPanel Margin="0,0,0,10">
+                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Margin="8,0,0,0">
+                            <Button x:Name="ProbeUrlBtn" Style="{StaticResource PillButton}" Padding="11,6" FontSize="11.5" Margin="0,0,6,0"
+                                    Click="OnProbeUrlClick" Content="Tekshirish" />
+                            <Button x:Name="StartTurboDlBtn" Style="{StaticResource PillButton}" Padding="14,6" FontSize="12" FontWeight="Bold" Margin="0,0,6,0"
+                                    Click="OnStartTurboDownloadClick" Content="⚡ Turbo Yuklash" />
+                            <Button x:Name="CancelTurboDlBtn" Style="{StaticResource DangerPillButton}" Padding="11,6" FontSize="11.5"
+                                    Visibility="Collapsed" Click="OnCancelTurboDownloadClick" Content="To'xtatish" />
+                        </StackPanel>
+                        <TextBox x:Name="TurboUrlBox" Padding="10,6" Text="https://speed.cloudflare.com/__down?bytes=50000000" />
+                    </DockPanel>
+
+                    <DockPanel Margin="0,0,0,6">
+                        <TextBlock x:Name="TurboDlSpeedText" DockPanel.Dock="Right" FontSize="13" FontWeight="Bold" Foreground="{DynamicResource DownBrush}" Typography.NumeralAlignment="Tabular" />
+                        <TextBlock x:Name="TurboDlStatusText" FontSize="12" Foreground="{DynamicResource TextSecondary}" Text="Sinov uchun tayyor havola kiritilgan — '⚡ Turbo Yuklash' ni bosing yoki o'zingizning havolangizni qo'ying." TextWrapping="Wrap" />
+                    </DockPanel>
+                    <ProgressBar x:Name="TurboTotalBar" Style="{StaticResource ShareBar}" Height="9" Minimum="0" Maximum="100" Value="0" Margin="0,0,0,10" />
+
+                    <!-- Parallel oqimlarning jonli progress chiziqlari -->
+                    <ItemsControl x:Name="StreamBarsList" Focusable="False">
+                        <ItemsControl.ItemsPanel>
+                            <ItemsPanelTemplate>
+                                <UniformGrid Columns="4" />
+                            </ItemsPanelTemplate>
+                        </ItemsControl.ItemsPanel>
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <Border Margin="0,0,8,6" Padding="8,5" CornerRadius="7" Background="{DynamicResource SegBg}">
+                                    <StackPanel>
+                                        <DockPanel Margin="0,0,0,3">
+                                            <TextBlock DockPanel.Dock="Right" Text="{Binding PctText}" FontSize="10" FontWeight="Bold" Foreground="#38BDF8" Typography.NumeralAlignment="Tabular" />
+                                            <TextBlock Text="{Binding Label}" FontSize="10" Foreground="{DynamicResource TextSecondary}" />
+                                        </DockPanel>
+                                        <ProgressBar Style="{StaticResource ShareBar}" Height="4" Minimum="0" Maximum="100" Value="{Binding Pct, Mode=OneWay}" />
+                                    </StackPanel>
+                                </Border>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+
+                    <Button x:Name="OpenSavedFileBtn" Style="{StaticResource PillButton}" Padding="11,5" FontSize="11.5" Margin="0,4,0,0"
+                            Visibility="Collapsed" Click="OnOpenSavedFileClick" Content="📂 Yuklangan faylni papkada ochish" />
+                </StackPanel>
+            </Border>
+        </StackPanel>
+    </ScrollViewer>
+</UserControl>

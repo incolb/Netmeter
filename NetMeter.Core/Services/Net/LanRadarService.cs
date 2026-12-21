@@ -18,9 +18,13 @@ public sealed class LanDeviceInfo
     public bool Trusted { get; set; }
     public bool IsOnline { get; set; } = true;
     public int PingMs { get; set; } = -1;
+    public int Ttl { get; set; } = -1;
+    public string OsGuess { get; set; } = "";
+    public string DeviceType { get; set; } = "Unknown"; // Router, PC, Phone, IoT, Unknown
     public DateTime LastSeenUtc { get; set; } = DateTime.UtcNow;
     public string DisplayName => !string.IsNullOrWhiteSpace(CustomName) ? CustomName
-        : (!string.IsNullOrWhiteSpace(Hostname) ? Hostname : (Vendor != "Unknown" ? $"{Vendor} ({Ip})" : Ip));
+        : (!string.IsNullOrWhiteSpace(Hostname) ? Hostname : (Vendor != "Unknown" && !Vendor.StartsWith("Shaxsiy MAC") ? $"{Vendor} ({Ip.Split('.').LastOrDefault()})" : Ip));
+    public string BadgeLine => $"{DeviceType}" + (string.IsNullOrEmpty(OsGuess) ? "" : $" · {OsGuess}") + (PingMs >= 0 ? $" · {PingMs} ms" : "");
 }
 
 public sealed record WifiChannelInfo(string Ssid, string Bssid, int SignalPercent, int Channel, string Band);
@@ -57,7 +61,27 @@ public sealed class LanRadarService
         ["10:FE:ED"] = "TP-Link", ["E8:DE:27"] = "TP-Link", ["00:26:5A"] = "D-Link",
         ["00:14:BF"] = "Linksys", ["C0:56:27"] = "Belkin", ["00:1E:58"] = "D-Link",
         ["30:B5:C2"] = "TP-Link", ["7C:8B:CA"] = "TP-Link", ["F4:F2:6D"] = "TP-Link",
-        ["A0:F3:C1"] = "TP-Link", ["D4:6E:0E"] = "TP-Link", ["84:16:F9"] = "TP-Link"
+        ["A0:F3:C1"] = "TP-Link", ["D4:6E:0E"] = "TP-Link", ["84:16:F9"] = "TP-Link",
+        ["90:9A:4A"] = "TP-Link", ["60:32:B1"] = "TP-Link", ["34:60:F9"] = "TP-Link",
+        ["50:FF:20"] = "Keenetic", ["E8:28:C1"] = "Keenetic", ["28:28:5D"] = "Keenetic",
+        ["C8:3A:35"] = "Tenda", ["D8:32:14"] = "Tenda", ["04:95:E6"] = "Tenda",
+        ["24:6F:28"] = "Espressif IoT", ["30:AE:A4"] = "Espressif IoT", ["A4:CF:12"] = "Espressif IoT",
+        ["44:19:B6"] = "Hikvision", ["C0:56:E3"] = "Hikvision", ["BC:AD:28"] = "Hikvision",
+        ["3C:EF:8C"] = "Dahua", ["90:02:A9"] = "Dahua", ["A0:BD:1D"] = "Dahua",
+        ["FC:EC:DA"] = "Ubiquiti", ["78:8A:20"] = "Ubiquiti", ["24:5A:4C"] = "Ubiquiti",
+        ["D4:3D:7E"] = "MSI", ["4C:CC:6A"] = "MSI", ["2C:F0:5D"] = "MSI",
+        ["E0:D5:5E"] = "Gigabyte", ["18:C0:4D"] = "Gigabyte", ["74:D4:35"] = "Gigabyte",
+        ["F4:8E:38"] = "Dell", ["B8:AC:6F"] = "Dell", ["34:17:EB"] = "Dell",
+        ["3C:D9:2B"] = "HP", ["D4:C9:EF"] = "HP", ["10:60:4B"] = "HP",
+        ["54:EE:75"] = "Lenovo", ["98:FA:9B"] = "Lenovo", ["C8:5B:76"] = "Lenovo",
+        ["48:B0:2D"] = "NVIDIA", ["00:04:4B"] = "NVIDIA",
+        ["AC:37:43"] = "HTC/Mobile", ["40:4E:36"] = "OPPO/Realme", ["94:87:E0"] = "Xiaomi",
+        ["34:CE:00"] = "Xiaomi", ["8C:BE:BE"] = "Xiaomi", ["C4:0B:CB"] = "Xiaomi",
+        ["6C:AD:F8"] = "Google", ["F4:F5:D8"] = "Google", ["3C:5A:B4"] = "Google",
+        ["A8:51:AB"] = "Apple", ["88:66:A5"] = "Apple", ["14:98:77"] = "Apple",
+        ["BC:72:B1"] = "Samsung", ["78:47:1D"] = "Samsung", ["94:35:0A"] = "Samsung",
+        ["00:1E:75"] = "LG Smart TV", ["A8:23:FE"] = "LG Smart TV", ["CC:2D:8C"] = "LG Smart TV",
+        ["FC:F1:52"] = "Sony", ["D8:D4:3C"] = "Sony", ["00:24:BE"] = "Sony"
     };
 
     private readonly NetMeterDb? _db;
@@ -147,27 +171,29 @@ public sealed class LanRadarService
 
         var devices = ParseArpTable(localIp, gatewayIp, localMac);
 
-        // Ping + Hostname boyitish
+        // Ping + TTL OS Fingerprint + Hostname + DeviceType boyitish
         var enrich = devices.Select(async d =>
         {
             try
             {
                 using var ping = new Ping();
-                var rep = await ping.SendPingAsync(d.Ip, 400).ConfigureAwait(false);
+                var rep = await ping.SendPingAsync(d.Ip, 450).ConfigureAwait(false);
                 if (rep.Status == IPStatus.Success)
                 {
                     d.PingMs = Math.Max(1, (int)rep.RoundtripTime);
                     d.IsOnline = true;
+                    if (rep.Options != null) d.Ttl = rep.Options.Ttl;
                 }
             }
             catch { }
             try
             {
-                var entry = await Dns.GetHostEntryAsync(d.Ip).WaitAsync(TimeSpan.FromMilliseconds(350), ct).ConfigureAwait(false);
+                var entry = await Dns.GetHostEntryAsync(d.Ip).WaitAsync(TimeSpan.FromMilliseconds(380), ct).ConfigureAwait(false);
                 if (!string.IsNullOrWhiteSpace(entry.HostName) && entry.HostName != d.Ip)
                     d.Hostname = entry.HostName.Split('.')[0];
             }
             catch { }
+            ClassifyDevice(d);
         });
         try { await Task.WhenAll(enrich).ConfigureAwait(false); } catch { }
 
@@ -187,6 +213,54 @@ public sealed class LanRadarService
         }
     }
 
+    public static void ClassifyDevice(LanDeviceInfo d)
+    {
+        if (d.IsGateway)
+        {
+            d.DeviceType = "Router";
+            d.OsGuess = string.IsNullOrEmpty(d.OsGuess) ? "Router / Gateway" : d.OsGuess;
+            return;
+        }
+        string hn = (d.Hostname ?? "").ToLowerInvariant();
+        string vn = (d.Vendor ?? "").ToLowerInvariant();
+
+        if (d.Ttl > 0)
+        {
+            if (d.Ttl is >= 100 and <= 132) d.OsGuess = "Windows";
+            else if (d.Ttl is >= 50 and <= 68) d.OsGuess = vn.Contains("apple") ? "iOS / macOS" : vn.Contains("shaxsiy mac") ? "iOS / Android" : "Linux / Mobile";
+            else if (d.Ttl > 200) d.OsGuess = "Network OS";
+        }
+
+        if (d.IsSelf || hn.StartsWith("desktop-") || hn.StartsWith("laptop-") || hn.Contains("pc") || d.OsGuess == "Windows" ||
+            vn.Contains("intel") || vn.Contains("realtek") || vn.Contains("msi") || vn.Contains("gigabyte") || vn.Contains("dell") || vn.Contains("hp") || vn.Contains("lenovo") || vn.Contains("asus"))
+        {
+            d.DeviceType = "PC";
+            if (string.IsNullOrEmpty(d.OsGuess)) d.OsGuess = "Windows / PC";
+        }
+        else if (vn.Contains("shaxsiy mac") || vn.Contains("xiaomi") || vn.Contains("samsung") || vn.Contains("apple") || vn.Contains("huawei") || vn.Contains("oppo") || vn.Contains("mobile") ||
+                 hn.Contains("iphone") || hn.Contains("ipad") || hn.Contains("android") || hn.Contains("redmi") || hn.Contains("poco") || hn.Contains("galaxy"))
+        {
+            d.DeviceType = "Telefon";
+            if (string.IsNullOrEmpty(d.OsGuess)) d.OsGuess = vn.Contains("apple") || hn.Contains("iphone") ? "iOS" : "Android / iOS";
+        }
+        else if (vn.Contains("hikvision") || vn.Contains("dahua") || vn.Contains("espressif") || vn.Contains("raspberry"))
+        {
+            d.DeviceType = "IoT";
+        }
+        else if (vn.Contains("lg") || vn.Contains("sony") || hn.Contains("tv"))
+        {
+            d.DeviceType = "TV";
+        }
+        else if (vn.Contains("tp-link") || vn.Contains("mikrotik") || vn.Contains("keenetic") || vn.Contains("tenda") || vn.Contains("ubiquiti"))
+        {
+            d.DeviceType = "Router";
+        }
+        else
+        {
+            d.DeviceType = "Qurilma";
+        }
+    }
+
     public static string LookupVendor(string mac)
     {
         string clean = NormalizeMac(mac);
@@ -195,7 +269,7 @@ public sealed class LanRadarService
         if (OuiVendors.TryGetValue(oui, out var v)) return v;
         // Locally administered (randomized phone MAC)
         if (byte.TryParse(clean[..2], System.Globalization.NumberStyles.HexNumber, null, out byte b0) && (b0 & 0x02) != 0)
-            return "Mobile / Private MAC";
+            return "Shaxsiy MAC (iOS/Android)";
         return "Unknown";
     }
 

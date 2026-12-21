@@ -70,6 +70,19 @@ public static class ThemeManager
         r["SegBg"] = Br(t.SegBg);
         r["SegSelected"] = Br(t.SegSelected);
         r["SegSelectedText"] = Br(t.SegSelectedText);
+        // Jadval va ro'yxat qatorlari tanlanganda matn har doim aniq o'qilishi uchun xavfsiz shaffof fon + aksent hoshiya
+        Color accSolid = (Color)ColorConverter.ConvertFromString(StyleCatalog.Solid(t.Accent));
+        var rowSelBg = new SolidColorBrush(t.IsMonochrome
+            ? (dark ? Color.FromArgb(40, 250, 250, 250) : Color.FromArgb(26, 24, 24, 27))
+            : Color.FromArgb(dark ? (byte)46 : (byte)32, accSolid.R, accSolid.G, accSolid.B));
+        rowSelBg.Freeze();
+        r["RowSelected"] = rowSelBg;
+        var rowSelBorder = new SolidColorBrush(t.IsMonochrome
+            ? (dark ? Color.FromArgb(145, 250, 250, 250) : Color.FromArgb(140, 24, 24, 27))
+            : Color.FromArgb(165, accSolid.R, accSolid.G, accSolid.B));
+        rowSelBorder.Freeze();
+        r["RowSelectedBorder"] = rowSelBorder;
+        r["PopupBg"] = Br(dark ? "#161B26" : "#FFFFFF");
         r["ToggleOff"] = Br(t.ToggleOff);
         r["ScrollThumb"] = Br(t.ScrollThumb);
         r["WidgetBg"] = Br(t.WidgetBg);

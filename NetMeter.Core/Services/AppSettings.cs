@@ -99,6 +99,7 @@ public sealed class AppSettings
 
     // ---- 6.0 Oddiy / Advanced rejimi + 41..70 Pro sozlamalari ----
     public UiExperienceMode ExperienceMode { get; set; } = UiExperienceMode.Simple;
+    public SpeedGaugeStyle GaugeStyle { get; set; } = SpeedGaugeStyle.CyberNeon;
     public bool IsAdvanced => ExperienceMode == UiExperienceMode.Advanced;
 
     public double SpeedAlarmHighMbps { get; set; } = 0;      // #46 (0 = o'chiq)
@@ -213,6 +214,7 @@ public sealed class AppSettings
         HiddenHomeCards ??= "";
         IspName ??= "";
         if (!Enum.IsDefined(ExperienceMode)) ExperienceMode = UiExperienceMode.Simple;
+        if (!Enum.IsDefined(GaugeStyle)) GaugeStyle = SpeedGaugeStyle.CyberNeon;
         SpeedAlarmHighMbps = Math.Max(0, SpeedAlarmHighMbps);
         SpeedAlarmZeroSec = Math.Clamp(SpeedAlarmZeroSec, 0, 600);
         GeoAllowedCountries ??= "UZ,DE,NL,US,GB,SG";

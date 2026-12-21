@@ -34,11 +34,20 @@
             </StackPanel>
 
             <StackPanel Orientation="Horizontal" DockPanel.Dock="Right" VerticalAlignment="Center">
+                <!-- Oddiy / Extended jadval rejimi almashgichi -->
+                <Border Style="{StaticResource SegContainer}" Margin="0,0,10,0" Padding="2">
+                    <StackPanel Orientation="Horizontal">
+                        <RadioButton x:Name="LtSimpleBtn" GroupName="ltmode" Style="{StaticResource SegButton}" Padding="10,4" FontSize="11.5"
+                                     Checked="OnTableModeChecked" Content="Oddiy" />
+                        <RadioButton x:Name="LtExtendedBtn" GroupName="ltmode" Style="{StaticResource SegButton}" Padding="10,4" FontSize="11.5"
+                                     Checked="OnTableModeChecked" Content="Extended" />
+                    </StackPanel>
+                </Border>
                 <Button x:Name="PauseBtn" Style="{StaticResource PillButton}" Padding="12,6" Margin="0,0,8,0"
                         Click="OnTogglePause" Content="{Binding [lt_pause], Source={x:Static svc:Loc.Instance}}" />
-                <Button Style="{StaticResource PillButton}" Padding="12,6" Margin="0,0,8,0"
+                <Button x:Name="ResetSessBtn" Style="{StaticResource PillButton}" Padding="12,6" Margin="0,0,8,0"
                         Click="OnResetSession" Content="{Binding [lt_reset_session], Source={x:Static svc:Loc.Instance}}" />
-                <Button Style="{StaticResource PillButton}" Padding="12,6"
+                <Button x:Name="ExportCsvBtn" Style="{StaticResource PillButton}" Padding="12,6"
                         Click="OnExportCsv" Content="{Binding [conn_export], Source={x:Static svc:Loc.Instance}}" />
             </StackPanel>
         </DockPanel>
@@ -119,7 +128,7 @@
             <StackPanel>
                 <DockPanel>
                     <StackPanel DockPanel.Dock="Left" Orientation="Horizontal" VerticalAlignment="Center">
-                        <Border Style="{StaticResource SegContainer}" Margin="0,0,8,0">
+                        <Border x:Name="ScopeBar" Style="{StaticResource SegContainer}" Margin="0,0,8,0">
                             <StackPanel Orientation="Horizontal">
                                 <RadioButton x:Name="ScopeAll" GroupName="ltscope" Tag="All" Style="{StaticResource SegButton}"
                                              Padding="9,5" Checked="OnScopeChecked"
@@ -162,7 +171,7 @@
                             <CheckBox x:Name="ActiveOnlyToggle" Style="{StaticResource Toggle}" Click="OnFilterToggleClick" />
                         </StackPanel>
 
-                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,10,0">
+                        <StackPanel x:Name="BlockedFilterPanel" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,10,0">
                             <TextBlock Style="{StaticResource Label}" Margin="0,0,5,0" FontSize="11.5" VerticalAlignment="Center"
                                        Text="{Binding [limiter_blocked], Source={x:Static svc:Loc.Instance}}" />
                             <CheckBox x:Name="BlockedOnlyToggle" Style="{StaticResource Toggle}" Click="OnFilterToggleClick" />
@@ -303,7 +312,7 @@
                             </GridViewColumn>
 
                             <!-- 5. Pik tezlik -->
-                            <GridViewColumn Width="88">
+                            <GridViewColumn x:Name="ColPeak" Width="88">
                                 <GridViewColumn.Header>
                                     <GridViewColumnHeader Tag="Peak" Content="{Binding [live_peak], Source={x:Static svc:Loc.Instance}}" />
                                 </GridViewColumn.Header>
@@ -317,7 +326,7 @@
                             </GridViewColumn>
 
                             <!-- 6. Sessiya sarfi -->
-                            <GridViewColumn Width="84">
+                            <GridViewColumn x:Name="ColSession" Width="84">
                                 <GridViewColumn.Header>
                                     <GridViewColumnHeader Tag="Session" Content="{Binding [lt_col_session], Source={x:Static svc:Loc.Instance}}" />
                                 </GridViewColumn.Header>
@@ -331,7 +340,7 @@
                             </GridViewColumn>
 
                             <!-- 7. Bugungi jami -->
-                            <GridViewColumn Width="84">
+                            <GridViewColumn x:Name="ColToday" Width="88">
                                 <GridViewColumn.Header>
                                     <GridViewColumnHeader Tag="Today" Content="{Binding [today], Source={x:Static svc:Loc.Instance}}" />
                                 </GridViewColumn.Header>
@@ -345,7 +354,7 @@
                             </GridViewColumn>
 
                             <!-- 8. Jonli ulush % -->
-                            <GridViewColumn Width="105">
+                            <GridViewColumn x:Name="ColShare" Width="105">
                                 <GridViewColumn.Header>
                                     <GridViewColumnHeader Tag="Share" Content="{Binding [col_share], Source={x:Static svc:Loc.Instance}}" />
                                 </GridViewColumn.Header>

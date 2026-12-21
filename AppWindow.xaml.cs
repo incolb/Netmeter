@@ -27,6 +27,7 @@ public partial class AppWindow : Window
     private AppsPage? _apps;
     private SpeedPage? _speed;
     private DoctorPage? _doctor;
+    private BoosterPage? _booster;
     private LimiterPage? _limiter;
     private SettingsPage? _settingsPage;
     private bool _forceClose;
@@ -173,6 +174,7 @@ public partial class AppWindow : Window
             "Connections" => new ConnectionsPage(),
             "Shield" => new ShieldPage(),
             "Doctor" => new DoctorPage(),
+            "Booster" => new BoosterPage(),
             "LiveTable" => new LiveTablePage(),
             _ => new LimiterPage()
         };
@@ -249,6 +251,7 @@ public partial class AppWindow : Window
             DashboardPage.Security => _security ??= new SecurityPage(),
             DashboardPage.Speed => _speed ??= new SpeedPage(),
             DashboardPage.Doctor => _doctor ??= new DoctorPage(),
+            DashboardPage.Booster => _booster ??= new BoosterPage(),
             DashboardPage.Limiter => _limiter ??= new LimiterPage(),
             DashboardPage.Settings => _settingsPage ??= new SettingsPage(),
             _ => _stats ??= new StatsPage()
@@ -270,6 +273,7 @@ public partial class AppWindow : Window
             case DashboardPage.Security: NavSecurity.IsChecked = true; break;
             case DashboardPage.Speed: NavSpeed.IsChecked = true; break;
             case DashboardPage.Doctor: NavDoctor.IsChecked = true; break;
+            case DashboardPage.Booster: NavBooster.IsChecked = true; break;
             case DashboardPage.Limiter: NavLimiter.IsChecked = true; break;
             case DashboardPage.Settings: NavSettings.IsChecked = true; break;
             default: NavStats.IsChecked = true; break;
@@ -306,6 +310,7 @@ public partial class AppWindow : Window
         else if (ReferenceEquals(sender, NavSecurity)) Navigate(DashboardPage.Security);
         else if (ReferenceEquals(sender, NavSpeed)) Navigate(DashboardPage.Speed);
         else if (ReferenceEquals(sender, NavDoctor)) Navigate(DashboardPage.Doctor);
+        else if (ReferenceEquals(sender, NavBooster)) Navigate(DashboardPage.Booster);
         else if (ReferenceEquals(sender, NavLimiter)) Navigate(DashboardPage.Limiter);
         else if (ReferenceEquals(sender, NavSettings)) Navigate(DashboardPage.Settings);
         else Navigate(DashboardPage.Stats);

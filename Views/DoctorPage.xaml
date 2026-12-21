@@ -39,11 +39,22 @@
                             <Border x:Name="GradeBadge" DockPanel.Dock="Right" Padding="10,4" CornerRadius="10" Background="#2210B981" VerticalAlignment="Center">
                                 <TextBlock x:Name="GradeText" Text="—" FontSize="13" FontWeight="ExtraBold" Foreground="#10B981" />
                             </Border>
-                            <TextBlock x:Name="RootTitleText" FontSize="20" FontWeight="Bold" Foreground="{DynamicResource TextPrimary}"
-                                       Text="{Binding [doc_ready_title], Source={x:Static svc:Loc.Instance}}" TextWrapping="Wrap" Margin="0,0,10,0" />
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,10,0">
+                                <TextBlock x:Name="RootTitleText" FontSize="19" FontWeight="Bold" Foreground="{DynamicResource TextPrimary}"
+                                           Text="{Binding [doc_ready_title], Source={x:Static svc:Loc.Instance}}" TextWrapping="Wrap" />
+                                <v:InfoTip Title="Tanqidiy Baholash Mezonlari"
+                                           Text="A+ (95+) faqat: Ping &lt;35 ms, 0% yo'qotish, Jitter &lt;10 ms, real tezlik 100+ Mbit/s va Bufferbloat yo'q bo'lganda beriladi. Har bir haqiqiy kamchilik ballni ochiq pasaytiradi." />
+                            </StackPanel>
                         </DockPanel>
-                        <TextBlock x:Name="RootDetailText" FontSize="12.5" Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap" Margin="0,0,0,12"
+                        <TextBlock x:Name="RootDetailText" FontSize="12.5" Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap" Margin="0,0,0,8"
                                    Text="{Binding [doc_ready_desc], Source={x:Static svc:Loc.Instance}}" />
+                        <Border x:Name="ProblemsBox" Visibility="Collapsed" Padding="11,8" Margin="0,0,0,8" CornerRadius="9"
+                                Background="#1CF59E0B" BorderBrush="#66F59E0B" BorderThickness="1">
+                            <StackPanel>
+                                <TextBlock Text="⚠ Kuzatilayotgan real muammolar:" FontSize="11.5" FontWeight="Bold" Foreground="#F59E0B" Margin="0,0,0,4" />
+                                <TextBlock x:Name="ProblemsListText" FontSize="11.5" Foreground="{DynamicResource TextPrimary}" TextWrapping="Wrap" LineHeight="18" />
+                            </StackPanel>
+                        </Border>
                         <TextBlock x:Name="ActionFeedbackText" FontSize="11.5" FontWeight="SemiBold" Foreground="#38BDF8" TextWrapping="Wrap" Visibility="Collapsed" />
                     </StackPanel>
                 </Grid>
@@ -113,7 +124,10 @@
 
                 <Border Grid.Column="0" Style="{StaticResource CardPanel}" Margin="0,0,10,0" Padding="16">
                     <StackPanel>
-                        <TextBlock Style="{StaticResource CardTitle}" Margin="0,0,0,8" Text="🌐 DNS Serverlar Tezligi" />
+                        <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
+                            <TextBlock Style="{StaticResource CardTitle}" Margin="0" Text="🌐 DNS Serverlar Tezligi" />
+                            <v:InfoTip Title="DNS (Domain Name System)" Text="Sayt nomini (masalan youtube.com) IP manzilga aylantiruvchi telefon kitobchasi. DNS qancha tez bo'lsa (ms past), saytlar shuncha tez ochiladi." />
+                        </StackPanel>
                         <ItemsControl x:Name="DnsBenchList" Focusable="False" Margin="0,0,0,8">
                             <ItemsControl.ItemTemplate>
                                 <DataTemplate>
@@ -133,7 +147,10 @@
 
                 <Border Grid.Column="1" Style="{StaticResource CardPanel}" Padding="16">
                     <StackPanel>
-                        <TextBlock Style="{StaticResource CardTitle}" Margin="0,0,0,8" Text="📡 Jonli Multi-Ping &amp; Paket Yo'qotish" />
+                        <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
+                            <TextBlock Style="{StaticResource CardTitle}" Margin="0" Text="📡 Jonli Multi-Ping &amp; Paket Yo'qotish" />
+                            <v:InfoTip Title="Ping, Jitter va Packet Loss" Text="Ping — serverga borib qaytish vaqti (ms). Jitter — pingning tebranishi. Packet Loss — yo'lda yo'qolgan paketlar %. 0% dan yuqori loss qo'ng'iroq va o'yinlarda uzilish beradi." />
+                        </StackPanel>
                         <v:MultiPingStripControl x:Name="DoctorPingStrip" Height="112" />
                         <TextBlock x:Name="GatewayDetailText" Style="{StaticResource Hint}" Margin="0,10,0,0" TextWrapping="Wrap" />
                     </StackPanel>
@@ -150,8 +167,11 @@
                             <Button Style="{StaticResource PillButton}" Padding="9,5" FontSize="11" Margin="0,0,6,0" Tag="149.154.167.50" Click="OnQuickTraceTarget" Content="Telegram" />
                             <Button x:Name="TraceRunBtn" Style="{StaticResource PillButton}" Padding="12,5" FontSize="11.5" Click="OnRunTraceClick" Content="Traceroute" />
                         </StackPanel>
-                        <TextBlock Style="{StaticResource CardTitle}" Margin="0" VerticalAlignment="Center"
-                                   Text="🧭 Vizual Marshrut (Multi-Hop Traceroute)" />
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <TextBlock Style="{StaticResource CardTitle}" Margin="0" VerticalAlignment="Center"
+                                       Text="🧭 Vizual Marshrut (Multi-Hop Traceroute)" />
+                            <v:InfoTip Title="Traceroute (Marshrut izlash)" Text="Paketingiz kompyuteringizdan router, provayder va xalqaro tugunlar orqali yakuniy servergacha qaysi nuqtada kechikayotganini (qizil tugun) aniq ko'rsatadi." />
+                        </StackPanel>
                     </DockPanel>
                     <v:TracerouteControl x:Name="DoctorTraceroute" Height="156" />
                 </StackPanel>

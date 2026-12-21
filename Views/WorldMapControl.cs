@@ -517,26 +517,33 @@ public sealed class WorldMapControl : FrameworkElement
             dc.DrawEllipse(new SolidColorBrush(Color.FromArgb(65, col.R, col.G, col.B)), null, dst, r + 5, r + 5);
             dc.DrawEllipse(new SolidColorBrush(col), new Pen(Brushes.White, 1.5), dst, r, r);
 
-            // Har bir oqim va davlat uchun aniq "Davlat + Top Ilova / Sayt" kapsulasi (to'qnashuvsiz)
-            string flowTag = BuildShortFlowLabel(cp);
+            // Ixcham, ustma-ust tushmaydigan kapsula (zoom < 2.2x da qisqa "NL · 3", zoom >= 2.2x da "NL · 3 · YouTube")
+            string flowTag = _zoom >= 2.2 ? BuildShortFlowLabel(cp) : "";
             string badgeTxt = cp.Blocked
                 ? $"⛔ {cp.Code}" + (string.IsNullOrEmpty(flowTag) ? "" : $" · {flowTag}")
-                : $"{cp.Code} ({cp.ConnectionCount})" + (string.IsNullOrEmpty(flowTag) ? "" : $" · {flowTag}");
+                : $"{cp.Code} · {cp.ConnectionCount}" + (string.IsNullOrEmpty(flowTag) ? "" : $" · {flowTag}");
 
-            var bft = MakeText(badgeTxt, 10.0, Brushes.White, true, dpi);
-            double bw = bft.Width + 12, bh = bft.Height + 5;
-            Point labelPos = PlaceWithoutOverlap(new Point(dst.X + 10, dst.Y - bh / 2), bw, bh, w, h, placedLabels);
+            var bft = MakeText(badgeTxt, 9.8, Brushes.White, true, dpi);
+            double bw = bft.Width + 10, bh = bft.Height + 4;
+            Point labelPos = PlaceWithoutOverlapRadial(dst, bw, bh, w, h, placedLabels);
             var pillRect = new Rect(labelPos.X, labelPos.Y, bw, bh);
             placedLabels.Add(pillRect);
 
+            // Agar yorliq pindan uzoqroqqa siljigan bo'lsa, ingichka yo'naltiruvchi chiziq (leader line) chizamiz
+            Point pillCenter = new(pillRect.X + bw / 2, pillRect.Y + bh / 2);
+            if ((pillCenter - dst).Length > bw * 0.55 + 14)
+            {
+                dc.DrawLine(new Pen(new SolidColorBrush(Color.FromArgb(145, col.R, col.G, col.B)), 1.0) { DashStyle = DashStyles.Dot }, dst, pillCenter);
+            }
+
             Brush pillBg = new SolidColorBrush(cp.Blocked
-                ? Color.FromArgb(228, 185, 28, 28)
+                ? Color.FromArgb(232, 185, 28, 28)
                 : (isHov || isSel)
-                    ? Color.FromArgb(240, 15, 23, 42)
-                    : (dark ? Color.FromArgb(212, 15, 23, 42) : Color.FromArgb(220, 15, 23, 42)));
-            Pen pillPen = new(new SolidColorBrush(isSel ? Color.FromRgb(0xFB, 0xBF, 0x24) : col), isSel ? 1.5 : 1.0);
+                    ? Color.FromArgb(245, 15, 23, 42)
+                    : Color.FromArgb(218, 15, 23, 42));
+            Pen pillPen = new(new SolidColorBrush(isSel ? Color.FromRgb(0xFB, 0xBF, 0x24) : col), isSel ? 1.6 : 1.0);
             dc.DrawRoundedRectangle(pillBg, pillPen, pillRect, 6, 6);
-            dc.DrawText(bft, new Point(pillRect.X + 6, pillRect.Y + 2.5));
+            dc.DrawText(bft, new Point(pillRect.X + 5, pillRect.Y + 2));
         }
 
         // 6. Sichqoncha ustida turgan davlat uchun batafsil suzuvchi glass Tooltip (Ilova -> Sayt ro'yxati)
@@ -547,13 +554,17 @@ public sealed class WorldMapControl : FrameworkElement
 
         // 7. Pastki o'ng burchakda Zoom / Boshqaruv yordamchisi
         string zHint = _zoom > 1.02
-            ? $"Zoom {_zoom:0.0}x · 2x klik: 1x · Chap klik: Oqimlar · O'ng klik: Blok"
-            : "G'ildirak: Zoom · Sudrash: Pan · Chap klik: Oqimlar · O'ng klik: Blok";
+            ? $"Zoom {_zoom:0.0}x · 2x klik: 1x · Chap klik: O'ng panel · O'ng klik: Blok"
+            : "G'ildirak: Zoom · Sudrash: Pan · Chap klik: O'ng panel · O'ng klik: Blok";
         var zft = MakeText(zHint, 9.5, new SolidColorBrush(dark ? Color.FromArgb(185, 203, 213, 225) : Color.FromArgb(190, 51, 65, 85)), false, dpi);
         var hintBg = new SolidColorBrush(dark ? Color.FromArgb(160, 15, 23, 42) : Color.FromArgb(185, 255, 255, 255));
         dc.DrawRoundedRectangle(hintBg, null, new Rect(w - zft.Width - 20, h - zft.Height - 10, zft.Width + 12, zft.Height + 4), 5, 5);
         dc.DrawText(zft, new Point(w - zft.Width - 14, h - zft.Height - 8));
     }
+
+    private static string CleanAppLabel(string app) =>
+        string.IsNullOrWhiteSpace(app) || app.Equals("System Idle", StringComparison.OrdinalIgnoreCase) || app.Equals("Idle", StringComparison.OrdinalIgnoreCase)
+            ? "Tizim" : app;
 
     private static string BuildShortFlowLabel(GeoCountryPoint cp)
     {
@@ -561,34 +572,35 @@ public sealed class WorldMapControl : FrameworkElement
         {
             var top = cp.Flows[0];
             string target = !string.IsNullOrWhiteSpace(top.Platform) ? top.Platform : top.Site;
-            if (target.Length > 18) target = target[..17] + "…";
-            return $"{top.App} → {target}";
+            if (target.Length > 14) target = target[..13] + "…";
+            return $"{CleanAppLabel(top.App)} → {target}";
         }
         if (cp.Sites is { Count: > 0 }) return cp.Sites[0];
-        if (cp.Apps is { Count: > 0 }) return cp.Apps[0];
+        if (cp.Apps is { Count: > 0 }) return CleanAppLabel(cp.Apps[0]);
         return "";
     }
 
-    private static Point PlaceWithoutOverlap(Point ideal, double bw, double bh, double w, double h, List<Rect> placed)
+    private static Point PlaceWithoutOverlapRadial(Point anchor, double bw, double bh, double w, double h, List<Rect> placed)
     {
-        Point[] candidates =
+        // 3 ta halqada 12 ta burchak bo'yicha to'qnashuvsiz joy qidiradi (Yevropa zich joylashganda ham 0 ustma-ust!)
+        double[] radii = { 16, 36, 58, 82, 108 };
+        double[] anglesDeg = { -20, -55, 20, -145, 55, 145, -90, 90, 0, 180, -120, 120 };
+        foreach (double r in radii)
         {
-            ideal,
-            new(ideal.X, ideal.Y - bh - 4),
-            new(ideal.X, ideal.Y + bh + 4),
-            new(ideal.X - bw - 20, ideal.Y),
-            new(ideal.X - bw - 20, ideal.Y - bh - 4),
-            new(ideal.X - bw / 2, ideal.Y - bh - 12),
-            new(ideal.X - bw / 2, ideal.Y + bh + 10)
-        };
-        foreach (var c in candidates)
-        {
-            double x = Math.Clamp(c.X, 6, Math.Max(6, w - bw - 6));
-            double y = Math.Clamp(c.Y, 6, Math.Max(6, h - bh - 26));
-            var r = new Rect(x, y, bw, bh);
-            if (!placed.Any(p => p.IntersectsWith(r))) return new Point(x, y);
+            foreach (double deg in anglesDeg)
+            {
+                double rad = deg * Math.PI / 180.0;
+                double cx = anchor.X + Math.Cos(rad) * (r + bw * 0.35);
+                double cy = anchor.Y + Math.Sin(rad) * (r + bh * 0.45);
+                double x = Math.Clamp(cx - bw / 2, 6, Math.Max(6, w - bw - 6));
+                double y = Math.Clamp(cy - bh / 2, 6, Math.Max(6, h - bh - 26));
+                var rect = new Rect(x, y, bw, bh);
+                var padded = new Rect(x - 3, y - 3, bw + 6, bh + 6);
+                if (!placed.Any(p => p.IntersectsWith(padded)))
+                    return new Point(x, y);
+            }
         }
-        return new Point(Math.Clamp(ideal.X, 6, Math.Max(6, w - bw - 6)), Math.Clamp(ideal.Y, 6, Math.Max(6, h - bh - 26)));
+        return new Point(Math.Clamp(anchor.X + 10, 6, Math.Max(6, w - bw - 6)), Math.Clamp(anchor.Y - bh / 2, 6, Math.Max(6, h - bh - 26)));
     }
 
     private void DrawHoverTooltip(DrawingContext dc, double w, double h, double dpi, Dictionary<string, GeoCountryPoint> activeByCode)

@@ -54,6 +54,7 @@ public partial class CommandPaletteOverlay : UserControl
             new(Loc.T("nav_security"), "Page", "\uE909", "security kiber geo map xarita night watch anomaly automation", () => _owner?.Navigate(DashboardPage.Security)),
             new(Loc.T("nav_speed"), "Page", "\uE774", "speed tezlik ping game server", () => _owner?.Navigate(DashboardPage.Speed)),
             new(Loc.T("nav_doctor"), "Page", "\uE9D9", "doctor net.doctor shifokor diagnoz repair tuzatish dns flush traceroute", () => _owner?.Navigate(DashboardPage.Doctor)),
+            new(Loc.T("nav_booster"), "Page", "\uE945", "booster net.booster turbo tezlashtirish kuchaytirish multi stream download focus", () => _owner?.Navigate(DashboardPage.Booster)),
             new(Loc.T("nav_limiter"), "Page", "\uE72E", "limiter netlimiter cheklov", () => _owner?.Navigate(DashboardPage.Limiter)),
             new(Loc.T("nav_settings"), "Page", "\uE713", "settings sozlamalar", () => _owner?.Navigate(DashboardPage.Settings)),
 

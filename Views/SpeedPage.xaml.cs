@@ -81,6 +81,14 @@ public partial class SpeedPage : UserControl
     {
         InitializeComponent();
         _http.DefaultRequestHeaders.UserAgent.ParseAdd("NetMeter/1.4");
+        Gauge.GaugeStyle = _app.Settings.GaugeStyle;
+        SyncGaugeStyleRadios(_app.Settings.GaugeStyle);
+        Gauge.StyleCycled += st =>
+        {
+            _app.Settings.GaugeStyle = st;
+            _app.Settings.Commit();
+            SyncGaugeStyleRadios(st);
+        };
         _multiPingTimer.Tick += async (_, _) =>
         {
             var list = await _multiPing.ProbeOnceAsync();
@@ -808,5 +816,26 @@ public partial class SpeedPage : UserControl
     {
         _app.Settings.AutoReconnectEnabled = AutoReconnectToggle.IsChecked == true;
         _app.Settings.Commit();
+    }
+
+    private void SyncGaugeStyleRadios(SpeedGaugeStyle st)
+    {
+        if (GsCyber == null) return;
+        GsCyber.IsChecked = st == SpeedGaugeStyle.CyberNeon;
+        GsSport.IsChecked = st == SpeedGaugeStyle.SportCockpit;
+        GsLiquid.IsChecked = st == SpeedGaugeStyle.LiquidGlass;
+        GsMinimal.IsChecked = st == SpeedGaugeStyle.MinimalRing;
+        GsMatrix.IsChecked = st == SpeedGaugeStyle.DigitalMatrix;
+    }
+
+    private void OnGaugeStyleChecked(object sender, RoutedEventArgs e)
+    {
+        if (sender is RadioButton { IsChecked: true, Tag: string tag } && Enum.TryParse<SpeedGaugeStyle>(tag, out var st))
+        {
+            if (Gauge.GaugeStyle == st) return;
+            Gauge.GaugeStyle = st;
+            _app.Settings.GaugeStyle = st;
+            _app.Settings.Commit();
+        }
     }
 }

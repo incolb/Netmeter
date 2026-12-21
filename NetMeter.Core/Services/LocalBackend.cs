@@ -725,34 +725,46 @@ public sealed class LocalBackend : ITrafficBackend
             liveApps.Add(BuildLiveEntityDto("App", r.App, path, _liveAppStates, rate.DownBps, rate.UpBps, 0, 0, blocked, limitText));
         }
 
-        // Real-vaqt platformalar jadvali
+        static bool IsNoiseEndpoint(string name)
+        {
+            if (string.IsNullOrWhiteSpace(name)) return true;
+            if (GeoFirewallService.IsPrivateIp(name)) return true;
+            if (name.StartsWith("224.") || name.StartsWith("239.") || name.StartsWith("255.")) return true;
+            // Sof IPv4 manzil bo'lsa Platforma ro'yxatini ifloslantirmasin
+            if (System.Net.IPAddress.TryParse(name, out _)) return true;
+            return false;
+        }
+
+        // Real-vaqt platformalar jadvali (multicast / lokal / xom IP larsiz toza!)
         var platTodayMap = platforms.ToDictionary(p => p.Name, StringComparer.OrdinalIgnoreCase);
         var seenPlats = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var livePlatforms = new List<LiveEntityRowDto>(platforms.Count + _livePlatformStates.Count);
         foreach (var p in platforms)
         {
+            if (IsNoiseEndpoint(p.Name)) continue;
             seenPlats.Add(p.Name);
             string? dom = PlatformCatalog.DomainOf(p.Name);
             livePlatforms.Add(BuildLiveEntityDto("Platform", p.Name, dom, _livePlatformStates, 0, 0, p.Down, p.Up, false, ""));
         }
         foreach (var kv in _livePlatformStates)
         {
-            if (!seenPlats.Add(kv.Key)) continue;
+            if (IsNoiseEndpoint(kv.Key) || !seenPlats.Add(kv.Key)) continue;
             string? dom = PlatformCatalog.DomainOf(kv.Key);
             livePlatforms.Add(BuildLiveEntityDto("Platform", kv.Key, dom, _livePlatformStates, 0, 0, 0, 0, false, ""));
         }
 
-        // Real-vaqt saytlar jadvali (top 100 eng faol/sarfli)
+        // Real-vaqt saytlar jadvali (top 100 eng faol/sarfli, lokal/multicast IP larsiz)
         var seenSiteNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var liveSites = new List<LiveEntityRowDto>(Math.Min(100, sites.Count + _liveSiteStates.Count));
-        foreach (var s in sites.Take(100))
+        foreach (var s in sites.Take(120))
         {
+            if (IsNoiseEndpoint(s.Name)) continue;
             seenSiteNames.Add(s.Name);
             liveSites.Add(BuildLiveEntityDto("Site", s.Name, s.Name, _liveSiteStates, 0, 0, s.Down, s.Up, false, ""));
         }
         foreach (var kv in _liveSiteStates)
         {
-            if (!seenSiteNames.Add(kv.Key)) continue;
+            if (IsNoiseEndpoint(kv.Key) || !seenSiteNames.Add(kv.Key)) continue;
             liveSites.Add(BuildLiveEntityDto("Site", kv.Key, kv.Key, _liveSiteStates, 0, 0, 0, 0, false, ""));
         }
 

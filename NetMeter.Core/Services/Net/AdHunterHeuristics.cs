@@ -22,11 +22,12 @@ public static class AdHunterHeuristics
     // Oddiy ishonchli xizmatlar uchun noto'g'ri bloklanishni (false-positive) oldini oluvchi himoya ro'yxati
     private static readonly HashSet<string> SafeParents = new(StringComparer.OrdinalIgnoreCase)
     {
-        "google.com", "googleapis.com", "gstatic.com", "googleusercontent.com", "youtube.com",
-        "ytimg.com", "googlevideo.com", "github.com", "githubusercontent.com", "githubassets.com",
+        "google.com", "google.uz", "google.ru", "googleapis.com", "gstatic.com", "googleusercontent.com",
+        "youtube.com", "youtu.be", "youtube-nocookie.com", "ytimg.com", "googlevideo.com", "ggpht.com",
+        "github.com", "githubusercontent.com", "githubassets.com", "gitlab.com",
         "microsoft.com", "windowsupdate.com", "windows.com", "live.com", "office.com", "office365.com",
         "msftconnecttest.com", "msedge.net", "bing.com", "apple.com", "icloud.com", "mzstatic.com",
-        "telegram.org", "t.me", "telesco.pe", "whatsapp.com", "whatsapp.net", "discord.com",
+        "telegram.org", "t.me", "telesco.pe", "tdesktop.com", "whatsapp.com", "whatsapp.net", "discord.com",
         "discordapp.com", "discordapp.net", "discord.gg", "cloudflare.com", "chatgpt.com", "openai.com",
         "oaistatic.com", "anthropic.com", "claude.ai", "wikipedia.org", "wikimedia.org",
         "stackoverflow.com", "stackexchange.com", "steamcommunity.com", "steampowered.com",
@@ -34,10 +35,12 @@ public static class AdHunterHeuristics
         "yandex.ru", "yandex.com", "yandex.uz", "ya.ru", "yastatic.net", "mds.yandex.net",
         "mail.ru", "vk.com", "vk.me", "userapi.com", "mycdn.me", "ok.ru", "zoom.us", "spotify.com",
         "scdn.co", "netflix.com", "nflxvideo.net", "twitch.tv", "ttvnw.net", "jtvnw.net",
+        "autodesk.com", "adobe.com", "figma.com", "notion.so", "canva.com", "dropbox.com", "linkedin.com",
         "amazonaws.com", "cloudfront.net", "akamaized.net", "fastly.net", "azureedge.net",
         "nuget.org", "npmjs.org", "pypi.org", "python.org", "dotnet.microsoft.com",
         "gov.uz", "edu.uz", "payme.uz", "click.uz", "uzum.uz", "uzum.market", "uztelecom.uz",
-        "beeline.uz", "ucell.uz", "mobi.uz", "humo.uz", "uzcard.uz", "my.gov.uz", "soliq.uz"
+        "beeline.uz", "ucell.uz", "mobi.uz", "humo.uz", "uzcard.uz", "my.gov.uz", "soliq.uz",
+        "kun.uz", "daryo.uz", "gazeta.uz", "olx.uz"
     };
 
     // Strict va Terminator rejimlarida aniq reklama/RTB/SSP subdomen nomlari
@@ -272,6 +275,53 @@ public static class AdHunterHeuristics
             {
                 if (lbl.Contains(tok, StringComparison.OrdinalIgnoreCase))
                     return new HunterVerdict(true, 92, $"AntiPorn:Token({tok})");
+            }
+        }
+        return new HunterVerdict(false, 0, "");
+    }
+
+    // -------- Qimor, Bukmeker, Kazino & Firibgarlik (Gambling & Scam) Zero-Day Evristikasi --------
+
+    private static readonly HashSet<string> GamblingTlds = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "bet", "casino", "poker", "lotto", "bingo"
+    };
+
+    private static readonly string[] GamblingAndScamTokens =
+    {
+        "1xbet", "mostbet", "melbet", "linebet", "pin-up", "pinup", "parimatch", "fonbet",
+        "winline", "betwinner", "bet365", "betboom", "olimpbet", "ligastavok", "marathonbet",
+        "betcity", "favbet", "leonbet", "1win", "vavada", "azino777", "azino888", "vulkan",
+        "vulcan", "joycasino", "casinox", "casino-x", "roxcasino", "freshcasino", "solcasino",
+        "jetcasino", "playfortuna", "booi", "pokerstars", "ggpoker", "partypoker", "pokerdom",
+        "888casino", "888sport", "unibet", "bwin", "williamhill", "ladbrokes", "paddypower",
+        "draftkings", "fanduel", "bcgame", "roobet", "rollbit", "duelbits", "csgoroll",
+        "csgoempire", "hellcase", "forcedrop", "casedrop", "skinclub", "key-drop",
+        "kazino", "casino", "bukmeker", "stavka", "stavki", "jackpot", "roulette", "ruletka",
+        "freespins", "superslot", "vulkanslot", "slots777", "gambling", "sportsbook",
+        "phishing", "freerobux", "free-vbucks", "claim-airdrop", "wallet-verify", "seedphrase"
+    };
+
+    /// <summary>Qimor, bukmeker, kazino va firibgar/shubhali saytlarni zero-day (ko'zgu domenlar) bo'yicha aniqlaydi.</summary>
+    public static HunterVerdict AnalyzeGamblingAndScam(string normalizedDomain)
+    {
+        if (string.IsNullOrEmpty(normalizedDomain) || IsSafeParent(normalizedDomain))
+            return new HunterVerdict(false, 0, "");
+
+        string[] labels = normalizedDomain.Split('.', StringSplitOptions.RemoveEmptyEntries);
+        if (labels.Length < 2) return new HunterVerdict(false, 0, "");
+
+        string tld = labels[^1];
+        if (GamblingTlds.Contains(tld))
+            return new HunterVerdict(true, 96, $"Gambling:TLD(.{tld})");
+
+        for (int i = 0; i < labels.Length - 1; i++)
+        {
+            string lbl = labels[i];
+            foreach (string tok in GamblingAndScamTokens)
+            {
+                if (lbl.Contains(tok, StringComparison.OrdinalIgnoreCase))
+                    return new HunterVerdict(true, 94, $"GamblingScam:{tok}");
             }
         }
         return new HunterVerdict(false, 0, "");

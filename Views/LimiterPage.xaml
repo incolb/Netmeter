@@ -19,8 +19,8 @@
     </UserControl.Resources>
     <Grid>
         <Grid.ColumnDefinitions>
-            <ColumnDefinition Width="*" />
-            <ColumnDefinition Width="340" />
+            <ColumnDefinition Width="*" MinWidth="420" />
+            <ColumnDefinition Width="346" MinWidth="320" />
         </Grid.ColumnDefinitions>
 
         <!-- Real vaqt jadvali -->
@@ -273,8 +273,8 @@
         </Grid>
 
         <!-- Tanlangan ilova uchun cheklov -->
-        <ScrollViewer Grid.Column="1" VerticalScrollBarVisibility="Auto" Padding="0,0,8,0">
-        <Border Style="{StaticResource CardPanel}" VerticalAlignment="Top" Margin="0,0,0,8">
+        <ScrollViewer Grid.Column="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="0,0,6,0">
+        <Border Style="{StaticResource CardPanel}" Padding="16" VerticalAlignment="Top" Margin="0,0,0,8">
             <StackPanel>
                 <TextBlock Style="{StaticResource Label}"
                            Text="{Binding [limiter_selected], Source={x:Static svc:Loc.Instance}}" />

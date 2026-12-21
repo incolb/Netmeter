@@ -13,7 +13,9 @@
                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                     <TextBlock Style="{StaticResource PageTitle}" VerticalAlignment="Center"
                                Text="{Binding [shield_title], Source={x:Static svc:Loc.Instance}}" />
-                    <Border Margin="12,3,0,0" Padding="10,4" CornerRadius="10"
+                    <v:InfoTip Title="DNS Qalqon va Rasmiy Platformalar Himoyasi"
+                               Text="• Kernel WinDivert — butun Windows bo'ylab reklama, qimor/bukmeker, firibgar va zararli saytlarni brauzer plaginisiz 0 ms da to'sadi.&#x0a;• YouTube, Google, Telegram, GitHub kabi rasmiy ishonchli platformalar avtomatik ravishda HECH QACHON bloklanmaydi — ularni faqat o'zingiz shaxsiy Blocklist ga kiritsangizgina bloklanadi." />
+                    <Border Margin="10,3,0,0" Padding="10,4" CornerRadius="10"
                             Background="{DynamicResource SegBg}" BorderBrush="{DynamicResource CardBorder}" BorderThickness="1"
                             VerticalAlignment="Center">
                         <StackPanel Orientation="Horizontal">

@@ -144,6 +144,10 @@
                                          Tag="&#xE9D9;" Checked="OnNavChecked"
                                          ToolTip="{Binding [nav_doctor], Source={x:Static svc:Loc.Instance}}"
                                          Content="{Binding [nav_doctor], Source={x:Static svc:Loc.Instance}}" />
+                            <RadioButton x:Name="NavBooster" Style="{StaticResource NavButton}" GroupName="nav"
+                                         Tag="&#xE945;" Checked="OnNavChecked"
+                                         ToolTip="{Binding [nav_booster], Source={x:Static svc:Loc.Instance}}"
+                                         Content="{Binding [nav_booster], Source={x:Static svc:Loc.Instance}}" />
                             <RadioButton x:Name="NavLimiter" Style="{StaticResource NavButton}" GroupName="nav"
                                          Tag="&#xE72E;" Checked="OnNavChecked"
                                          ToolTip="{Binding [nav_limiter], Source={x:Static svc:Loc.Instance}}"
@@ -181,6 +185,7 @@
                                 <ComboBoxItem Content="Ulanishlar" Tag="Connections" />
                                 <ComboBoxItem Content="DNS Qalqon" Tag="Shield" />
                                 <ComboBoxItem Content="Net.Doctor" Tag="Doctor" />
+                                <ComboBoxItem Content="Net.Booster" Tag="Booster" />
                                 <ComboBoxItem Content="Jonli jadval" Tag="LiveTable" />
                             </ComboBox>
                         </DockPanel>
