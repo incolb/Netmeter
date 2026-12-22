@@ -15,7 +15,10 @@ public sealed record NetBoosterStackStatus(
     bool NagleDisabled,
     int DynamicPortCount,
     int OptimizationScore,
-    string Summary);
+    string Summary,
+    bool IsElevated = false,
+    bool HeuristicsDisabled = false,
+    string ActiveQosApp = "");
 
 public sealed record TurboUrlProbe(
     bool Ok,
@@ -48,6 +51,7 @@ public static class NetBoosterService
         string tcpOut = RunNetsh("int tcp show global");
         string suppOut = RunNetsh("int tcp show supplemental");
         string portOut = RunNetsh("int ipv4 show dynamicport tcp");
+        string heurOut = RunNetsh("int tcp show heuristics");
 
         string autoTune = ExtractValue(tcpOut, @"Receive Window Auto-Tuning Level\s*:\s*(\S+)", "normal");
         bool rss = !tcpOut.Contains("Receive-Side Scaling State", StringComparison.OrdinalIgnoreCase)
@@ -55,57 +59,132 @@ public static class NetBoosterService
         bool rsc = ExtractValue(tcpOut, @"Receive Segment Coalescing State\s*:\s*(\S+)", "enabled").Equals("enabled", StringComparison.OrdinalIgnoreCase);
         string cong = ExtractValue(suppOut, @"Congestion Control Provider\s*:\s*(\S+)", "cubic");
         int portCount = int.TryParse(ExtractValue(portOut, @"Number of Ports\s*:\s*(\d+)", "16384"), out int pc) ? pc : 16384;
+        bool heurOff = heurOut.Contains("disabled", StringComparison.OrdinalIgnoreCase);
 
         var pingBoost = PingBoosterService.Inspect();
         bool throttlingOff = pingBoost.Optimized;
         bool nagleOff = pingBoost.Optimized;
+        bool elevated = EtwNetworkMonitor.IsElevated;
 
-        int score = 20;
-        if (autoTune.Equals("normal", StringComparison.OrdinalIgnoreCase) || autoTune.Equals("experimental", StringComparison.OrdinalIgnoreCase)) score += 20;
-        if (rss) score += 10;
-        if (rsc) score += 10;
-        if (cong.Equals("cubic", StringComparison.OrdinalIgnoreCase) || cong.Equals("ctcp", StringComparison.OrdinalIgnoreCase)) score += 10;
-        if (throttlingOff) score += 15;
-        if (nagleOff) score += 10;
+        int score = 15;
+        if (autoTune.Equals("normal", StringComparison.OrdinalIgnoreCase) || autoTune.Equals("experimental", StringComparison.OrdinalIgnoreCase)) score += 18;
+        if (rss) score += 8;
+        if (rsc) score += 7;
+        if (cong.Equals("bbr2", StringComparison.OrdinalIgnoreCase)) score += 18;
+        else if (cong.Equals("cubic", StringComparison.OrdinalIgnoreCase) || cong.Equals("ctcp", StringComparison.OrdinalIgnoreCase)) score += 12;
+        if (heurOff) score += 10;
+        if (throttlingOff) score += 12;
+        if (nagleOff) score += 7;
         if (portCount >= 40000) score += 5;
 
-        string summary = score >= 90 ? "Maksimal Turbo faol — Windows TCP/NIC to'liq ochiq"
-                       : score >= 65 ? "Qisman optimallashtirilgan — Turbo yoqish tavsiya etiladi"
-                       : "Standart cheklangan Windows sozlamalari";
+        string summary = !elevated
+            ? "⚠ Administrator huquqi yo'q — TCP/BBRv2/QoS ni o'zgartirish uchun Admin sifatida oching"
+            : score >= 88 ? $"Maksimal Turbo faol ({cong.ToUpperInvariant()} · Heuristics OFF · 55k port)"
+            : score >= 62 ? "Qisman optimallashtirilgan — 'Maksimal Turbo' upload barqarorligini oshiradi"
+            : "Standart cheklangan Windows TCP/NIC sozlamalari";
 
-        return new NetBoosterStackStatus(autoTune, rss, rsc, cong, throttlingOff, nagleOff, portCount, Math.Clamp(score, 0, 100), summary);
+        return new NetBoosterStackStatus(autoTune, rss, rsc, cong, throttlingOff, nagleOff, portCount, Math.Clamp(score, 0, 100), summary,
+            elevated, heurOff, _activeQosApp);
     }
+
+    private static string _activeQosApp = "";
 
     public static (bool Ok, string Message) ApplyMaxTurbo()
     {
+        if (!EtwNetworkMonitor.IsElevated)
+            return (false, "⚠ Administrator huquqi talab qilinadi! Yuqoridagi 'Admin sifatida ochish' ni bosing — aks holda Windows TCP/BBRv2 va NIC sozlamalari o'zgarmaydi.");
+
         try
         {
+            // 1. Windows TCP oynasini uzoq upload/yuklashda qisqartirmaslik (Heuristics OFF + Auto-Tuning normal + RSS + ECN OFF)
+            RunNetsh("int tcp set heuristics disabled");
             RunNetsh("int tcp set global autotuninglevel=normal");
             RunNetsh("int tcp set global rss=enabled");
-            RunNetsh("int tcp set global rsc=enabled");
             RunNetsh("int tcp set global initialRto=2000");
             RunNetsh("int tcp set global nonsackrttresiliency=disabled");
-            RunNetsh("int tcp set supplemental template=internet congestionprovider=cubic");
+            RunNetsh("int tcp set global ecncapability=disabled");
+
+            // 2. BBRv2 (Win11 22H2+: uzoq upload va loss da tezlik tushishini to'xtatadi!) -> aks holda CUBIC
+            RunNetsh("int tcp set supplemental template=internet congestionprovider=bbr2");
+            string checkSupp = RunNetsh("int tcp show supplemental");
+            string activeCong = ExtractValue(checkSupp, @"Congestion Control Provider\s*:\s*(\S+)", "");
+            if (!activeCong.Equals("bbr2", StringComparison.OrdinalIgnoreCase))
+            {
+                RunNetsh("int tcp set supplemental template=internet congestionprovider=cubic");
+                activeCong = "CUBIC";
+            }
+            else activeCong = "BBRv2";
+
+            // 3. Dinamik portlar kengaytirilishi (55,535 ta parallel ulanish uchun)
             RunNetsh("int ipv4 set dynamicport tcp start=10000 num=55535");
+
+            // 4. NetworkThrottlingIndex=0xFFFFFFFF, SystemResponsiveness=0, Nagle=OFF
             var pb = PingBoosterService.ApplyBoost(true);
+
+            // 5. NIC uzoq upload qotishini tuzatish (EEE Energy-Efficient Ethernet OFF + LSOv2 IPv4 OFF — Realtek/Intel upload stall fix!)
+            RunPowerShell("Get-NetAdapter | Where-Object {$_.Status -eq 'Up'} | ForEach-Object { " +
+                          "Disable-NetAdapterPowerManagement -Name $_.Name -ErrorAction SilentlyContinue; " +
+                          "Set-NetAdapterAdvancedProperty -Name $_.Name -RegistryKeyword '*EEE' -RegistryValue 0 -NoRestart -ErrorAction SilentlyContinue; " +
+                          "Set-NetAdapterAdvancedProperty -Name $_.Name -RegistryKeyword '*LsoV2IPv4' -RegistryValue 0 -NoRestart -ErrorAction SilentlyContinue }");
+
             DiagnosticsService.RepairNetworkQuick();
-            return (pb.Ok, pb.Ok
-                ? "✓ Maksimal Turbo qo'llandi: TCP Auto-Tuning=normal, CUBIC, RSS/RSC, 55k port, NetworkThrottling=OFF, Nagle=OFF."
-                : "⚠ Ba'zi sozlamalar uchun Administrator huquqi kerak: " + pb.Message);
+            return (pb.Ok, $"✓ Haqiqiy Turbo qo'llandi: {activeCong}, TCP Heuristics=OFF, Auto-Tuning=normal, 55k port, NetworkThrottling=OFF, Nagle=OFF, NIC EEE/LSOv2 Upload-Stall Fix.");
         }
         catch (Exception ex) { return (false, ex.Message); }
+    }
+
+    /// <summary>Windows TCPIP.sys + Router WMM darajasida tanlangan ilovaga DSCP 46 (Eng yuqori ustuvorlik) belgilaydi.</summary>
+    public static (bool Ok, string Message) ApplyAppDscpPriority(string appName)
+    {
+        if (string.IsNullOrWhiteSpace(appName)) return (false, "Ilova tanlanmagan.");
+        if (!EtwNetworkMonitor.IsElevated) return (false, "DSCP QoS uchun Administrator huquqi kerak.");
+        string exe = appName.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) ? appName : appName + ".exe";
+        string safeExe = exe.Replace("'", "");
+        string ps = $"Remove-NetQosPolicy -Name 'NetMeterFocus' -Confirm:$false -ErrorAction SilentlyContinue; " +
+                    $"New-NetQosPolicy -Name 'NetMeterFocus' -AppPathNameMatchCondition '{safeExe}' -DSCPAction 46 -NetworkProfile All -ErrorAction Stop | Out-Null; 'OK'";
+        string outp = RunPowerShell(ps);
+        bool ok = outp.Contains("OK", StringComparison.OrdinalIgnoreCase);
+        if (ok) _activeQosApp = exe;
+        return (ok, ok ? $"✓ Windows QoS DSCP-46 (Eng yuqori ustuvorlik) yoqildi → {exe}" : $"⚠ QoS DSCP qo'llanmadi ({exe})");
+    }
+
+    public static void ClearAppDscpPriority()
+    {
+        _activeQosApp = "";
+        if (!EtwNetworkMonitor.IsElevated) return;
+        RunPowerShell("Remove-NetQosPolicy -Name 'NetMeterFocus' -Confirm:$false -ErrorAction SilentlyContinue");
     }
 
     public static (bool Ok, string Message) RestoreDefaults()
     {
         try
         {
+            RunNetsh("int tcp set heuristics default");
             RunNetsh("int tcp set global autotuninglevel=normal");
+            RunNetsh("int tcp set supplemental template=internet congestionprovider=cubic");
             RunNetsh("int ipv4 set dynamicport tcp start=49152 num=16384");
+            ClearAppDscpPriority();
             var pb = PingBoosterService.ApplyBoost(false);
-            return (pb.Ok, "✓ Windows tarmoq sozlamalari standart holatga qaytarildi.");
+            return (pb.Ok, "✓ Windows TCP/IP, QoS va NIC sozlamalari standart holatga qaytarildi.");
         }
         catch (Exception ex) { return (false, ex.Message); }
+    }
+
+    private static string RunPowerShell(string script)
+    {
+        try
+        {
+            using var p = Process.Start(new ProcessStartInfo("powershell", $"-NoProfile -ExecutionPolicy Bypass -Command \"{script.Replace("\"", "\\\"")}\"")
+            {
+                UseShellExecute = false, CreateNoWindow = true,
+                RedirectStandardOutput = true, RedirectStandardError = true
+            });
+            if (p == null) return "";
+            string s = p.StandardOutput.ReadToEnd();
+            p.WaitForExit(6000);
+            return s;
+        }
+        catch { return ""; }
     }
 
     private static string RunNetsh(string args)

@@ -117,6 +117,7 @@ public partial class DoctorPage : UserControl
     }
 
     private void OnRunFullDoctorClick(object sender, RoutedEventArgs e) => _ = RunFullDoctorAsync();
+    private void OnOpenBoosterClick(object sender, RoutedEventArgs e) => (Window.GetWindow(this) as AppWindow)?.Navigate(DashboardPage.Booster);
 
     private async Task RunFullDoctorAsync()
     {
@@ -124,7 +125,9 @@ public partial class DoctorPage : UserControl
         _running = true;
         RunFullBtn.IsEnabled = false;
         RootTitleText.Text = Loc.T("doc_scanning");
-        RootDetailText.Text = "Adapter → Router → DNS → Internet/TCP → Xavfsizlik → Optimizatsiya...";
+        RootDetailText.Text = "1/7 Adapter → Router → DNS → 8x Ping → ↓/↑ Tezlik & Bufferbloat → MTU → Xavfsizlik...";
+        ScanProgressBar.Visibility = Visibility.Visible;
+        ScanProgressBar.Value = 8;
         DoctorRing.SetState(50, "...", "SCAN", Color.FromRgb(0x38, 0xBD, 0xF8), Color.FromRgb(0xA8, 0x55, 0xF7));
         try
         {
@@ -132,8 +135,25 @@ public partial class DoctorPage : UserControl
             bool ks = snap?.KillSwitch ?? _app.Settings.KillSwitch;
             bool wd = snap?.WinDivertActive ?? false;
             var conns = await Task.Run(() => _app.Backend.GetConnections());
-            var rep = await DiagnosticsService.RunFullDoctorAsync(ks, wd, conns);
+            var rep = await DiagnosticsService.RunFullDoctorAsync(ks, wd, conns, default, (pct, msg) =>
+            {
+                Dispatcher.BeginInvoke(() =>
+                {
+                    ScanProgressBar.Value = pct;
+                    RootDetailText.Text = msg;
+                });
+            });
             _lastReport = rep;
+            ScanProgressBar.Visibility = Visibility.Collapsed;
+            DoctorKpiStrip.Visibility = Visibility.Visible;
+            DocKpiPing.Text = rep.InternetPingMs > 0 ? $"{rep.InternetPingMs} ms" : "—";
+            DocKpiLoss.Text = $"{rep.InternetLossPct}%";
+            DocKpiLoss.Foreground = new SolidColorBrush(rep.InternetLossPct > 0 ? Color.FromRgb(0xF4, 0x3F, 0x5E) : Color.FromRgb(0x10, 0xB9, 0x81));
+            DocKpiDown.Text = rep.MeasuredDownMbps > 0 ? $"{rep.MeasuredDownMbps:0.#} Mb/s" : "—";
+            DocKpiUp.Text = rep.MeasuredUpMbps > 0 ? $"{rep.MeasuredUpMbps:0.#} Mb/s" : "—";
+            DocKpiBloat.Text = $"+{rep.BufferbloatDeltaMs} ms";
+            DocKpiBloat.Foreground = new SolidColorBrush(rep.BufferbloatDeltaMs >= 35 ? Color.FromRgb(0xF5, 0x9E, 0x0B) : Color.FromRgb(0x10, 0xB9, 0x81));
+            DocKpiMtu.Text = $"{rep.PathMtuBytes} B";
 
             Color c1 = rep.HealthScore >= 85 ? Color.FromRgb(0x10, 0xB9, 0x81) : rep.HealthScore >= 60 ? Color.FromRgb(0xF5, 0x9E, 0x0B) : Color.FromRgb(0xEF, 0x44, 0x44);
             Color c2 = rep.HealthScore >= 85 ? Color.FromRgb(0x38, 0xBD, 0xF8) : Color.FromRgb(0xFB, 0x92, 0x3C);

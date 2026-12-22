@@ -78,9 +78,11 @@ public partial class HomePage : UserControl
         {
             score = _lastHealth.Score;
             grade = _lastHealth.Grade;
+            string wifiPart = _lastHealth.WifiSignalPercent >= 0 ? $" · Wi-Fi {_lastHealth.WifiSignalPercent}%" : "";
+            string tlsPart = _lastHealth.TlsConnectMs > 0 ? $" · TLS {_lastHealth.TlsConnectMs}ms" : "";
             healthSub = !_lastHealth.IsOnline
-                ? "✕ Internet uzilgan (1.1.1.1 / DNS javob yo'q)"
-                : $"Ping: {(_lastHealth.AvgPingMs > 0 ? $"{_lastHealth.AvgPingMs} ms" : "—")} · Loss: {_lastHealth.PacketLossPercent}% · Jitter: {_lastHealth.JitterMs} ms · DNS: {(_lastHealth.DnsMs > 0 ? $"{_lastHealth.DnsMs} ms" : "—")}";
+                ? "✕ Internet uzilgan (1.1.1.1 / HTTPS / DNS javob yo'q)"
+                : $"Ping: {(_lastHealth.AvgPingMs > 0 ? $"{_lastHealth.AvgPingMs}ms" : "—")}{tlsPart} · Loss: {_lastHealth.PacketLossPercent}% · Jitter: {_lastHealth.JitterMs}ms · DNS: {(_lastHealth.DnsMs > 0 ? $"{_lastHealth.DnsMs}ms" : "—")}{wifiPart}";
         }
         else
         {

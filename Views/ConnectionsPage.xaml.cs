@@ -11,7 +11,7 @@ using TrafficMonitor.Services.Net;
 
 namespace TrafficMonitor.Views;
 
-public sealed class ConnectionRowView
+public sealed class ConnectionRowView : System.ComponentModel.INotifyPropertyChanged
 {
     private static readonly Brush EstablishedBrush = Freeze(Color.FromRgb(0x34, 0xD3, 0x99));
     private static readonly Brush WaitingBrush = Freeze(Color.FromRgb(0xFB, 0xBF, 0x24));
@@ -25,6 +25,9 @@ public sealed class ConnectionRowView
         return b;
     }
 
+    private ImageSource? _icon;
+    public event System.ComponentModel.PropertyChangedEventHandler? PropertyChanged;
+
     public ActiveConnection Raw { get; }
     public string Protocol => Raw.Protocol;
     public string ProcessName => Raw.ProcessName;
@@ -33,6 +36,14 @@ public sealed class ConnectionRowView
     public string RemoteEndpoint => Raw.RemotePort > 0 ? $"{Raw.RemoteAddress}:{Raw.RemotePort}" : Raw.RemoteAddress;
     public string State => Raw.State;
     public bool CanClose => Raw.Protocol == "TCP" && !string.Equals(Raw.State, "LISTEN", StringComparison.OrdinalIgnoreCase);
+    public string Letter => ProcessName.Length > 0 ? ProcessName[..1].ToUpperInvariant() : "?";
+    public string AvatarColor => AvatarPalette.ColorFor(ProcessName);
+    public bool NoIcon => _icon == null;
+    public ImageSource? Icon
+    {
+        get => _icon;
+        set { _icon = value; PropertyChanged?.Invoke(this, new(nameof(Icon))); PropertyChanged?.Invoke(this, new(nameof(NoIcon))); }
+    }
 
     public Brush StateBrush => Raw.State switch
     {
@@ -42,7 +53,25 @@ public sealed class ConnectionRowView
         _ => NeutralBrush
     };
 
-    public ConnectionRowView(ActiveConnection raw) => Raw = raw;
+    public ConnectionRowView(ActiveConnection raw)
+    {
+        Raw = raw;
+        var ic = AppInfoCache.Instance.Icon(raw.ProcessName, null);
+        if (ic != null) _icon = ic;
+        else
+        {
+            string? dom = IconRules.ResolveDomainForEntity(raw.ProcessName);
+            _icon = SiteIconService.Instance.TryGet(dom);
+            if (_icon == null && !string.IsNullOrEmpty(dom))
+            {
+                _ = Task.Run(async () =>
+                {
+                    var fetched = await SiteIconService.Instance.GetAsync(dom, allowNetwork: true).ConfigureAwait(false);
+                    if (fetched != null) Application.Current?.Dispatcher.BeginInvoke(() => Icon = fetched);
+                });
+            }
+        }
+    }
 }
 
 public partial class ConnectionsPage : UserControl

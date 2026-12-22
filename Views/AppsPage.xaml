@@ -16,8 +16,12 @@
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
 
-        <TextBlock Grid.Row="0" Style="{StaticResource PageTitle}" Margin="0,0,0,12"
-                   Text="{Binding [apps_title], Source={x:Static svc:Loc.Instance}}" />
+        <StackPanel Grid.Row="0" Orientation="Horizontal" Margin="0,0,0,12" VerticalAlignment="Center">
+            <TextBlock Style="{StaticResource PageTitle}" VerticalAlignment="Center"
+                       Text="{Binding [apps_title], Source={x:Static svc:Loc.Instance}}" />
+            <v:InfoTip Title="Ilovalar, Saytlar va Platformalar"
+                       Text="Qaysi dastur va sayt qancha internet sarflaganini ko'rsatadi. Istalgan ilovani bosib ichidagi domenlarini ko'ring, saytni 1 klikda DNS Qalqonda bloklang yoki NetLimiter ga o'ting." />
+        </StackPanel>
 
         <!-- Administrator huquqi kerak bo'lsa ko'rsatiladigan xabar -->
         <Border x:Name="AdminBanner" Grid.Row="1" Style="{StaticResource CardPanel}" Margin="0,0,0,12" Padding="16" Visibility="Collapsed">

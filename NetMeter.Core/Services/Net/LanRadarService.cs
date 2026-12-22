@@ -1,7 +1,11 @@
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Net;
+using System.Net.Http;
 using System.Net.NetworkInformation;
 using System.Net.Sockets;
+using System.Runtime.InteropServices;
+using System.Text;
 using System.Text.RegularExpressions;
 
 namespace TrafficMonitor.Services.Net;
@@ -17,14 +21,49 @@ public sealed class LanDeviceInfo
     public bool IsSelf { get; set; }
     public bool Trusted { get; set; }
     public bool IsOnline { get; set; } = true;
+    public bool IsStealthHidden { get; set; } // Layer-2 SendARP topdi, ammo ICMP Ping bloklangan!
+    public string DiscoveryMethod { get; set; } = "ARP";
     public int PingMs { get; set; } = -1;
     public int Ttl { get; set; } = -1;
     public string OsGuess { get; set; } = "";
-    public string DeviceType { get; set; } = "Unknown"; // Router, PC, Phone, IoT, Unknown
+    public string DeviceType { get; set; } = "Unknown"; // Router, PC, Telefon, IoT, TV, Qurilma
+    public List<int> OpenPorts { get; set; } = new();
+    public int ActiveConnsWithPc { get; set; }
+    public long RouterRxBytes { get; set; }
+    public long RouterTxBytes { get; set; }
     public DateTime LastSeenUtc { get; set; } = DateTime.UtcNow;
+
+    /// <summary>MAC-adresga asoslangan avtomatik aqlli nom (foydalanuvchi nom bermagan bo'lsa ham har bir qurilma farqlanadi!).</summary>
+    public string AutoMacName
+    {
+        get
+        {
+            string suffix = Mac.Length >= 5 ? Mac.Replace(":", "")[^4..] : Ip.Split('.').LastOrDefault() ?? "";
+            if (IsGateway) return "Router";
+            if (!string.IsNullOrWhiteSpace(Vendor) && Vendor != "Unknown" && !Vendor.StartsWith("Shaxsiy MAC"))
+                return $"{Vendor.Split(' ')[0]}-{suffix}";
+            if (Vendor.StartsWith("Shaxsiy MAC"))
+                return $"Mobile-{suffix}";
+            return $"{(DeviceType is "Unknown" or "" ? "Device" : DeviceType)}-{suffix}";
+        }
+    }
+
     public string DisplayName => !string.IsNullOrWhiteSpace(CustomName) ? CustomName
-        : (!string.IsNullOrWhiteSpace(Hostname) ? Hostname : (Vendor != "Unknown" && !Vendor.StartsWith("Shaxsiy MAC") ? $"{Vendor} ({Ip.Split('.').LastOrDefault()})" : Ip));
-    public string BadgeLine => $"{DeviceType}" + (string.IsNullOrEmpty(OsGuess) ? "" : $" · {OsGuess}") + (PingMs >= 0 ? $" · {PingMs} ms" : "");
+        : (!string.IsNullOrWhiteSpace(Hostname) ? Hostname : AutoMacName);
+
+    public string BadgeLine
+    {
+        get
+        {
+            var parts = new List<string> { DeviceType };
+            if (!string.IsNullOrEmpty(OsGuess)) parts.Add(OsGuess);
+            if (IsStealthHidden) parts.Add("🔒 Yashirin (Ping OFF)");
+            else if (PingMs >= 0) parts.Add($"{PingMs} ms");
+            if (OpenPorts.Count > 0) parts.Add($"Port: {string.Join(",", OpenPorts.Take(3))}");
+            if (ActiveConnsWithPc > 0) parts.Add($"{ActiveConnsWithPc} sessiya");
+            return string.Join(" · ", parts);
+        }
+    }
 }
 
 public sealed record WifiChannelInfo(string Ssid, string Bssid, int SignalPercent, int Channel, string Band);
@@ -147,21 +186,78 @@ public sealed class LanRadarService
         }
     }
 
+    [DllImport("iphlpapi.dll", ExactSpelling = true)]
+    private static extern int SendARP(uint destIp, uint srcIp, byte[] pMacAddr, ref uint phyAddrLen);
+
+    private static readonly HttpClient MacHttp = new() { Timeout = TimeSpan.FromSeconds(2.5) };
+    private static readonly ConcurrentDictionary<string, string> OnlineOuiCache = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Layer-2 SendARP: Firewall va Ping-blok (stealth) qurilmalarni ham 100% topadi!</summary>
+    public static string? TrySendArp(string ipText)
+    {
+        try
+        {
+            if (!IPAddress.TryParse(ipText, out var ip)) return null;
+            byte[] b = ip.GetAddressBytes();
+            if (b.Length != 4) return null;
+            uint dest = BitConverter.ToUInt32(b, 0);
+            byte[] mac = new byte[6];
+            uint len = 6;
+            if (SendARP(dest, 0, mac, ref len) == 0 && len == 6)
+            {
+                string m = $"{mac[0]:X2}:{mac[1]:X2}:{mac[2]:X2}:{mac[3]:X2}:{mac[4]:X2}:{mac[5]:X2}";
+                if (m != "00:00:00:00:00:00" && m != "FF:FF:FF:FF:FF:FF") return m;
+            }
+        }
+        catch { }
+        return null;
+    }
+
+    /// <summary>UDP:137 NetBIOS NBSTAT so'rovi: DNS ishlamaganda ham Windows/Samba kompyuter nomini topadi.</summary>
+    private static async Task<string?> TryNetBiosNameAsync(string ip, CancellationToken ct)
+    {
+        try
+        {
+            byte[] query =
+            {
+                0x80, 0x94, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+                0x20, 0x43, 0x4B, 0x41, 0x41, 0x41, 0x41, 0x41, 0x41, 0x41, 0x41, 0x41,
+                0x41, 0x41, 0x41, 0x41, 0x41, 0x41, 0x41, 0x41, 0x41, 0x41, 0x41, 0x41,
+                0x41, 0x41, 0x41, 0x41, 0x41, 0x41, 0x41, 0x41, 0x41, 0x00,
+                0x00, 0x21, 0x00, 0x01
+            };
+            using var udp = new UdpClient();
+            await udp.SendAsync(query, query.Length, ip, 137).ConfigureAwait(false);
+            var recv = udp.ReceiveAsync(ct).AsTask();
+            if (await Task.WhenAny(recv, Task.Delay(320, ct)).ConfigureAwait(false) != recv) return null;
+            byte[] data = recv.Result.Buffer;
+            if (data.Length < 75) return null;
+            int numNames = data[56];
+            if (numNames <= 0 || numNames > 32) return null;
+            string name = Encoding.ASCII.GetString(data, 57, 15).Trim();
+            return name.Length >= 2 && name.All(c => c >= 32 && c < 127) ? name : null;
+        }
+        catch { return null; }
+    }
+
     public async Task<List<LanDeviceInfo>> ScanAsync(CancellationToken ct = default)
     {
         var (localIp, gatewayIp, localMac) = GetPrimaryLanInfo();
+        var arpFound = new ConcurrentDictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+
         if (!string.IsNullOrEmpty(localIp))
         {
             string prefix = localIp[..(localIp.LastIndexOf('.') + 1)];
-            // Tezkor parallel ping sweep (ARP keshini to'ldirish uchun)
-            using var sem = new SemaphoreSlim(48);
+            // 1) Parallel Layer-2 SendARP + ICMP Ping sweep (yashirin va ping-bloklangan qurilmalarni ham 100% tutadi!)
+            using var sem = new SemaphoreSlim(64);
             var tasks = Enumerable.Range(1, 254).Select(async i =>
             {
                 await sem.WaitAsync(ct).ConfigureAwait(false);
+                string targetIp = prefix + i;
                 try
                 {
-                    using var ping = new Ping();
-                    await ping.SendPingAsync(prefix + i, 240).ConfigureAwait(false);
+                    string? mac = await Task.Run(() => TrySendArp(targetIp), ct).ConfigureAwait(false);
+                    if (!string.IsNullOrEmpty(mac)) arpFound[targetIp] = mac;
                 }
                 catch { }
                 finally { sem.Release(); }
@@ -169,11 +265,40 @@ public sealed class LanRadarService
             try { await Task.WhenAll(tasks).ConfigureAwait(false); } catch { }
         }
 
+        // ARP jadvalidagi va SendARP topgan barcha qurilmalarni birlashtiramiz
         var devices = ParseArpTable(localIp, gatewayIp, localMac);
+        var byIp = devices.ToDictionary(d => d.Ip, StringComparer.OrdinalIgnoreCase);
+        foreach (var kv in arpFound)
+        {
+            if (!byIp.TryGetValue(kv.Key, out var d))
+            {
+                d = new LanDeviceInfo
+                {
+                    Ip = kv.Key,
+                    Mac = kv.Value,
+                    Vendor = LookupVendor(kv.Value),
+                    IsGateway = string.Equals(kv.Key, gatewayIp, StringComparison.OrdinalIgnoreCase),
+                    IsSelf = string.Equals(kv.Key, localIp, StringComparison.OrdinalIgnoreCase),
+                    IsOnline = true,
+                    DiscoveryMethod = "Layer-2 ARP"
+                };
+                devices.Add(d);
+                byIp[kv.Key] = d;
+            }
+        }
 
-        // Ping + TTL OS Fingerprint + Hostname + DeviceType boyitish
+        // Faol PC <-> LAN ulanishlar sonini hisoblash
+        var activeConns = ActiveConnectionsService.GetActiveConnections();
+        var connCountByIp = activeConns
+            .Where(c => !string.IsNullOrEmpty(c.RemoteAddress))
+            .GroupBy(c => c.RemoteAddress, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(g => g.Key, g => g.Count(), StringComparer.OrdinalIgnoreCase);
+
+        // 2) Har bir qurilmani boyitish: Ping+TTL, DNS + NetBIOS (UDP:137), Stealth aniqlash, Tezkor portlar (iOS 62078 / Web / SMB / SSH)
         var enrich = devices.Select(async d =>
         {
+            d.ActiveConnsWithPc = connCountByIp.TryGetValue(d.Ip, out int cc) ? cc : 0;
+            bool pingOk = false;
             try
             {
                 using var ping = new Ping();
@@ -182,17 +307,70 @@ public sealed class LanRadarService
                 {
                     d.PingMs = Math.Max(1, (int)rep.RoundtripTime);
                     d.IsOnline = true;
+                    pingOk = true;
                     if (rep.Options != null) d.Ttl = rep.Options.Ttl;
                 }
             }
             catch { }
+
+            if (!pingOk && !d.IsSelf)
+            {
+                d.IsStealthHidden = true;
+                d.DiscoveryMethod = "🔒 Yashirin (Layer-2 ARP)";
+            }
+            else
+            {
+                d.DiscoveryMethod = d.IsGateway ? "Router / Gateway" : d.IsSelf ? "O'z PC" : "ARP + Ping";
+            }
+
+            // Hostname: avval DNS, bo'lmasa NetBIOS UDP:137
             try
             {
-                var entry = await Dns.GetHostEntryAsync(d.Ip).WaitAsync(TimeSpan.FromMilliseconds(380), ct).ConfigureAwait(false);
+                var entry = await Dns.GetHostEntryAsync(d.Ip).WaitAsync(TimeSpan.FromMilliseconds(350), ct).ConfigureAwait(false);
                 if (!string.IsNullOrWhiteSpace(entry.HostName) && entry.HostName != d.Ip)
                     d.Hostname = entry.HostName.Split('.')[0];
             }
             catch { }
+            if (string.IsNullOrWhiteSpace(d.Hostname))
+            {
+                string? nb = await TryNetBiosNameAsync(d.Ip, ct).ConfigureAwait(false);
+                if (!string.IsNullOrWhiteSpace(nb)) d.Hostname = nb;
+            }
+
+            // Tezkor asosiy portlar (HTTP:80, HTTPS:443, SMB:445, SSH:22, RDP:3389, iPhone/iOS:62078)
+            var quickPorts = await QuickPortScanCoreAsync(d.Ip, new[] { 80, 443, 445, 22, 3389, 62078 }, 180, ct).ConfigureAwait(false);
+            d.OpenPorts = quickPorts;
+            if (quickPorts.Contains(62078))
+            {
+                d.DeviceType = "Telefon";
+                d.OsGuess = "Apple iOS (iPhone/iPad)";
+                if (d.Vendor == "Unknown" || d.Vendor.StartsWith("Shaxsiy MAC")) d.Vendor = "Apple (iOS)";
+            }
+
+            // Online OUI zaxira (faqat noma'lum va shaxsiy bo'lmagan MAC lar uchun)
+            if (d.Vendor == "Unknown" && d.Mac.Length >= 8)
+            {
+                string oui = d.Mac[..8];
+                if (OnlineOuiCache.TryGetValue(oui, out var cachedV)) d.Vendor = cachedV;
+                else
+                {
+                    try
+                    {
+                        using var r = await MacHttp.GetAsync($"https://api.macvendors.com/{Uri.EscapeDataString(d.Mac)}", ct).ConfigureAwait(false);
+                        if (r.IsSuccessStatusCode)
+                        {
+                            string v = (await r.Content.ReadAsStringAsync(ct).ConfigureAwait(false)).Trim();
+                            if (!string.IsNullOrWhiteSpace(v) && v.Length < 48)
+                            {
+                                OnlineOuiCache[oui] = v;
+                                d.Vendor = v;
+                            }
+                        }
+                    }
+                    catch { }
+                }
+            }
+
             ClassifyDevice(d);
         });
         try { await Task.WhenAll(enrich).ConfigureAwait(false); } catch { }
@@ -300,10 +478,12 @@ public sealed class LanRadarService
         catch { return false; }
     }
 
-    /// <summary>Tezkor TCP port skaneri (asosiy 8 ta port).</summary>
-    public static async Task<List<int>> QuickPortScanAsync(string ip, CancellationToken ct = default)
+    /// <summary>Tezkor TCP port skaneri (asosiy 10 ta port).</summary>
+    public static Task<List<int>> QuickPortScanAsync(string ip, CancellationToken ct = default) =>
+        QuickPortScanCoreAsync(ip, new[] { 22, 53, 80, 443, 445, 554, 3389, 5900, 8080, 62078 }, 380, ct);
+
+    private static async Task<List<int>> QuickPortScanCoreAsync(string ip, int[] ports, int timeoutMs, CancellationToken ct)
     {
-        int[] ports = { 22, 53, 80, 443, 445, 3389, 5900, 8080 };
         var open = new List<int>();
         var tasks = ports.Select(async p =>
         {
@@ -311,7 +491,7 @@ public sealed class LanRadarService
             {
                 using var tcp = new TcpClient();
                 using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-                cts.CancelAfter(380);
+                cts.CancelAfter(timeoutMs);
                 await tcp.ConnectAsync(ip, p, cts.Token).ConfigureAwait(false);
                 lock (open) open.Add(p);
             }

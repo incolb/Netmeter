@@ -1322,5 +1322,27 @@ public sealed class CoreTests : IDisposable
         LanRadarService.ClassifyDevice(pc);
         Assert.Equal("PC", pc.DeviceType);
         Assert.Equal("Windows", pc.OsGuess);
+        Assert.Equal("Intel-BBCC", pc.AutoMacName);
+
+        var hiddenPhone = new LanDeviceInfo { Ip = "192.168.1.55", Mac = "DA:A1:19:11:22:33", Vendor = "Shaxsiy MAC (iOS/Android)", IsStealthHidden = true };
+        Assert.Equal("Mobile-2233", hiddenPhone.AutoMacName);
+        Assert.Contains("Yashirin", hiddenPhone.BadgeLine);
+
+        // 5. Universal Icon entity domain resolver (apps, platforms, orgs, hosts)
+        Assert.Equal("telegram.org", IconRules.ResolveDomainForEntity("Telegram"));
+        Assert.Equal("autodesk.com", IconRules.ResolveDomainForEntity("RevitAccelerator"));
+        Assert.Equal("microsoft.com", IconRules.ResolveDomainForEntity("svchost.exe"));
+        Assert.Equal("adguard.com", IconRules.ResolveDomainForEntity("AdGuard Software"));
+        Assert.Equal("akamai.com", IconRules.ResolveDomainForEntity("Akamai Technologies"));
+        Assert.Equal("digicert.com", IconRules.ResolveDomainForEntity("→ digicert.com"));
+        Assert.Equal("youtube.com", IconRules.ResolveDomainForEntity("YouTube"));
+        Assert.StartsWith("https://www.google.com/s2/favicons", IconRules.Candidates("youtube.com", useService: true).First());
+
+        // 6. Extended real health metrics (weak Wi-Fi + slow TLS + TCP retransmit)
+        var weakWifi = NetworkHealthService.EvaluateFromMetrics(
+            isOnline: true, avgPingMs: 42, jitterMs: 12, packetLossPercent: 0, dnsMs: 30,
+            tlsConnectMs: 210, wifiSignalPercent: 40, tcpRetransmitPct: 3.1);
+        Assert.True(weakWifi.Score <= 60, $"Weak Wi-Fi + slow TLS + high retransmit should score <=60, got {weakWifi.Score}");
+        Assert.True(weakWifi.Problems.Count >= 3);
     }
 }

@@ -26,8 +26,10 @@ public partial class BoosterPage : UserControl
     private readonly DispatcherTimer _keepAliveTimer = new() { Interval = TimeSpan.FromSeconds(12) };
     private CancellationTokenSource? _dlCts;
     private string? _lastSavedPath;
-    private readonly List<string> _focusThrottledApps = new();
+    private readonly HashSet<string> _focusThrottledApps = new(StringComparer.OrdinalIgnoreCase);
     private string? _focusTargetApp;
+    private double _focusPeakUpBps, _focusPeakDownBps;
+    private int _sustainTick;
 
     public BoosterPage()
     {
@@ -38,7 +40,12 @@ public partial class BoosterPage : UserControl
 
         Loaded += (_, _) =>
         {
+            BoosterAdminBanner.Visibility = EtwNetworkMonitor.IsElevated ? Visibility.Collapsed : Visibility.Visible;
             AntiBloatToggle.IsChecked = _app.Settings.AntiBufferbloatEnabled;
+            var (dh, uh) = ThemeManager.EffectiveSpeedColors(_app.Settings);
+            FocusLiveGraph.SetColors(
+                ColorUtil.Parse(dh, Color.FromRgb(0x38, 0xBD, 0xF8)),
+                ColorUtil.Parse(uh, Color.FromRgb(0xFB, 0x92, 0x3C)));
             RefreshFocusAppsList();
             _ = RefreshStackStatusAsync();
             TickLiveUi();
@@ -47,12 +54,65 @@ public partial class BoosterPage : UserControl
         Unloaded += (_, _) => _uiTimer.Stop();
     }
 
+    private void OnRestartAdminClick(object sender, RoutedEventArgs e) => _app.RestartAsAdmin();
+
     private void TickLiveUi()
     {
         var (d, u) = _app.History.Last(1);
         double dn = d.Length > 0 ? d[0] : 0;
         double up = u.Length > 0 ? u[0] : 0;
-        LiveSpeedBadge.Text = $"↓ {Format.Speed(dn, _app.Settings.SpeedUnit)}   ↑ {Format.Speed(up, _app.Settings.SpeedUnit)}";
+        var unit = _app.Settings.SpeedUnit;
+        LiveSpeedBadge.Text = $"↓ {Format.Speed(dn, unit)}   ↑ {Format.Speed(up, unit)}";
+
+        string? watchApp = _focusTargetApp ?? (FocusAppCombo?.SelectedItem as string);
+        if (!string.IsNullOrEmpty(watchApp))
+        {
+            var row = _app.Hub.Rows.FirstOrDefault(r => r.Name.Equals(watchApp, StringComparison.OrdinalIgnoreCase));
+            double ad = row?.DownBps ?? 0, au = row?.UpBps ?? 0;
+            FocusLiveGraph.Push(ad, au);
+            FocusTargetLiveText.Text = $"{watchApp}: ↓ {Format.Speed(ad, unit)} · ↑ {Format.Speed(au, unit)}";
+
+            if (_focusTargetApp != null)
+            {
+                if (au > _focusPeakUpBps) _focusPeakUpBps = au;
+                if (ad > _focusPeakDownBps) _focusPeakDownBps = ad;
+
+                // Uzluksiz 2-soniyalik Sustain Watchdog: yangi uyg'ongan fon ilovalarini ham darhol 12 KB/s ga jilovlaydi!
+                if (++_sustainTick % 2 == 0)
+                    _ = EnforceContinuousSustainTickAsync(_focusTargetApp);
+
+                // Agar pik tezlikka nisbatan 60%+ pasaysa, sababini ochiq ko'rsatamiz
+                double peak = Math.Max(_focusPeakUpBps, _focusPeakDownBps);
+                double cur = Math.Max(au, ad);
+                if (peak > 1_000_000 && cur > 10_000 && cur < peak * 0.35 && _sustainTick > 15)
+                {
+                    FocusStatusText.Text = $"🎯 SUSTAIN FAOL [{_focusTargetApp}] · Fon cheklangan: {_focusThrottledApps.Count} ta · ⚠ Pikdan ({Format.Speed(peak, unit)}) pasaydi — bu server tomonlama cheklov (masalan Telegram Free DC) yoki ISP shaping bo'lishi mumkin.";
+                }
+            }
+        }
+    }
+
+    private async Task EnforceContinuousSustainTickAsync(string target)
+    {
+        var newHogs = _app.Hub.Rows
+            .Where(r => !string.IsNullOrWhiteSpace(r.Name)
+                     && !r.Name.Equals(target, StringComparison.OrdinalIgnoreCase)
+                     && !PacketShaper.ProtectedProcesses.Contains(r.Name)
+                     && (r.DownBps + r.UpBps) > 16_384
+                     && !_focusThrottledApps.Contains(r.Name))
+            .Select(r => r.Name)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+        if (newHogs.Count == 0) return;
+        await Task.Run(() =>
+        {
+            foreach (string appName in newHogs)
+            {
+                _app.Backend.UpsertRule(new LimitRule { App = appName, DownloadCapBps = 12_288, UploadCapBps = 12_288, Enabled = true });
+                lock (_focusThrottledApps) _focusThrottledApps.Add(appName);
+            }
+        });
     }
 
     private void RefreshFocusAppsList()
@@ -80,12 +140,14 @@ public partial class BoosterPage : UserControl
 
         StackBadgesPanel.Children.Clear();
         AddStackBadge($"TCP Auto-Tuning: {st.TcpAutoTuning}", st.TcpAutoTuning.Equals("normal", StringComparison.OrdinalIgnoreCase) || st.TcpAutoTuning.Equals("experimental", StringComparison.OrdinalIgnoreCase));
-        AddStackBadge($"Congestion: {st.CongestionProvider.ToUpperInvariant()}", st.CongestionProvider.Equals("cubic", StringComparison.OrdinalIgnoreCase) || st.CongestionProvider.Equals("ctcp", StringComparison.OrdinalIgnoreCase));
+        AddStackBadge($"Congestion: {st.CongestionProvider.ToUpperInvariant()}", st.CongestionProvider.Equals("bbr2", StringComparison.OrdinalIgnoreCase) || st.CongestionProvider.Equals("cubic", StringComparison.OrdinalIgnoreCase));
+        AddStackBadge($"TCP Heuristics: {(st.HeuristicsDisabled ? "O'CHIQ (Barqaror)" : "Cheklovchi")}", st.HeuristicsDisabled);
         AddStackBadge($"RSS: {(st.RssEnabled ? "ON" : "OFF")}", st.RssEnabled);
-        AddStackBadge($"RSC: {(st.RscEnabled ? "ON" : "OFF")}", st.RscEnabled);
         AddStackBadge($"Win Throttle: {(st.ThrottlingDisabled ? "O'CHIQ (Tez)" : "Cheklangan")}", st.ThrottlingDisabled);
         AddStackBadge($"Nagle: {(st.NagleDisabled ? "O'CHIQ (Past ping)" : "Standart")}", st.NagleDisabled);
         AddStackBadge($"Dinamik Portlar: {st.DynamicPortCount:N0}", st.DynamicPortCount >= 40000);
+        if (!string.IsNullOrEmpty(st.ActiveQosApp))
+            AddStackBadge($"QoS DSCP-46: {st.ActiveQosApp}", true);
     }
 
     private void AddStackBadge(string label, bool good)
@@ -172,11 +234,23 @@ public partial class BoosterPage : UserControl
         {
             await ClearFocusLaneInternalAsync();
             _focusTargetApp = target;
+            _focusPeakUpBps = 0;
+            _focusPeakDownBps = 0;
+            _sustainTick = 0;
 
-            // Tanlangan ilovadan cheklovni olib tashlaymiz (cheksiz kanal!)
+            // 1. Tanlangan ilovadan cheklovni olib tashlaymiz + Windows QoS DSCP-46 ustuvorlik qo'yamiz
             await Task.Run(() => _app.Backend.RemoveRule(target));
+            var qosRes = await Task.Run(() => NetBoosterService.ApplyAppDscpPriority(target));
 
-            // Qolgan barcha faol fon ilovalarini 16 KB/s ga vaqtincha cheklaymiz
+            // 2. Anti-Bufferbloat ni avtomatik yoqamiz (uzoq upload da TCP ACK lar bo'g'ilmasin!)
+            if (!_app.Settings.AntiBufferbloatEnabled)
+            {
+                _app.Settings.AntiBufferbloatEnabled = true;
+                _app.Settings.Commit();
+                AntiBloatToggle.IsChecked = true;
+            }
+
+            // 3. Barcha fon ilovalarini 12 KB/s ga vaqtincha tushiramiz (+ Watchdog yangi chiqqanlarini ham ushlab turadi)
             var others = _app.Hub.Rows
                 .Select(r => r.Name)
                 .Where(n => !string.IsNullOrWhiteSpace(n)
@@ -192,17 +266,18 @@ public partial class BoosterPage : UserControl
                     _app.Backend.UpsertRule(new LimitRule
                     {
                         App = appName,
-                        DownloadCapBps = 16_384,
-                        UploadCapBps = 16_384,
+                        DownloadCapBps = 12_288,
+                        UploadCapBps = 12_288,
                         Enabled = true
                     });
-                    _focusThrottledApps.Add(appName);
+                    lock (_focusThrottledApps) _focusThrottledApps.Add(appName);
                 }
             });
 
             FocusStopBtn.Visibility = Visibility.Visible;
-            FocusStatusText.Text = $"🎯 FAOL: Barcha asosiy kanal [{target}] ilovasiga berildi ({_focusThrottledApps.Count} ta fon ilova 16 KB/s ga tushirildi).";
+            FocusStatusText.Text = $"🎯 SUSTAIN FAOL [{target}] · {_focusThrottledApps.Count} ta fon ilova 12 KB/s ga jilovlandi · {qosRes.Message}";
             FocusStatusText.Foreground = new SolidColorBrush(Color.FromRgb(0x10, 0xB9, 0x81));
+            await RefreshStackStatusAsync();
             await _app.RefreshSnapshotAsync();
         }
         finally { FocusStartBtn.IsEnabled = true; }
@@ -212,19 +287,20 @@ public partial class BoosterPage : UserControl
     {
         await ClearFocusLaneInternalAsync();
         FocusStopBtn.Visibility = Visibility.Collapsed;
-        FocusStatusText.Text = "Fokus o'chirildi — barcha fon ilovalari cheklovi olib tashlandi.";
+        FocusStatusText.Text = "Sustain to'xtatildi — barcha fon ilovalari cheklovi va QoS DSCP olib tashlandi.";
         FocusStatusText.SetResourceReference(TextBlock.ForegroundProperty, "TextSecondary");
+        await RefreshStackStatusAsync();
         await _app.RefreshSnapshotAsync();
     }
 
     private async Task ClearFocusLaneInternalAsync()
     {
-        if (_focusThrottledApps.Count == 0) return;
-        var list = _focusThrottledApps.ToList();
-        _focusThrottledApps.Clear();
+        List<string> list;
+        lock (_focusThrottledApps) { list = _focusThrottledApps.ToList(); _focusThrottledApps.Clear(); }
         _focusTargetApp = null;
         await Task.Run(() =>
         {
+            NetBoosterService.ClearAppDscpPriority();
             foreach (string appName in list)
                 _app.Backend.RemoveRule(appName);
         });

@@ -23,23 +23,32 @@
             <!-- TAB 1: LAN XARITA & WI-FI ANALIZATOR -->
             <StackPanel x:Name="PanelLan">
                 <!-- 4 ta jonli LAN KPI kartochka -->
-                <UniformGrid Columns="4" Margin="0,0,0,12">
-                    <Border Style="{StaticResource CardPanel}" Padding="14,10" Margin="0,0,10,0">
+                <UniformGrid Columns="5" Margin="0,0,0,12">
+                    <Border Style="{StaticResource CardPanel}" Padding="14,10" Margin="0,0,8,0">
                         <StackPanel>
                             <TextBlock Style="{StaticResource Label}" Margin="0,0,0,2" FontSize="11" Text="Jami qurilmalar" />
                             <TextBlock x:Name="KpiLanTotal" Text="0" FontSize="20" FontWeight="Bold" />
                         </StackPanel>
                     </Border>
-                    <Border Style="{StaticResource CardPanel}" Padding="14,10" Margin="0,0,10,0">
+                    <Border Style="{StaticResource CardPanel}" Padding="14,10" Margin="0,0,8,0">
                         <StackPanel>
                             <TextBlock Style="{StaticResource Label}" Margin="0,0,0,2" FontSize="11" Text="Ishonchli" />
                             <TextBlock x:Name="KpiLanTrusted" Text="0" FontSize="20" FontWeight="Bold" Foreground="#10B981" />
                         </StackPanel>
                     </Border>
-                    <Border Style="{StaticResource CardPanel}" Padding="14,10" Margin="0,0,10,0">
+                    <Border Style="{StaticResource CardPanel}" Padding="14,10" Margin="0,0,8,0">
                         <StackPanel>
                             <TextBlock Style="{StaticResource Label}" Margin="0,0,0,2" FontSize="11" Text="Begona / Yangi" />
                             <TextBlock x:Name="KpiLanUnknown" Text="0" FontSize="20" FontWeight="Bold" Foreground="#F43F5E" />
+                        </StackPanel>
+                    </Border>
+                    <Border Style="{StaticResource CardPanel}" Padding="14,10" Margin="0,0,8,0">
+                        <StackPanel>
+                            <StackPanel Orientation="Horizontal" Margin="0,0,0,2">
+                                <TextBlock Style="{StaticResource Label}" Margin="0" FontSize="11" Text="🔒 Yashirin (Stealth)" />
+                                <v:InfoTip Title="Yashirin qurilmalar (Layer-2 SendARP)" Text="Firewall bilan pingni bloklab yashiringan PC, telefon va IoT qurilmalar Layer-2 ARP orqali baribir topiladi!" />
+                            </StackPanel>
+                            <TextBlock x:Name="KpiLanHidden" Text="0" FontSize="20" FontWeight="Bold" Foreground="#F59E0B" />
                         </StackPanel>
                     </Border>
                     <Border Style="{StaticResource CardPanel}" Padding="14,10">
@@ -176,20 +185,55 @@
                         </ItemsControl>
                     </StackPanel>
                 </Border>
-                <!-- #29 Router / Modem UPnP Gateway ko'rsatkichlari -->
+                <!-- Router / Modem To'laqonli Boshqaruv Markazi (Parol bilan ulanish + UPnP WAN trafik & Portlar) -->
                 <Border Style="{StaticResource CardPanel}" Padding="18" Margin="0,0,0,12">
                     <StackPanel>
-                        <DockPanel Margin="0,0,0,8">
-                            <Button x:Name="QueryRouterBtn" DockPanel.Dock="Right" Style="{StaticResource PillButton}"
-                                    Click="OnQueryRouterClick" Content="Router tekshirish (UPnP)" />
+                        <DockPanel Margin="0,0,0,10">
+                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                                <Button Style="{StaticResource PillButton}" Padding="10,5" FontSize="11.5" Margin="0,0,6,0"
+                                        Click="OnOpenRouterWebClick" Content="🌐 Admin Panel" />
+                                <Button x:Name="RebootRouterBtn" Style="{StaticResource DangerPillButton}" Padding="10,5" FontSize="11.5" Margin="0,0,6,0"
+                                        Click="OnRebootRouterClick" Content="🔄 Qayta yoqish" />
+                                <Button x:Name="QueryRouterBtn" Style="{StaticResource PillButton}" Padding="11,5" FontSize="11.5"
+                                        Click="OnQueryRouterClick" Content="🔌 Routerni Ulash" />
+                            </StackPanel>
                             <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                                 <TextBlock Style="{StaticResource CardTitle}" Margin="0" VerticalAlignment="Center"
-                                           Text="🌐 Router / Modem (UPnP Gateway)" />
-                                <v:InfoTip Title="UPnP Gateway" Text="Routeringizning modeli, tashqi IP manzili, ish vaqti (Uptime) va avtomatik ochilgan portlarni ko'rsatadi." />
+                                           Text="🌐 Router Boshqaruv Markazi (UPnP + Parol bilan kirish)" />
+                                <v:InfoTip Title="Routerni To'liq Boshqarish"
+                                           Text="Routeringiz IP manzili, login va parolini kiriting (Windows DPAPI bilan shifrlab saqlanadi). UPnP orqali routerning jami WAN trafiki, tashqi IP, Port Forwarding qo'shish/o'chirish hamda Keenetic/MikroTik/TP-Link boshqaruvi ishlaydi." />
                             </StackPanel>
                         </DockPanel>
-                        <TextBlock x:Name="RouterSummaryText" FontSize="12.5" FontWeight="SemiBold" Text="Router ma'lumotlari yuklanmoqda..." />
-                        <TextBlock x:Name="RouterPortsText" FontSize="11" Foreground="{DynamicResource TextSecondary}" Margin="0,4,0,0" TextWrapping="Wrap" />
+
+                        <!-- Router Kirish Paneli -->
+                        <WrapPanel Margin="0,0,0,10" VerticalAlignment="Center">
+                            <TextBlock Text="Router IP:" FontSize="11.5" VerticalAlignment="Center" Margin="0,0,6,6" Foreground="{DynamicResource TextSecondary}" />
+                            <TextBox x:Name="RouterIpBox" Width="118" Padding="8,5" Margin="0,0,10,6" Text="192.168.1.1" />
+                            <TextBlock Text="Login:" FontSize="11.5" VerticalAlignment="Center" Margin="0,0,6,6" Foreground="{DynamicResource TextSecondary}" />
+                            <TextBox x:Name="RouterUserBox" Width="95" Padding="8,5" Margin="0,0,10,6" Text="admin" />
+                            <TextBlock Text="Parol:" FontSize="11.5" VerticalAlignment="Center" Margin="0,0,6,6" Foreground="{DynamicResource TextSecondary}" />
+                            <PasswordBox x:Name="RouterPassBox" Width="130" Padding="8,5" Margin="0,0,10,6" Background="{DynamicResource SegBg}" Foreground="{DynamicResource TextPrimary}" BorderBrush="{DynamicResource InsetBorder}" />
+                        </WrapPanel>
+
+                        <TextBlock x:Name="RouterSummaryText" FontSize="12.5" FontWeight="SemiBold" Text="Router ma'lumotlari yuklanmoqda..." TextWrapping="Wrap" />
+                        <TextBlock x:Name="RouterWanStatsText" FontSize="11.5" Foreground="#38BDF8" Margin="0,4,0,0" TextWrapping="Wrap" />
+                        <TextBlock x:Name="RouterPortsText" FontSize="11" Foreground="{DynamicResource TextSecondary}" Margin="0,4,0,8" TextWrapping="Wrap" />
+
+                        <!-- 1-Klik Port Forwarding (UPnP) qo'shish/o'chirish -->
+                        <WrapPanel VerticalAlignment="Center">
+                            <TextBlock Text="Port Forwarding:" FontSize="11" FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,6,4" Foreground="{DynamicResource TextSecondary}" />
+                            <TextBox x:Name="PfExtPortBox" Width="64" Padding="6,4" Margin="0,0,5,4" Text="8080" ToolTip="Tashqi port" />
+                            <TextBlock Text="→" VerticalAlignment="Center" Margin="0,0,5,4" />
+                            <TextBox x:Name="PfIntIpBox" Width="112" Padding="6,4" Margin="0,0,5,4" Text="192.168.1.100" ToolTip="Ichki qurilma IP" />
+                            <TextBox x:Name="PfIntPortBox" Width="64" Padding="6,4" Margin="0,0,6,4" Text="8080" ToolTip="Ichki port" />
+                            <ComboBox x:Name="PfProtoBox" Width="74" Margin="0,0,6,4" SelectedIndex="0">
+                                <ComboBoxItem Content="TCP" />
+                                <ComboBoxItem Content="UDP" />
+                            </ComboBox>
+                            <Button Style="{StaticResource PillButton}" Padding="9,4" FontSize="11" Margin="0,0,5,4" Click="OnAddUpnpPortClick" Content="+ Port ochish" />
+                            <Button Style="{StaticResource DangerPillButton}" Padding="9,4" FontSize="11" Margin="0,0,0,4" Click="OnDelUpnpPortClick" Content="− O'chirish" />
+                        </WrapPanel>
+                        <TextBlock x:Name="RouterActionFeedback" FontSize="11" Foreground="#10B981" Margin="0,4,0,0" TextWrapping="Wrap" />
                     </StackPanel>
                 </Border>
             </StackPanel>

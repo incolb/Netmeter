@@ -25,6 +25,17 @@
                 </StackPanel>
             </DockPanel>
 
+            <!-- Admin ogohlantirish banneri (Admin bo'lmasa TCP/BBRv2/QoS ishlamasligini aniq ko'rsatadi!) -->
+            <Border x:Name="BoosterAdminBanner" Style="{StaticResource CardPanel}" Padding="14,10" Margin="0,0,0,12" Visibility="Collapsed"
+                    BorderBrush="#88F59E0B" BorderThickness="1.2">
+                <DockPanel>
+                    <Button DockPanel.Dock="Right" Style="{StaticResource PillButton}" Padding="12,5" FontSize="11.5"
+                            Click="OnRestartAdminClick" Content="🛡 Admin sifatida qayta ochish" />
+                    <TextBlock Text="⚠ Net.Booster ning BBRv2, Windows QoS (DSCP-46) va NIC LSOv2/EEE tuzatishlari ishlashi uchun dasturni Administrator huquqi bilan oching!"
+                               FontSize="12" FontWeight="SemiBold" Foreground="#F59E0B" VerticalAlignment="Center" TextWrapping="Wrap" Margin="0,0,12,0" />
+                </DockPanel>
+            </Border>
+
             <!-- 1-qator: Turbo Status Ring + Windows TCP/IP & NIC Holati -->
             <Border Style="{StaticResource CardPanel}" Padding="18" Margin="0,0,0,14">
                 <Grid>
@@ -58,25 +69,34 @@
                     <ColumnDefinition Width="*" />
                 </Grid.ColumnDefinitions>
 
-                <!-- Fokus Liniyasi -->
+                <!-- Fokus Liniyasi + Uzluksiz Upload/Session Sustain Dvigateli -->
                 <Border Grid.Column="0" Style="{StaticResource CardPanel}" Margin="0,0,12,0" Padding="18">
                     <StackPanel>
                         <StackPanel Orientation="Horizontal" Margin="0,0,0,6">
-                            <TextBlock Style="{StaticResource CardTitle}" Margin="0" Text="🎯 Fokus Liniyasi — Bitta Ilovaga Maksimal Kanal" />
-                            <v:InfoTip Title="Fokus Liniyasi (Channel Reservation)"
-                                       Text="Tanlangan ilovaga cheksiz ustuvorlik beradi, qolgan barcha faol fon ilovalarini (OneDrive, yangilanishlar, boshqa brauzerlar) NetLimiter orqali 16 KB/s ga vaqtincha tushiradi. Yuklash, upload yoki o'yin paytida kanal faqat bitta ilovada bo'ladi." />
+                            <TextBlock Style="{StaticResource CardTitle}" Margin="0" Text="🎯 Jonli Fokus &amp; Uzoq Upload/Yuklash Barqarorlashtirgich" />
+                            <v:InfoTip Title="Telegram kabi uzoq upload da tezlik tushishini qanday ushlab turadi?"
+                                       Text="1) Windows QoS DSCP-46 (Eng yuqori ustuvorlik) ni tanlangan ilovaga (.exe) biriktiradi.&#x0a;2) Har 2 soniyada yangi uyg'ongan fon ilovalarini avtomatik 12 KB/s ga tushirib turadi.&#x0a;3) Anti-Bufferbloat bilan TCP ACK larni himoya qiladi (upload navbati to'lib tezlik tushib ketmasligi uchun).&#x0a;Eslatma: agar masofaviy server (masalan Telegram Free DC) o'z tomonidan tezlikni cheklasa, Net.Booster buni pastdagi jonli grafik va tahlilda ochiq ko'rsatadi." />
                         </StackPanel>
-                        <TextBlock Style="{StaticResource Hint}" Margin="0,0,0,10"
-                                   Text="Yuklab olish, upload, strim yoki o'yin paytida butun internet kuchini bitta ilovaga yo'naltiring:" />
-                        <DockPanel Margin="0,0,0,10">
+                        <TextBlock Style="{StaticResource Hint}" Margin="0,0,0,8"
+                                   Text="Tanlangan ilova (Telegram, brauzer, bulut...) uzoq upload/download paytida maksimal tezlikni ushlab turishi uchun:" />
+                        <DockPanel Margin="0,0,0,8">
                             <Button x:Name="FocusStopBtn" DockPanel.Dock="Right" Style="{StaticResource DangerPillButton}" Padding="11,6" FontSize="11.5" Margin="6,0,0,0"
-                                    Click="OnStopFocusLaneClick" Visibility="Collapsed" Content="Bekor qilish" />
+                                    Click="OnStopFocusLaneClick" Visibility="Collapsed" Content="To'xtatish" />
                             <Button x:Name="FocusStartBtn" DockPanel.Dock="Right" Style="{StaticResource PillButton}" Padding="13,6" FontSize="11.5" Margin="8,0,0,0"
-                                    Click="OnStartFocusLaneClick" Content="🎯 Fokusni yoqish" />
+                                    Click="OnStartFocusLaneClick" Content="🎯 Sustain Yoqish" />
                             <ComboBox x:Name="FocusAppCombo" />
                         </DockPanel>
-                        <TextBlock x:Name="FocusStatusText" FontSize="11.5" Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap"
-                                   Text="Fokus o'chiq — barcha ilovalar teng huquqda." />
+                        <TextBlock x:Name="FocusStatusText" FontSize="11.5" Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap" Margin="0,0,0,8"
+                                   Text="Sustain o'chiq — barcha ilovalar teng huquqda." />
+                        <Border Padding="8,6" CornerRadius="8" Background="{DynamicResource SegBg}" BorderBrush="{DynamicResource InsetBorder}" BorderThickness="1">
+                            <StackPanel>
+                                <DockPanel Margin="0,0,0,4">
+                                    <TextBlock x:Name="FocusTargetLiveText" DockPanel.Dock="Right" FontSize="11" FontWeight="Bold" Foreground="{DynamicResource UpBrush}" Typography.NumeralAlignment="Tabular" />
+                                    <TextBlock Text="Tanlangan ilova jonli tezlik grafigi (↓ / ↑):" FontSize="10.5" Foreground="{DynamicResource TextSecondary}" />
+                                </DockPanel>
+                                <v:GraphControl x:Name="FocusLiveGraph" Height="64" Capacity="45" ShowGrid="True" Interactive="False" />
+                            </StackPanel>
+                        </Border>
                     </StackPanel>
                 </Border>
 

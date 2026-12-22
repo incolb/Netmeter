@@ -22,7 +22,9 @@
             <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                 <TextBlock Style="{StaticResource PageTitle}" VerticalAlignment="Center"
                            Text="{Binding [lt_title], Source={x:Static svc:Loc.Instance}}" />
-                <Border Margin="12,2,0,0" Padding="10,4" CornerRadius="10"
+                <v:InfoTip Title="Jonli Trafik Jadvali (Oddiy / Extended)"
+                           Text="Oddiy rejimda faqat asosiy ilovalar, 24 soniyalik dinamika (Trend), real tezlik va bugungi sarf ko'rinadi. Extended rejimda platformalar, saytlar, Pufaklar/Treemap/Sankey/3D Shahar/EKG/Paketlar va 60s DVR ochiladi." />
+                <Border Margin="10,2,0,0" Padding="10,4" CornerRadius="10"
                         Background="{DynamicResource SegBg}" BorderBrush="{DynamicResource CardBorder}" BorderThickness="1"
                         VerticalAlignment="Center">
                     <StackPanel Orientation="Horizontal">

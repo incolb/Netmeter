@@ -16,8 +16,12 @@
                 <Button x:Name="PauseBtn" DockPanel.Dock="Right" Style="{StaticResource PillButton}"
                         Click="OnPauseClick" VerticalAlignment="Center"
                         Content="{Binding [live_pause], Source={x:Static svc:Loc.Instance}}" />
-                <TextBlock Style="{StaticResource PageTitle}" VerticalAlignment="Center"
-                           Text="{Binding [live_title], Source={x:Static svc:Loc.Instance}}" />
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                    <TextBlock Style="{StaticResource PageTitle}" VerticalAlignment="Center"
+                               Text="{Binding [live_title], Source={x:Static svc:Loc.Instance}}" />
+                    <v:InfoTip Title="Jonli Trafik Grafigi"
+                               Text="Real vaqtda internet tezligi (↓ Yuklab olish, ↑ Yuborish) o'zgarishi. Grafik ustiga sichqonchani olib kelsangiz aniq vaqt/tezlik ko'rinadi; g'ildirak bilan yaqinlashtirish, kartochkalarni bosib chiziqni yoqib/o'chirish mumkin." />
+                </StackPanel>
             </DockPanel>
             <Border Style="{StaticResource SegContainer}" HorizontalAlignment="Left">
                 <StackPanel Orientation="Horizontal">

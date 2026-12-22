@@ -332,13 +332,13 @@ public sealed class WorldMapControl : FrameworkElement
         bool mono = ThemeManager.IsMonochrome;
         double dpi = VisualTreeHelper.GetDpi(this).PixelsPerDip;
 
-        // 1. Okean foni (Kunduzgi va Tungi mavzularda yuqori kontrastli kartografiya)
+        // 1. Chuqur NOC Okean foni (Kunduzgi va Tungi mavzularda yuqori kontrastli kartografiya)
         Brush oceanBg = dark
-            ? new LinearGradientBrush(Color.FromRgb(0x07, 0x0C, 0x16), Color.FromRgb(0x0E, 0x17, 0x2A), 90)
+            ? new RadialGradientBrush(Color.FromRgb(0x10, 0x1E, 0x36), Color.FromRgb(0x05, 0x0A, 0x14))
             : mono
-                ? new LinearGradientBrush(Color.FromRgb(0xEC, 0xEE, 0xF2), Color.FromRgb(0xE2, 0xE6, 0xEC), 90)
-                : new LinearGradientBrush(Color.FromRgb(0xE6, 0xEF, 0xF8), Color.FromRgb(0xD8, 0xE6, 0xF4), 90);
-        var framePen = new Pen(new SolidColorBrush(dark ? Color.FromArgb(65, 56, 189, 248) : Color.FromArgb(80, 100, 116, 139)), 1);
+                ? new RadialGradientBrush(Color.FromRgb(0xF1, 0xF3, 0xF7), Color.FromRgb(0xE0, 0xE5, 0xEE))
+                : new RadialGradientBrush(Color.FromRgb(0xEA, 0xF3, 0xFC), Color.FromRgb(0xD0, 0xE2, 0xF5));
+        var framePen = new Pen(new SolidColorBrush(dark ? Color.FromArgb(80, 56, 189, 248) : Color.FromArgb(95, 100, 116, 139)), 1.2);
         dc.DrawRoundedRectangle(oceanBg, framePen, new Rect(0, 0, w, h), 12, 12);
 
         // Xarita o'lchov transformatsiyasi
@@ -641,7 +641,9 @@ public sealed class WorldMapControl : FrameworkElement
         }
 
         var fts = lines.Select(l => MakeText(l.Text, l.Bold ? 11.0 : 10.2, l.Color, l.Bold, dpi)).ToList();
-        double tw = Math.Min(350, fts.Max(f => f.Width) + 22);
+        var flagImg = CountryFlagService.Instance.TryGet(code);
+        double flagW = flagImg != null ? 24 : 0;
+        double tw = Math.Min(360, fts.Max(f => f.Width) + 22 + flagW);
         double th = fts.Sum(f => f.Height + 2) + 14;
 
         double tx = _mousePos.X + 16;
@@ -650,15 +652,21 @@ public sealed class WorldMapControl : FrameworkElement
         if (ty + th > h - 8) ty = Math.Max(8, _mousePos.Y - th - 14);
 
         dc.DrawRoundedRectangle(
-            new SolidColorBrush(Color.FromArgb(242, 11, 17, 30)),
-            new Pen(new SolidColorBrush(Color.FromArgb(180, 56, 189, 248)), 1.2),
+            new SolidColorBrush(Color.FromArgb(244, 10, 16, 28)),
+            new Pen(new SolidColorBrush(Color.FromArgb(190, 56, 189, 248)), 1.2),
             new Rect(tx, ty, tw, th), 10, 10);
 
         double cy = ty + 7;
-        foreach (var ft in fts)
+        for (int i = 0; i < fts.Count; i++)
         {
-            dc.DrawText(ft, new Point(tx + 11, cy));
-            cy += ft.Height + 2;
+            double xOff = tx + 11;
+            if (i == 0 && flagImg != null)
+            {
+                dc.DrawImage(flagImg, new Rect(tx + 11, cy + 1, 19, 13));
+                xOff = tx + 36;
+            }
+            dc.DrawText(fts[i], new Point(xOff, cy));
+            cy += fts[i].Height + 2;
         }
     }
 

@@ -192,6 +192,25 @@ public partial class App : Application
                 row.Icon = icon;
                 row.IconSize = icon is System.Windows.Media.Imaging.BitmapSource b && b.PixelWidth < 48 ? 20 : 28;
             }
+            else if (row.Icon == null)
+            {
+                string? dom = IconRules.ResolveDomainForEntity(row.Name) ?? IconRules.ResolveDomainForEntity(row.Display);
+                var cached = SiteIconService.Instance.TryGet(dom);
+                if (cached != null)
+                {
+                    row.Icon = cached;
+                    row.IconSize = 22;
+                }
+                else if (!string.IsNullOrEmpty(dom))
+                {
+                    _ = Task.Run(async () =>
+                    {
+                        var fetched = await SiteIconService.Instance.GetAsync(dom, allowNetwork: true).ConfigureAwait(false);
+                        if (fetched != null)
+                            await Dispatcher.InvokeAsync(() => { row.Icon = fetched; row.IconSize = 22; });
+                    });
+                }
+            }
         };
         Hub.Seed(DateTime.Now);
         Throttler = new DownloadThrottler(new WindowsProcessController(), app => Etw.Aggregator.TotalDown(app));

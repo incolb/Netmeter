@@ -40,8 +40,12 @@
                     </StackPanel>
                 </Border>
             </StackPanel>
-            <TextBlock Style="{StaticResource PageTitle}" VerticalAlignment="Center"
-                       Text="{Binding [stats_title], Source={x:Static svc:Loc.Instance}}" />
+            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                <TextBlock Style="{StaticResource PageTitle}" VerticalAlignment="Center"
+                           Text="{Binding [stats_title], Source={x:Static svc:Loc.Instance}}" />
+                <v:InfoTip Title="Trafik Statistikasi"
+                           Text="Kunlik, haftalik va oylik yuklab olish (Download) va yuborish (Upload) hajmi. Istalgan kun qatorini bosib 24 soatlik taqsimotni ko'ring. Pro tugmalar: Sessiya taymeri, Eng tez soat, 50MB+ Yuklamalar, Idle audit va HTML/PDF hisobot." />
+            </StackPanel>
         </DockPanel>
 
         <!-- Qisqa xulosa kartalari + konsentrik halqali infografika -->

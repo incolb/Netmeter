@@ -37,8 +37,12 @@
                 <DockPanel>
                     <TextBlock x:Name="EngineStatusText" DockPanel.Dock="Right" VerticalAlignment="Center"
                                FontSize="12" Foreground="{DynamicResource TextSecondary}" />
-                    <TextBlock Style="{StaticResource PageTitle}"
-                               Text="{Binding [limiter_title], Source={x:Static svc:Loc.Instance}}" />
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <TextBlock Style="{StaticResource PageTitle}"
+                                   Text="{Binding [limiter_title], Source={x:Static svc:Loc.Instance}}" />
+                        <v:InfoTip Title="NetLimiter — Tezlik Cheklash va Bloklash"
+                                   Text="Har bir ilovaga alohida Download/Upload tezlik chegarasi, kunlik GB kvota yoki to'liq blok qo'ying. Kill Switch — butun internetni 1 klikda to'sadi. Avto-Balanser — kanal to'lganda fon yuklamalarini sekinlatib pingni saqlaydi." />
+                    </StackPanel>
                 </DockPanel>
                 <TextBlock Style="{StaticResource Hint}" TextWrapping="Wrap"
                            Text="{Binding [limiter_hint], Source={x:Static svc:Loc.Instance}}" />

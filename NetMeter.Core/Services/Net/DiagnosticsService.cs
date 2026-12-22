@@ -26,7 +26,9 @@ public sealed record FullDoctorReport(
     int InternetPingMs = -1,
     int InternetJitterMs = 0,
     int InternetLossPct = 0,
-    int BufferbloatDeltaMs = 0);
+    int BufferbloatDeltaMs = 0,
+    double MeasuredUpMbps = 0,
+    int PathMtuBytes = 1500);
 public sealed record GameServerPingResult(string Game, string Region, string Host, int PingMs, int JitterMs, int LossPercent, bool IsBest);
 public sealed record VpnStatusInfo(bool IsConnected, string AdapterName, string VpnIp, bool IsMetered, string WifiSsid);
 
@@ -293,19 +295,19 @@ public static class DiagnosticsService
         catch { return (-1, "", ""); }
     }
 
-    private static async Task<(double DownMbps, int LoadedPingMs)> ProbeSpeedAndBufferbloatAsync(CancellationToken ct)
+    private static async Task<(double DownMbps, double UpMbps, int LoadedPingMs)> ProbeSpeedAndBufferbloatAsync(CancellationToken ct)
     {
         try
         {
             using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-            cts.CancelAfter(TimeSpan.FromSeconds(3.2));
-            using var http = new System.Net.Http.HttpClient { Timeout = TimeSpan.FromSeconds(3.5) };
-            http.DefaultRequestHeaders.UserAgent.ParseAdd("NetMeter-Doctor/6.2");
+            cts.CancelAfter(TimeSpan.FromSeconds(5.5));
+            using var http = new System.Net.Http.HttpClient { Timeout = TimeSpan.FromSeconds(5.0) };
+            http.DefaultRequestHeaders.UserAgent.ParseAdd("NetMeter-Doctor/6.3");
 
             var loadedPings = new List<int>();
             var pingLoop = Task.Run(async () =>
             {
-                for (int i = 0; i < 4 && !cts.IsCancellationRequested; i++)
+                for (int i = 0; i < 6 && !cts.IsCancellationRequested; i++)
                 {
                     await Task.Delay(350, cts.Token).ConfigureAwait(false);
                     int ms = await PingOnceMsAsync("1.1.1.1", 1000).ConfigureAwait(false);
@@ -313,8 +315,9 @@ public static class DiagnosticsService
                 }
             }, cts.Token);
 
+            // 1) Real Download (2.2s)
             var sw = Stopwatch.StartNew();
-            long totalBytes = 0;
+            long totalDown = 0;
             try
             {
                 using var resp = await http.GetAsync("https://speed.cloudflare.com/__down?bytes=12000000",
@@ -323,37 +326,72 @@ public static class DiagnosticsService
                 {
                     await using var stream = await resp.Content.ReadAsStreamAsync(cts.Token).ConfigureAwait(false);
                     byte[] buf = new byte[65536];
-                    while (!cts.IsCancellationRequested && sw.Elapsed.TotalSeconds < 2.4)
+                    while (!cts.IsCancellationRequested && sw.Elapsed.TotalSeconds < 2.2)
                     {
                         int n = await stream.ReadAsync(buf, cts.Token).ConfigureAwait(false);
                         if (n <= 0) break;
-                        totalBytes += n;
+                        totalDown += n;
                     }
                 }
             }
             catch { }
             sw.Stop();
+            double downMbps = sw.Elapsed.TotalSeconds > 0.2 && totalDown > 0
+                ? (totalDown * 8.0) / (sw.Elapsed.TotalSeconds * 1_000_000.0) : 0;
+
+            // 2) Real Upload (2 MB Cloudflare __up — Telegram kabi upload muammolarini aniqlaydi!)
+            double upMbps = 0;
+            try
+            {
+                byte[] payload = new byte[2 * 1024 * 1024];
+                Random.Shared.NextBytes(payload);
+                var swUp = Stopwatch.StartNew();
+                using var content = new System.Net.Http.ByteArrayContent(payload);
+                using var upResp = await http.PostAsync("https://speed.cloudflare.com/__up", content, cts.Token).ConfigureAwait(false);
+                swUp.Stop();
+                if (upResp.IsSuccessStatusCode && swUp.Elapsed.TotalSeconds > 0.05)
+                    upMbps = (payload.Length * 8.0) / (swUp.Elapsed.TotalSeconds * 1_000_000.0);
+            }
+            catch { }
+
             cts.Cancel();
             try { await pingLoop.ConfigureAwait(false); } catch { }
-
-            double mbps = sw.Elapsed.TotalSeconds > 0.2 && totalBytes > 0
-                ? (totalBytes * 8.0) / (sw.Elapsed.TotalSeconds * 1_000_000.0)
-                : 0;
             int loadedAvg = loadedPings.Count > 0 ? (int)Math.Round(loadedPings.Average()) : -1;
-            return (Math.Round(mbps, 1), loadedAvg);
+            return (Math.Round(downMbps, 1), Math.Round(upMbps, 1), loadedAvg);
         }
-        catch { return (0, -1); }
+        catch { return (0, 0, -1); }
+    }
+
+    /// <summary>Path MTU tekshiruvi (DontFragment=true): PPPoE/ISP fragmentatsiya muammolarini aniqlaydi.</summary>
+    private static async Task<int> ProbePathMtuAsync(CancellationToken ct)
+    {
+        int[] payloads = { 1472, 1464, 1452, 1420, 1380, 1280 };
+        foreach (int pSize in payloads)
+        {
+            if (ct.IsCancellationRequested) break;
+            try
+            {
+                using var ping = new Ping();
+                var opts = new PingOptions(64, dontFragment: true);
+                var rep = await ping.SendPingAsync("1.1.1.1", 900, new byte[pSize], opts).ConfigureAwait(false);
+                if (rep.Status == IPStatus.Success) return pSize + 28;
+            }
+            catch { }
+        }
+        return 1500;
     }
 
     public static async Task<FullDoctorReport> RunFullDoctorAsync(
         bool killSwitchActive,
         bool winDivertActive,
         List<ActiveConnection> liveConns,
-        CancellationToken ct = default)
+        CancellationToken ct = default,
+        Action<int, string>? onProgress = null)
     {
         var checks = new List<FullDoctorCheck>();
         var problems = new List<string>();
         int score = 100;
+        onProgress?.Invoke(12, "1/7 Adapter, Ethernet link va Wi-Fi signali tekshirilmoqda...");
 
         // 1. Adapter, Link Speed & Wi-Fi Signal % (Tanqidiy fizik tekshiruv)
         var up = NetworkInterface.GetAllNetworkInterfaces()
@@ -408,6 +446,7 @@ public static class DiagnosticsService
         }
 
         // 2. Router / Lokal LAN Barqarorligi (6x ping -> avg, jitter, loss)
+        onProgress?.Invoke(26, "2/7 Lokal Router / Shlyuz 6x ping va barqarorlik sinovi...");
         int gwOkCount = 0, gwAvg = -1, gwJitter = 0;
         if (!string.IsNullOrEmpty(gw))
         {
@@ -450,6 +489,7 @@ public static class DiagnosticsService
         }
 
         // 3. Multi-Domain Real DNS Benchmark
+        onProgress?.Invoke(42, "3/7 DNS serverlar va 3 ta domen ochilish tezligi sinovi...");
         var dnsTargets = new[]
         {
             ("Cloudflare", "1.1.1.1"),
@@ -507,6 +547,7 @@ public static class DiagnosticsService
         }
 
         // 4. Haqiqiy Tashqi Internet: 8x Ping + Jitter + Packet Loss + TLS SYN + TCP Retransmit
+        onProgress?.Invoke(56, "4/7 Tashqi Internet 8x Ping, Jitter, Loss va TLS/TCP sinovi...");
         var tcpSvc = new TcpQualityService();
         var tcpQual = await tcpSvc.SampleAsync("1.1.1.1", 443).ConfigureAwait(false);
         string[] extHosts = { "1.1.1.1", "8.8.8.8", "1.1.1.1", "8.8.8.8", "1.1.1.1", "8.8.8.8", "1.1.1.1", "8.8.8.8" };
@@ -558,20 +599,24 @@ public static class DiagnosticsService
                 rec, st == "Ok" ? "" : "ping_boost"));
         }
 
-        // 5. Real Tezlik va Bufferbloat Sinovi (Yuklama ostida ping qanchaga oshadi?)
-        double downMbps = 0;
+        // 5. Real Download + Upload Tezligi va Bufferbloat Sinovi
+        onProgress?.Invoke(72, "5/7 Real Download + Upload tezligi va Bufferbloat o'lchanmoqda...");
+        double downMbps = 0, upMbps = 0;
         int loadedPing = -1;
         int bloatDelta = 0;
+        int pathMtu = 1500;
         if (inetAvg > 0 && !killSwitchActive)
         {
-            (downMbps, loadedPing) = await ProbeSpeedAndBufferbloatAsync(ct).ConfigureAwait(false);
+            (downMbps, upMbps, loadedPing) = await ProbeSpeedAndBufferbloatAsync(ct).ConfigureAwait(false);
             if (loadedPing > 0 && inetAvg > 0)
                 bloatDelta = Math.Max(0, loadedPing - inetAvg);
+            onProgress?.Invoke(86, "6/7 Path MTU fragmentatsiya va marshrut tekshirilmoqda...");
+            pathMtu = await ProbePathMtuAsync(ct).ConfigureAwait(false);
         }
 
         if (killSwitchActive || inetAvg <= 0)
         {
-            checks.Add(new FullDoctorCheck("throughput", "5. Tezlik & Bufferbloat (Yuklama)", "Fail", 0,
+            checks.Add(new FullDoctorCheck("throughput", "5. Tezlik (↓/↑) & Bufferbloat", "Fail", 0,
                 "Internet uzilgani sababli tezlik o'lchanmadi",
                 "Avval tashqi internet aloqasini tiklang.", ""));
         }
@@ -579,24 +624,30 @@ public static class DiagnosticsService
         {
             int pen = 0;
             if (downMbps > 0 && downMbps < 15) { pen += 18; problems.Add($"Yuklab olish tezligi past: {downMbps:0.#} Mbit/s"); }
-            else if (downMbps >= 15 && downMbps < 50) { pen += 9; problems.Add($"Yuklab olish tezligi o'rtacha: {downMbps:0.#} Mbit/s (4K/katta yuklamalarda sekin)"); }
+            else if (downMbps >= 15 && downMbps < 50) { pen += 9; problems.Add($"Yuklab olish tezligi o'rtacha: {downMbps:0.#} Mbit/s"); }
             else if (downMbps >= 50 && downMbps < 100) { pen += 3; }
+
+            if (upMbps > 0 && upMbps < 8) { pen += 12; problems.Add($"Yuborish (Upload) tezligi past: {upMbps:0.#} Mbit/s — Telegram/bulutga yuklash sekin bo'ladi"); }
+            else if (upMbps >= 8 && upMbps < 25) { pen += 5; problems.Add($"Yuborish (Upload) o'rtacha: {upMbps:0.#} Mbit/s"); }
 
             if (bloatDelta >= 90) { pen += 16; problems.Add($"Kuchli Bufferbloat: yuklama paytida ping +{bloatDelta} ms oshdi ({inetAvg} → {loadedPing} ms)"); }
             else if (bloatDelta >= 35) { pen += 8; problems.Add($"O'rtacha Bufferbloat: yuklama ostida ping +{bloatDelta} ms oshdi"); }
 
+            if (pathMtu < 1460) { pen += 6; problems.Add($"Past Path MTU ({pathMtu} B) — paketlar bo'linib (fragmentatsiya) upload tezligini tushirmoqda"); }
+
             score -= pen;
             string st = pen >= 16 ? "Fail" : pen >= 7 ? "Warn" : "Ok";
-            string spdStr = downMbps > 0 ? $"{downMbps:0.#} Mbit/s" : "O'lchanmadi";
-            string bloatStr = loadedPing > 0 ? $"+{bloatDelta} ms ({inetAvg} → {loadedPing} ms)" : "—";
-            checks.Add(new FullDoctorCheck("throughput", "5. Tezlik & Bufferbloat (Yuklama)", st, pen,
-                $"Real yuklab olish: {spdStr} · Yuklama ostida Ping (Bufferbloat): {bloatStr}",
-                bloatDelta >= 35 ? "Yuklama paytida ping keskin oshmoqda — NetLimiter Avto-Balanser yoki Net.Booster yoqing."
-                    : (downMbps < 50 ? "Tezlik o'rtacha — Net.Booster orqali TCP Window va Multi-Stream dan foydalaning." : "Tezlik va yuklama barqarorligi yuqori."),
-                bloatDelta >= 35 || downMbps < 50 ? "ping_boost" : ""));
+            string spdStr = $"↓ {(downMbps > 0 ? $"{downMbps:0.#}" : "—")} / ↑ {(upMbps > 0 ? $"{upMbps:0.#}" : "—")} Mbit/s";
+            string bloatStr = loadedPing > 0 ? $"+{bloatDelta} ms ({inetAvg}→{loadedPing} ms)" : "—";
+            checks.Add(new FullDoctorCheck("throughput", "5. Tezlik (↓/↑), Bufferbloat & MTU", st, pen,
+                $"{spdStr} · Bufferbloat: {bloatStr} · Path MTU: {pathMtu} B",
+                bloatDelta >= 35 || upMbps < 20 ? "Upload/yuklama barqarorligi uchun Net.Booster da BBRv2 + Fokus Liniyasi + Anti-Bufferbloat ni yoqing."
+                    : "Download/Upload tezligi, MTU va yuklama barqarorligi yuqori.",
+                bloatDelta >= 35 || downMbps < 50 || upMbps < 20 ? "ping_boost" : ""));
         }
 
         // 6. Xavfsizlik, Windows Stack & Router UPnP
+        onProgress?.Invoke(94, "7/7 Xavfsizlik, ARP, Windows TCP steki va Router UPnP...");
         var arp = new ArpGuardService().CheckNow();
         var encAudit = EncryptionAuditService.Evaluate(liveConns);
         var boost = PingBoosterService.Inspect();
@@ -672,8 +723,9 @@ public static class DiagnosticsService
             rootDetail = $"Ping {inetAvg} ms, 0% yo'qotish, {downMbps:0.#} Mbit/s, bufferbloat minimal (Baho: {grade}, {score}/100).";
         }
 
+        onProgress?.Invoke(100, "Tahlil yakunlandi.");
         return new FullDoctorReport(DateTime.UtcNow, score, grade, rootTitle, rootDetail, checks, dnsBench, tcpQual, arp, encAudit, gwInfo,
-            problems, downMbps, inetAvg, inetJitter, inetLoss, bloatDelta);
+            problems, downMbps, inetAvg, inetJitter, inetLoss, bloatDelta, upMbps, pathMtu);
     }
 
     public static (bool Ok, string Message) RepairRenewDhcp()

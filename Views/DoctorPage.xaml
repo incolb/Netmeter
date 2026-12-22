@@ -11,6 +11,8 @@
             <!-- Sarlavha + Asosiy Diagnostika va Hisobot tugmalari -->
             <DockPanel Margin="0,0,0,16">
                 <StackPanel Orientation="Horizontal" DockPanel.Dock="Right" VerticalAlignment="Center">
+                    <Button Style="{StaticResource PillButton}" Padding="11,7" FontSize="12" Margin="0,0,8,0"
+                            Click="OnOpenBoosterClick" Content="⚡ Net.Booster" />
                     <Button x:Name="CopyReportBtn" Style="{StaticResource PillButton}" Padding="12,7" FontSize="12" Margin="0,0,8,0"
                             Click="OnCopyReportClick" IsEnabled="False"
                             Content="{Binding [doc_copy_report], Source={x:Static svc:Loc.Instance}}" />
@@ -48,6 +50,28 @@
                         </DockPanel>
                         <TextBlock x:Name="RootDetailText" FontSize="12.5" Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap" Margin="0,0,0,8"
                                    Text="{Binding [doc_ready_desc], Source={x:Static svc:Loc.Instance}}" />
+                        <ProgressBar x:Name="ScanProgressBar" Style="{StaticResource ShareBar}" Minimum="0" Maximum="100" Value="0" Height="6" Margin="0,0,0,8" Visibility="Collapsed" />
+                        <!-- 6 ta Real O'lchangan Metrika Qatori -->
+                        <UniformGrid x:Name="DoctorKpiStrip" Columns="6" Margin="0,0,0,8" Visibility="Collapsed">
+                            <Border Margin="0,0,6,0" Padding="8,5" CornerRadius="7" Background="{DynamicResource SegBg}">
+                                <StackPanel><TextBlock Text="Ping" FontSize="10" Foreground="{DynamicResource TextSecondary}" /><TextBlock x:Name="DocKpiPing" Text="—" FontSize="13" FontWeight="Bold" /></StackPanel>
+                            </Border>
+                            <Border Margin="0,0,6,0" Padding="8,5" CornerRadius="7" Background="{DynamicResource SegBg}">
+                                <StackPanel><TextBlock Text="Loss" FontSize="10" Foreground="{DynamicResource TextSecondary}" /><TextBlock x:Name="DocKpiLoss" Text="—" FontSize="13" FontWeight="Bold" /></StackPanel>
+                            </Border>
+                            <Border Margin="0,0,6,0" Padding="8,5" CornerRadius="7" Background="{DynamicResource SegBg}">
+                                <StackPanel><TextBlock Text="Download" FontSize="10" Foreground="{DynamicResource TextSecondary}" /><TextBlock x:Name="DocKpiDown" Text="—" FontSize="13" FontWeight="Bold" Foreground="{DynamicResource DownBrush}" /></StackPanel>
+                            </Border>
+                            <Border Margin="0,0,6,0" Padding="8,5" CornerRadius="7" Background="{DynamicResource SegBg}">
+                                <StackPanel><TextBlock Text="Upload" FontSize="10" Foreground="{DynamicResource TextSecondary}" /><TextBlock x:Name="DocKpiUp" Text="—" FontSize="13" FontWeight="Bold" Foreground="{DynamicResource UpBrush}" /></StackPanel>
+                            </Border>
+                            <Border Margin="0,0,6,0" Padding="8,5" CornerRadius="7" Background="{DynamicResource SegBg}">
+                                <StackPanel><TextBlock Text="Bufferbloat" FontSize="10" Foreground="{DynamicResource TextSecondary}" /><TextBlock x:Name="DocKpiBloat" Text="—" FontSize="13" FontWeight="Bold" /></StackPanel>
+                            </Border>
+                            <Border Padding="8,5" CornerRadius="7" Background="{DynamicResource SegBg}">
+                                <StackPanel><TextBlock Text="Path MTU" FontSize="10" Foreground="{DynamicResource TextSecondary}" /><TextBlock x:Name="DocKpiMtu" Text="—" FontSize="13" FontWeight="Bold" /></StackPanel>
+                            </Border>
+                        </UniformGrid>
                         <Border x:Name="ProblemsBox" Visibility="Collapsed" Padding="11,8" Margin="0,0,0,8" CornerRadius="9"
                                 Background="#1CF59E0B" BorderBrush="#66F59E0B" BorderThickness="1">
                             <StackPanel>

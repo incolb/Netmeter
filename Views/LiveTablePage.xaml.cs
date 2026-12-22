@@ -667,12 +667,19 @@ public partial class LiveTablePage : UserControl
     {
         if (dto.Kind == "App")
         {
-            vm.Icon = AppInfoCache.Instance.Icon(dto.Name, dto.Path);
+            var exeIc = AppInfoCache.Instance.Icon(dto.Name, dto.Path);
+            if (exeIc != null) { vm.Icon = exeIc; return; }
+            string? appDom = IconRules.ResolveDomainForEntity(dto.Name) ?? IconRules.ResolveDomainForEntity(vm.Display);
+            vm.Icon = SiteIconService.Instance.TryGet(appDom);
+            if (vm.Icon == null && !string.IsNullOrEmpty(appDom) && _iconLoading.Add(vm.RowKey))
+                LoadSiteIconAsync(vm, appDom);
             return;
         }
-        string? domain = dto.Kind == "Platform" ? PlatformCatalog.DomainOf(dto.Name) : dto.Name;
+        string? domain = dto.Kind == "Platform"
+            ? (PlatformCatalog.DomainOf(dto.Name) ?? IconRules.ResolveDomainForEntity(dto.Name))
+            : (IconRules.ResolveDomainForEntity(dto.Name) ?? dto.Name);
         vm.Icon = SiteIconService.Instance.TryGet(domain);
-        if (vm.Icon == null && !string.IsNullOrEmpty(domain) && _app.Settings.LoadSiteIcons && _iconLoading.Add(vm.RowKey))
+        if (vm.Icon == null && !string.IsNullOrEmpty(domain) && _iconLoading.Add(vm.RowKey))
             LoadSiteIconAsync(vm, domain);
     }
 
@@ -681,9 +688,9 @@ public partial class LiveTablePage : UserControl
         try
         {
             var icon = await SiteIconService.Instance.GetAsync(domain, allowNetwork: true);
-            if (icon != null) vm.Icon = icon;
+            if (icon != null) await Dispatcher.InvokeAsync(() => vm.Icon = icon);
         }
-        catch (Exception ex) when (ex is InvalidOperationException or OperationCanceledException) { }
+        catch { }
     }
 
     // ---------- Filtr, saralash va tanlov ----------

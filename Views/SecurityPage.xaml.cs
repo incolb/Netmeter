@@ -7,22 +7,45 @@ using TrafficMonitor.Services.Net;
 
 namespace TrafficMonitor.Views;
 
-public sealed class CountryRowVm
+public sealed class CountryRowVm : System.ComponentModel.INotifyPropertyChanged
 {
     private static readonly Brush ActiveBorder = Freeze(Color.FromArgb(0x45, 0x38, 0xBD, 0xF8));
     private static readonly Brush BlockedBorder = Freeze(Color.FromArgb(0x78, 0xF4, 0x3F, 0x5E));
     private static Brush Freeze(Color c) { var b = new SolidColorBrush(c); b.Freeze(); return b; }
 
+    private ImageSource? _flag;
+    public event System.ComponentModel.PropertyChangedEventHandler? PropertyChanged;
+
     public GeoCountryPoint Raw { get; }
-    public string Title => Raw.Blocked ? $"⛔ {Raw.Code} — {Raw.Name}" : $"{Raw.Code} — {Raw.Name}";
+    public string Code => Raw.Code;
+    public string Title => Raw.Blocked ? $"⛔ {Raw.Name} ({Raw.Code})" : $"{Raw.Name} ({Raw.Code})";
     public string Sub => $"{Raw.ConnectionCount} ulanish" + (Raw.Apps.Count > 0 ? $" · {string.Join(", ", Raw.Apps.Take(3))}" : "");
     public string SitesLine => Raw.Sites is { Count: > 0 } ? $"Saytlar: {string.Join(", ", Raw.Sites.Take(3))}" : "";
     public string ActionLabel => Raw.Blocked ? Loc.T("shield_btn_allow") : Loc.T("shield_btn_block");
     public Brush CardBorder => Raw.Blocked ? BlockedBorder : ActiveBorder;
-    public CountryRowVm(GeoCountryPoint raw) => Raw = raw;
+    public bool NoFlag => _flag == null;
+    public ImageSource? Flag
+    {
+        get => _flag;
+        set { _flag = value; PropertyChanged?.Invoke(this, new(nameof(Flag))); PropertyChanged?.Invoke(this, new(nameof(NoFlag))); }
+    }
+
+    public CountryRowVm(GeoCountryPoint raw)
+    {
+        Raw = raw;
+        _flag = CountryFlagService.Instance.TryGet(raw.Code);
+        if (_flag == null)
+        {
+            _ = Task.Run(async () =>
+            {
+                var img = await CountryFlagService.Instance.GetAsync(raw.Code).ConfigureAwait(false);
+                if (img != null) Application.Current?.Dispatcher.BeginInvoke(() => Flag = img);
+            });
+        }
+    }
 }
 
-public sealed class GeoFlowRowVm
+public sealed class GeoFlowRowVm : System.ComponentModel.INotifyPropertyChanged
 {
     private static readonly Brush ActiveFg = Freeze(Color.FromRgb(0x38, 0xBD, 0xF8));
     private static readonly Brush ActiveBg = Freeze(Color.FromArgb(0x24, 0x38, 0xBD, 0xF8));
@@ -31,6 +54,9 @@ public sealed class GeoFlowRowVm
     private static readonly Brush ActiveRowBorder = Freeze(Color.FromArgb(0x32, 0x38, 0xBD, 0xF8));
     private static readonly Brush BlockedRowBorder = Freeze(Color.FromArgb(0x64, 0xF4, 0x3F, 0x5E));
     private static Brush Freeze(Color c) { var b = new SolidColorBrush(c); b.Freeze(); return b; }
+
+    private ImageSource? _flag, _appIcon, _siteIcon;
+    public event System.ComponentModel.PropertyChangedEventHandler? PropertyChanged;
 
     public string CountryCode { get; }
     public string CountryName { get; }
@@ -44,6 +70,18 @@ public sealed class GeoFlowRowVm
     public Brush CountryBg { get; }
     public Brush RowBorder { get; }
 
+    public string AppLetter => App.Length > 0 ? App[..1].ToUpperInvariant() : "?";
+    public string AppAvatarColor => AvatarPalette.ColorFor(App);
+    public string SiteLetter => TargetTitle.TrimStart('→', ' ').Length > 0 ? TargetTitle.TrimStart('→', ' ')[..1].ToUpperInvariant() : "W";
+    public string SiteAvatarColor => AvatarPalette.ColorFor(TargetTitle);
+
+    public bool NoFlag => _flag == null;
+    public ImageSource? Flag { get => _flag; set { _flag = value; PropertyChanged?.Invoke(this, new(nameof(Flag))); PropertyChanged?.Invoke(this, new(nameof(NoFlag))); } }
+    public bool NoAppIcon => _appIcon == null;
+    public ImageSource? AppIcon { get => _appIcon; set { _appIcon = value; PropertyChanged?.Invoke(this, new(nameof(AppIcon))); PropertyChanged?.Invoke(this, new(nameof(NoAppIcon))); } }
+    public bool NoSiteIcon => _siteIcon == null;
+    public ImageSource? SiteIcon { get => _siteIcon; set { _siteIcon = value; PropertyChanged?.Invoke(this, new(nameof(SiteIcon))); PropertyChanged?.Invoke(this, new(nameof(NoSiteIcon))); } }
+
     public GeoFlowRowVm(GeoCountryPoint country, GeoFlowDetail flow, SpeedUnit unit)
     {
         CountryCode = country.Code;
@@ -52,13 +90,30 @@ public sealed class GeoFlowRowVm
         RemoteIp = flow.RemoteIp;
         bool hasDistinctPlatform = !string.IsNullOrWhiteSpace(flow.Platform)
             && !flow.Platform.Equals(flow.Site, StringComparison.OrdinalIgnoreCase);
-        TargetTitle = hasDistinctPlatform ? $"→ {flow.Platform}" : $"→ {flow.Site}";
+        TargetTitle = hasDistinctPlatform ? $"{flow.Platform} ({flow.Site})" : flow.Site;
         TargetSub = hasDistinctPlatform ? flow.Site : (flow.Port == 443 ? "HTTPS / TLS" : flow.Port == 80 ? "HTTP (Ochiq)" : $"{flow.Protocol} port {flow.Port}");
         Endpoint = $"{flow.RemoteIp}:{flow.Port} · {flow.Protocol}";
         SpeedText = flow.LiveBps > 512 ? Format.Speed(flow.LiveBps, unit) : "Faol";
         CountryFg = country.Blocked ? BlockedFg : ActiveFg;
         CountryBg = country.Blocked ? BlockedBg : ActiveBg;
         RowBorder = country.Blocked ? BlockedRowBorder : ActiveRowBorder;
+
+        // 1. Davlat bayrog'i (yagona vizual uslub)
+        _flag = CountryFlagService.Instance.TryGet(country.Code);
+        if (_flag == null)
+            _ = Task.Run(async () => { var f = await CountryFlagService.Instance.GetAsync(country.Code).ConfigureAwait(false); if (f != null) Application.Current?.Dispatcher.BeginInvoke(() => Flag = f); });
+
+        // 2. Ilova ikonkasi (mahalliy EXE -> online avtomatik)
+        _appIcon = AppInfoCache.Instance.Icon(flow.App, null)
+                   ?? SiteIconService.Instance.TryGet(IconRules.ResolveDomainForEntity(flow.App));
+        if (_appIcon == null)
+            _ = Task.Run(async () => { var ic = await SiteIconService.Instance.ResolveAnyAsync(flow.App).ConfigureAwait(false); if (ic != null) Application.Current?.Dispatcher.BeginInvoke(() => AppIcon = ic); });
+
+        // 3. Sayt / Platforma ikonkasi (online avtomatik)
+        string? siteDom = IconRules.ResolveDomainForEntity(flow.Site) ?? IconRules.ResolveDomainForEntity(flow.Platform);
+        _siteIcon = SiteIconService.Instance.TryGet(siteDom);
+        if (_siteIcon == null && !string.IsNullOrEmpty(siteDom))
+            _ = Task.Run(async () => { var ic = await SiteIconService.Instance.GetAsync(siteDom, allowNetwork: true).ConfigureAwait(false); if (ic != null) Application.Current?.Dispatcher.BeginInvoke(() => SiteIcon = ic); });
     }
 }
 
@@ -321,6 +376,47 @@ public partial class SecurityPage : UserControl
         if (sender is not Button { Tag: string appName } || string.IsNullOrWhiteSpace(appName)) return;
         _ = Task.Run(() => _app.Backend.UpsertRule(new LimitRule { App = appName, ManualBlock = true, Enabled = true }));
         GeoInfoText.Text = $"⛔ {appName} ilovasi NetLimiter orqali bloklandi.";
+    }
+
+    private void OnLimitFlowAppClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button { Tag: string appName } btn || string.IsNullOrWhiteSpace(appName)) return;
+        var menu = new ContextMenu();
+        void AddOpt(string label, long capBps)
+        {
+            var mi = new MenuItem { Header = label };
+            mi.Click += (_, _) =>
+            {
+                if (capBps <= 0)
+                    _ = Task.Run(() => _app.Backend.RemoveRule(appName));
+                else
+                    _ = Task.Run(() => _app.Backend.UpsertRule(new LimitRule { App = appName, DownloadCapBps = capBps, UploadCapBps = Math.Max(65536, capBps / 2), Enabled = true }));
+                GeoInfoText.Text = capBps <= 0 ? $"✓ {appName} tezlik cheklovi olib tashlandi." : $"⏱ {appName} cheklandi: {label}";
+            };
+            menu.Items.Add(mi);
+        }
+        AddOpt("256 KB/s (Sekin)", 262_144);
+        AddOpt("1 MB/s (O'rtacha)", 1_048_576);
+        AddOpt("5 MB/s (Yuqori)", 5_242_880);
+        menu.Items.Add(new Separator());
+        AddOpt("∞ Cheklovni olib tashlash", 0);
+        menu.PlacementTarget = btn;
+        menu.IsOpen = true;
+    }
+
+    private async void OnFocusFlowAppClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button { Tag: string appName } || string.IsNullOrWhiteSpace(appName)) return;
+        await Task.Run(() =>
+        {
+            _app.Backend.RemoveRule(appName);
+            var others = _app.Hub.Rows.Select(r => r.Name)
+                .Where(n => !string.IsNullOrWhiteSpace(n) && !n.Equals(appName, StringComparison.OrdinalIgnoreCase) && !PacketShaper.ProtectedProcesses.Contains(n))
+                .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            foreach (string o in others)
+                _app.Backend.UpsertRule(new LimitRule { App = o, DownloadCapBps = 16_384, UploadCapBps = 16_384, Enabled = true });
+        });
+        GeoInfoText.Text = $"🎯 Fokus yo'naltirildi: [{appName}] ga 95% kanal berildi (fon ilovalari 16 KB/s ga tushirildi).";
     }
 
     private async void OnCheckArpGuardClick(object sender, RoutedEventArgs e) => await RefreshAllAsync();

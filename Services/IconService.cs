@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
@@ -11,7 +12,7 @@ using TrafficMonitor.Services.Net;
 
 namespace TrafficMonitor.Services;
 
-/// <summary>Ilovaning tushunarli nomi (fayl tavsifidan) va ikonkasi (exe faylidan). Natijalar xotirada saqlanadi.</summary>
+/// <summary>Ilovaning tushunarli nomi (fayl tavsifidan) va ikonkasi (exe faylidan + jonli jarayon izlash). Natijalar xotirada saqlanadi.</summary>
 public sealed class AppInfoCache
 {
     [System.Runtime.InteropServices.DllImport("user32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
@@ -20,7 +21,6 @@ public sealed class AppInfoCache
     [System.Runtime.InteropServices.DllImport("user32.dll")]
     private static extern bool DestroyIcon(IntPtr handle);
 
-    /// <summary>Exe ichidagi eng kattaga yaqin ikonkani oladi (128 px gacha): oddiy 32 px ikonkalar kattalashganda xira ko'rinadi.</summary>
     private static BitmapSource? ExtractLarge(string path)
     {
         var handles = new IntPtr[1];
@@ -33,25 +33,21 @@ public sealed class AppInfoCache
             src.Freeze();
             return src;
         }
-        catch (Exception ex) when (ex is Win32Exception or ArgumentException or InvalidOperationException)
-        {
-            return null;
-        }
-        finally
-        {
-            if (handles[0] != IntPtr.Zero) DestroyIcon(handles[0]);
-        }
+        catch (Exception ex) when (ex is Win32Exception or ArgumentException or InvalidOperationException) { return null; }
+        finally { if (handles[0] != IntPtr.Zero) DestroyIcon(handles[0]); }
     }
 
     public static AppInfoCache Instance { get; } = new();
 
-    private readonly Dictionary<string, string> _display = new(StringComparer.OrdinalIgnoreCase);
-    private readonly Dictionary<string, ImageSource> _icons = new(StringComparer.OrdinalIgnoreCase);
+    private readonly ConcurrentDictionary<string, string> _display = new(StringComparer.OrdinalIgnoreCase);
+    private readonly ConcurrentDictionary<string, ImageSource> _icons = new(StringComparer.OrdinalIgnoreCase);
+    private readonly ConcurrentDictionary<string, string?> _livePaths = new(StringComparer.OrdinalIgnoreCase);
 
     public string Display(string app, string? path)
     {
         if (_display.TryGetValue(app, out var cached)) return cached;
-        if (string.IsNullOrEmpty(path) || !File.Exists(path)) return app; // yo'l hali noma'lum: keyin urinib ko'riladi
+        path ??= TryFindRunningExePath(app);
+        if (string.IsNullOrEmpty(path) || !File.Exists(path)) return app;
 
         string name = app;
         try
@@ -64,17 +60,42 @@ public sealed class AppInfoCache
         return name;
     }
 
+    public string? TryFindRunningExePath(string app)
+    {
+        if (string.IsNullOrWhiteSpace(app)) return null;
+        string clean = app.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) ? app[..^4] : app.Trim();
+        if (_livePaths.TryGetValue(clean, out var found)) return found;
+        try
+        {
+            foreach (var p in Process.GetProcessesByName(clean))
+            {
+                try
+                {
+                    string? fn = p.MainModule?.FileName;
+                    if (!string.IsNullOrEmpty(fn) && File.Exists(fn))
+                    {
+                        _livePaths[clean] = fn;
+                        return fn;
+                    }
+                }
+                catch { }
+                finally { p.Dispose(); }
+            }
+        }
+        catch { }
+        return null;
+    }
+
     public ImageSource? Icon(string app, string? path)
     {
+        if (string.IsNullOrWhiteSpace(app)) return null;
         if (_icons.TryGetValue(app, out var cached)) return cached;
+        if (string.IsNullOrEmpty(path) || !File.Exists(path))
+            path = TryFindRunningExePath(app);
         if (string.IsNullOrEmpty(path) || !File.Exists(path)) return null;
 
         var large = ExtractLarge(path);
-        if (large != null)
-        {
-            _icons[app] = large;
-            return large;
-        }
+        if (large != null) { _icons[app] = large; return large; }
 
         try
         {
@@ -85,34 +106,30 @@ public sealed class AppInfoCache
             _icons[app] = src;
             return src;
         }
-        catch (Exception ex) when (ex is Win32Exception or ArgumentException or IOException or UnauthorizedAccessException or InvalidOperationException)
-        {
-            return null;
-        }
+        catch { return null; }
     }
 }
 
 /// <summary>
-/// Sayt ikonkalari (favicon): avval disk keshidan, so'ng saytning o'zidan (https://domen/favicon.ico) olinadi.
-/// Faqat sozlamalarda yoqilgan bo'lsa tarmoqqa chiqadi; muvaffaqiyatsiz urinishlar 7 kun eslab qolinadi.
+/// Universal Sayt, Platforma, Xost va Ilova Ikonkalari xizmati:
+/// Avval mahalliy disk keshidan, topilmasa internetdan (Google S2 64px / DuckDuckGo / favicon) avtomatik yuklab saqlaydi.
 /// </summary>
 public sealed class SiteIconService
 {
     public static SiteIconService Instance { get; } = new();
 
     private const int MaxBytes = 256 * 1024;
-    private static readonly TimeSpan FailTtl = TimeSpan.FromDays(7);
+    private static readonly TimeSpan FailTtl = TimeSpan.FromHours(6);
 
-    private readonly HttpClient _http = new() { Timeout = TimeSpan.FromSeconds(6) };
-    private readonly SemaphoreSlim _gate = new(3);
-    private readonly Dictionary<string, ImageSource?> _mem = new(StringComparer.OrdinalIgnoreCase);
+    private readonly HttpClient _http = new() { Timeout = TimeSpan.FromSeconds(5) };
+    private readonly SemaphoreSlim _gate = new(6);
+    private readonly ConcurrentDictionary<string, ImageSource?> _mem = new(StringComparer.OrdinalIgnoreCase);
 
-    // "v2": eski, past sifatli ikonkalar keshi ishlatilmaydi
-    private static string Dir => Path.Combine(AppPaths.DataDir, "icons", "v2");
+    private static string Dir => Path.Combine(AppPaths.DataDir, "icons", "v3");
 
-    private SiteIconService() => _http.DefaultRequestHeaders.UserAgent.ParseAdd("NetMeter/1.4");
+    private SiteIconService() => _http.DefaultRequestHeaders.UserAgent.ParseAdd("Mozilla/5.0 NetMeter/6.3");
 
-    private static ImageSource? Decode(byte[] bytes)
+    internal static ImageSource? Decode(byte[] bytes)
     {
         try
         {
@@ -120,19 +137,14 @@ public sealed class SiteIconService
             var dec = BitmapDecoder.Create(ms, BitmapCreateOptions.PreservePixelFormat, BitmapCacheOption.OnLoad);
             var frames = dec.Frames;
             if (frames.Count == 0) return null;
-            // .ico ichida bir nechta o'lcham bo'ladi: 128 pikseldan oshmaydigan eng kattasi
             var best = frames.Where(f => f.PixelWidth <= 128).OrderByDescending(f => f.PixelWidth).FirstOrDefault()
                        ?? frames.OrderBy(f => f.PixelWidth).First();
             best.Freeze();
             return best;
         }
-        catch (Exception ex) when (ex is NotSupportedException or InvalidOperationException or ArgumentException or IOException)
-        {
-            return null; // buzuq yoki qo'llab-quvvatlanmaydigan format
-        }
+        catch { return null; }
     }
 
-    /// <summary>Faqat xotira va disk: tarmoqqa chiqmaydi.</summary>
     public ImageSource? TryGet(string? domain)
     {
         if (!IconRules.IsFetchable(domain)) return null;
@@ -147,11 +159,11 @@ public sealed class SiteIconService
                 if (img != null) { _mem[domain!] = img; return img; }
             }
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        catch { }
         return null;
     }
 
-    public async Task<ImageSource?> GetAsync(string? domain, bool allowNetwork)
+    public async Task<ImageSource?> GetAsync(string? domain, bool allowNetwork = true)
     {
         var cached = TryGet(domain);
         if (cached != null || !allowNetwork || !IconRules.IsFetchable(domain)) return cached;
@@ -161,18 +173,23 @@ public sealed class SiteIconService
         {
             if (File.Exists(failMarker) && DateTime.UtcNow - File.GetLastWriteTimeUtc(failMarker) < FailTtl) return null;
         }
-        catch (IOException) { }
+        catch { }
 
-        await _gate.WaitAsync().ConfigureAwait(true);
+        await _gate.WaitAsync().ConfigureAwait(false);
         try
         {
-            bool useService = ((App)Application.Current).Settings.UseIconService;
+            var recheck = TryGet(domain);
+            if (recheck != null) return recheck;
+
+            bool useService = true;
+            try { if (Application.Current is App a) useService = a.Settings.UseIconService; } catch { }
+
             byte[]? bestBytes = null;
             BitmapSource? best = null;
 
             foreach (string url in IconRules.Candidates(domain!, useService))
             {
-                byte[]? bytes = await Download(url).ConfigureAwait(true);
+                byte[]? bytes = await Download(url).ConfigureAwait(false);
                 if (bytes == null || !IconRules.LooksLikeImage(bytes)) continue;
                 var img = Decode(bytes) as BitmapSource;
                 if (img == null) continue;
@@ -182,7 +199,7 @@ public sealed class SiteIconService
                     best = img;
                     bestBytes = bytes;
                 }
-                if (best.PixelWidth >= IconRules.GoodIconWidth) break; // yetarlicha aniq
+                if (best.PixelWidth >= IconRules.GoodIconWidth) break;
             }
 
             if (best != null && bestBytes != null)
@@ -192,7 +209,7 @@ public sealed class SiteIconService
                     Directory.CreateDirectory(Dir);
                     File.WriteAllBytes(Path.Combine(Dir, IconRules.CacheFileName(domain!)), bestBytes);
                 }
-                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+                catch { }
                 _mem[domain!] = best;
                 return best;
             }
@@ -202,37 +219,115 @@ public sealed class SiteIconService
                 Directory.CreateDirectory(Dir);
                 File.WriteAllText(failMarker, DateTime.UtcNow.ToString("O"));
             }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+            catch { }
             return null;
         }
-        finally
-        {
-            _gate.Release();
-        }
+        finally { _gate.Release(); }
+    }
+
+    /// <summary>Universal ikonka oluvchi: ilova (EXE -> online domen), platforma, sayt yoki xost uchun aniq ikonka topadi.</summary>
+    public async Task<ImageSource?> ResolveAnyAsync(string? nameOrHost, string? exePath = null, bool allowNetwork = true)
+    {
+        if (string.IsNullOrWhiteSpace(nameOrHost)) return null;
+        // 1. Mahalliy Windows EXE ikonkasi (eng sifatli)
+        var exeIcon = AppInfoCache.Instance.Icon(nameOrHost, exePath);
+        if (exeIcon != null) return exeIcon;
+
+        // 2. Domen/platforma/tashkilot -> online favicon
+        string? dom = IconRules.ResolveDomainForEntity(nameOrHost);
+        if (!string.IsNullOrEmpty(dom))
+            return await GetAsync(dom, allowNetwork).ConfigureAwait(false);
+        return null;
     }
 
     private async Task<byte[]?> Download(string url)
     {
         try
         {
-            using var resp = await _http.GetAsync(url, HttpCompletionOption.ResponseHeadersRead).ConfigureAwait(true);
+            using var resp = await _http.GetAsync(url, HttpCompletionOption.ResponseHeadersRead).ConfigureAwait(false);
             if (!resp.IsSuccessStatusCode) return null;
             if (resp.Content.Headers.ContentLength is long len && len > MaxBytes) return null;
 
-            await using var stream = await resp.Content.ReadAsStreamAsync().ConfigureAwait(true);
+            await using var stream = await resp.Content.ReadAsStreamAsync().ConfigureAwait(false);
             using var buf = new MemoryStream();
             var chunk = new byte[16 * 1024];
             int n;
-            while ((n = await stream.ReadAsync(chunk).ConfigureAwait(true)) > 0)
+            while ((n = await stream.ReadAsync(chunk).ConfigureAwait(false)) > 0)
             {
                 buf.Write(chunk, 0, n);
                 if (buf.Length > MaxBytes) return null;
             }
             return buf.ToArray();
         }
-        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or IOException or InvalidOperationException)
+        catch { return null; }
+    }
+}
+
+/// <summary>
+/// Yagona vizual uslubdagi Davlat Bayroqlari xizmati (235+ ISO-A2 davlatlar):
+/// flagcdn.com/w40/{code}.png dan yagona o'lcham va uslubdagi bayroqlarni yuklab diskda keshlaydi.
+/// </summary>
+public sealed class CountryFlagService
+{
+    public static CountryFlagService Instance { get; } = new();
+
+    private readonly HttpClient _http = new() { Timeout = TimeSpan.FromSeconds(5) };
+    private readonly SemaphoreSlim _gate = new(6);
+    private readonly ConcurrentDictionary<string, ImageSource?> _mem = new(StringComparer.OrdinalIgnoreCase);
+
+    private static string Dir => Path.Combine(AppPaths.DataDir, "icons", "flags");
+
+    private CountryFlagService() => _http.DefaultRequestHeaders.UserAgent.ParseAdd("Mozilla/5.0 NetMeter/6.3");
+
+    public ImageSource? TryGet(string? iso2)
+    {
+        if (string.IsNullOrWhiteSpace(iso2) || iso2.Length != 2) return null;
+        string code = iso2.ToLowerInvariant();
+        if (_mem.TryGetValue(code, out var m)) return m;
+
+        string file = Path.Combine(Dir, $"{code}.png");
+        try
         {
-            return null;
+            if (File.Exists(file))
+            {
+                var img = SiteIconService.Decode(File.ReadAllBytes(file));
+                if (img != null) { _mem[code] = img; return img; }
+            }
         }
+        catch { }
+        return null;
+    }
+
+    public async Task<ImageSource?> GetAsync(string? iso2)
+    {
+        if (string.IsNullOrWhiteSpace(iso2) || iso2.Length != 2) return null;
+        string code = iso2.ToLowerInvariant();
+        var cached = TryGet(code);
+        if (cached != null) return cached;
+
+        await _gate.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            cached = TryGet(code);
+            if (cached != null) return cached;
+
+            using var resp = await _http.GetAsync($"https://flagcdn.com/w40/{code}.png").ConfigureAwait(false);
+            if (!resp.IsSuccessStatusCode) return null;
+            byte[] bytes = await resp.Content.ReadAsByteArrayAsync().ConfigureAwait(false);
+            if (!IconRules.LooksLikeImage(bytes)) return null;
+            var img = SiteIconService.Decode(bytes);
+            if (img == null) return null;
+
+            try
+            {
+                Directory.CreateDirectory(Dir);
+                File.WriteAllBytes(Path.Combine(Dir, $"{code}.png"), bytes);
+            }
+            catch { }
+            _mem[code] = img;
+            return img;
+        }
+        catch { return null; }
+        finally { _gate.Release(); }
     }
 }

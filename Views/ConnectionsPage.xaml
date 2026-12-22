@@ -117,15 +117,23 @@
                                 </GridViewColumn.CellTemplate>
                             </GridViewColumn>
 
-                            <GridViewColumn Width="165">
+                            <GridViewColumn Width="185">
                                 <GridViewColumn.Header>
                                     <GridViewColumnHeader Tag="App" Content="{Binding [conn_col_app], Source={x:Static svc:Loc.Instance}}" />
                                 </GridViewColumn.Header>
                                 <GridViewColumn.CellTemplate>
                                     <DataTemplate>
-                                        <TextBlock Text="{Binding ProcessName}" FontWeight="SemiBold"
-                                                   Foreground="{DynamicResource TextPrimary}"
-                                                   TextTrimming="CharacterEllipsis" Margin="4,0" />
+                                        <StackPanel Orientation="Horizontal" Margin="4,0" VerticalAlignment="Center">
+                                            <Grid Width="20" Height="20" Margin="0,0,7,0">
+                                                <Border CornerRadius="5" Background="{Binding AvatarColor}" Visibility="{Binding NoIcon, Converter={StaticResource BoolVis}}">
+                                                    <TextBlock Text="{Binding Letter}" Foreground="White" FontWeight="Bold" FontSize="10" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                                </Border>
+                                                <Image Source="{Binding Icon}" Width="18" Height="18" RenderOptions.BitmapScalingMode="Fant" />
+                                            </Grid>
+                                            <TextBlock Text="{Binding ProcessName}" FontWeight="SemiBold"
+                                                       Foreground="{DynamicResource TextPrimary}" VerticalAlignment="Center"
+                                                       TextTrimming="CharacterEllipsis" MaxWidth="145" />
+                                        </StackPanel>
                                     </DataTemplate>
                                 </GridViewColumn.CellTemplate>
                             </GridViewColumn>

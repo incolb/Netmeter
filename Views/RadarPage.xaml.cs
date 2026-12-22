@@ -12,6 +12,7 @@ namespace TrafficMonitor.Views;
 public partial class RadarPage : UserControl
 {
     private readonly App _app = (App)Application.Current;
+    private readonly RouterManagerService _routerMgr = new();
     private List<LanDeviceInfo> _allDevices = new();
     private LanDeviceInfo? _selected;
     private WebHubStatus? _webStatus;
@@ -36,25 +37,57 @@ public partial class RadarPage : UserControl
         if (devs.Count == 0) devs = await Task.Run(() => _app.Backend.ScanLanDevices());
         ApplyDevices(devs);
         if (FleetPeersBox != null) FleetPeersBox.Text = _app.Settings.LanFleetPeers;
+        var savedCred = RouterManagerService.LoadCredentials();
+        if (!string.IsNullOrEmpty(savedCred.Ip) && RouterIpBox != null) RouterIpBox.Text = savedCred.Ip;
+        if (!string.IsNullOrEmpty(savedCred.User) && RouterUserBox != null) RouterUserBox.Text = savedCred.User;
+        if (!string.IsNullOrEmpty(savedCred.Pass) && RouterPassBox != null) RouterPassBox.Password = savedCred.Pass;
         await RefreshWebHubAsync();
         _ = LoadRouterInfoAsync();
     }
 
-    // #29 Router / Modem UPnP Gateway
+    // Router To'laqonli Boshqaruv Markazi (UPnP + Parol bilan kirish)
     private async Task LoadRouterInfoAsync()
     {
         try
         {
-            var gw = await GatewayInfoService.QueryAsync();
+            string rip = RouterIpBox?.Text?.Trim() ?? "";
+            string ruser = RouterUserBox?.Text?.Trim() ?? "admin";
+            string rpass = RouterPassBox?.Password ?? "";
+            if (!string.IsNullOrEmpty(rpass)) RouterManagerService.SaveCredentials(rip, ruser, rpass);
+
+            var info = await _routerMgr.ConnectAndQueryAsync(rip, ruser, rpass);
             await Dispatcher.InvokeAsync(() =>
             {
-                string upText = gw.UptimeSeconds > 0 ? TimeSpan.FromSeconds(gw.UptimeSeconds).ToString(@"d\d\ hh\:mm") : "—";
-                RouterSummaryText.Text = gw.Found
-                    ? $"{gw.ModelName}  ·  Gateway: {gw.GatewayIp}  ·  Tashqi IP: {(string.IsNullOrEmpty(gw.ExternalIp) ? "—" : gw.ExternalIp)}  ·  Holat: {gw.ConnectionStatus}  ·  Uptime: {upText}"
-                    : gw.Note;
-                RouterPortsText.Text = gw.PortMappings.Count > 0
-                    ? "Ochiq UPnP portlar: " + string.Join(" · ", gw.PortMappings.Select(m => $"{m.Protocol}:{m.ExternalPort}->{m.InternalClient}:{m.InternalPort} ({m.Description})"))
-                    : gw.Note;
+                if (!string.IsNullOrEmpty(info.GatewayIp) && RouterIpBox != null && string.IsNullOrWhiteSpace(RouterIpBox.Text))
+                    RouterIpBox.Text = info.GatewayIp;
+                string upText = info.UptimeSeconds > 0 ? TimeSpan.FromSeconds(info.UptimeSeconds).ToString(@"d\d\ hh\:mm") : "—";
+                RouterSummaryText.Text = $"{info.Model} ({info.Brand})  ·  Gateway: {info.GatewayIp}  ·  Tashqi IP: {(string.IsNullOrEmpty(info.ExternalIp) ? "—" : info.ExternalIp)}  ·  Holat: {info.ConnectionStatus}  ·  Uptime: {upText}";
+
+                string wanRx = info.WanTotalRxBytes > 0 ? Format.Volume(info.WanTotalRxBytes, StatsUnit.GB) : "—";
+                string wanTx = info.WanTotalTxBytes > 0 ? Format.Volume(info.WanTotalTxBytes, StatsUnit.GB) : "—";
+                string linkStr = info.WanLinkDownMbps > 0 ? $" · Link: {info.WanLinkDownMbps}↓ / {info.WanLinkUpMbps}↑ Mbps" : "";
+                string clientsStr = info.RouterClients.Count > 0 ? $" · Router mijozlari: {info.RouterClients.Count} ta" : "";
+                RouterWanStatsText.Text = $"WAN Jami Trafik: ↓ {wanRx} / ↑ {wanTx}{linkStr}{clientsStr}  ·  {info.StatusMessage}";
+
+                RouterPortsText.Text = info.PortMappings.Count > 0
+                    ? "Ochiq UPnP portlar: " + string.Join(" · ", info.PortMappings.Select(m => $"{m.Protocol}:{m.ExternalPort}->{m.InternalClient}:{m.InternalPort} ({m.Description})"))
+                    : "Ochiq UPnP port forwarding qoidalari yo'q.";
+
+                // Routerdan kelgan mijoz trafiklarini LAN qurilmalarga ulaymiz
+                if (info.RouterClients.Count > 0 && _allDevices.Count > 0)
+                {
+                    foreach (var rc in info.RouterClients)
+                    {
+                        var dev = _allDevices.FirstOrDefault(d => d.Mac.Equals(rc.Mac, StringComparison.OrdinalIgnoreCase) || d.Ip == rc.Ip);
+                        if (dev != null)
+                        {
+                            dev.RouterRxBytes = rc.RxBytes;
+                            dev.RouterTxBytes = rc.TxBytes;
+                            if (string.IsNullOrEmpty(dev.Hostname) && !string.IsNullOrEmpty(rc.Name)) dev.Hostname = rc.Name;
+                        }
+                    }
+                    FilterLanList();
+                }
             });
         }
         catch { }
@@ -63,9 +96,45 @@ public partial class RadarPage : UserControl
     private async void OnQueryRouterClick(object sender, RoutedEventArgs e)
     {
         QueryRouterBtn.IsEnabled = false;
-        RouterSummaryText.Text = "UPnP IGD so'ralmoqda...";
+        RouterSummaryText.Text = "Routerga ulanilmoqda (UPnP + Auth)...";
         try { await LoadRouterInfoAsync(); }
         finally { QueryRouterBtn.IsEnabled = true; }
+    }
+
+    private void OnOpenRouterWebClick(object sender, RoutedEventArgs e)
+    {
+        string ip = (RouterIpBox?.Text ?? "192.168.1.1").Trim();
+        if (!string.IsNullOrEmpty(RouterPassBox?.Password))
+            try { Clipboard.SetText(RouterPassBox.Password); RouterActionFeedback.Text = "✓ Parol buferga (Clipboard) nusxalandi — brauzerda Ctrl+V bosing."; } catch { }
+        try { Process.Start(new ProcessStartInfo($"http://{ip}") { UseShellExecute = true }); } catch { }
+    }
+
+    private async void OnRebootRouterClick(object sender, RoutedEventArgs e)
+    {
+        if (MessageBox.Show("Routerni qayta yuklashni tasdiqlaysizmi? Internet 1-2 daqiqaga uziladi.", "Router Boshqaruv", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes)
+            return;
+        var res = await _routerMgr.TryRebootRouterAsync(RouterIpBox.Text.Trim(), RouterUserBox.Text.Trim(), RouterPassBox.Password);
+        RouterActionFeedback.Text = res.Message;
+    }
+
+    private async void OnAddUpnpPortClick(object sender, RoutedEventArgs e)
+    {
+        if (!int.TryParse(PfExtPortBox.Text, out int ep) || !int.TryParse(PfIntPortBox.Text, out int ipPort))
+        { RouterActionFeedback.Text = "⚠ To'g'ri port raqamini kiriting (1..65535)."; return; }
+        string proto = (PfProtoBox.SelectedItem as ComboBoxItem)?.Content?.ToString() ?? "TCP";
+        var res = await _routerMgr.AddUpnpPortMappingAsync(ep, ipPort, PfIntIpBox.Text.Trim(), proto, "NetMeter");
+        RouterActionFeedback.Text = res.Message;
+        if (res.Ok) await LoadRouterInfoAsync();
+    }
+
+    private async void OnDelUpnpPortClick(object sender, RoutedEventArgs e)
+    {
+        if (!int.TryParse(PfExtPortBox.Text, out int ep))
+        { RouterActionFeedback.Text = "⚠ O'chiriladigan tashqi port raqamini kiriting."; return; }
+        string proto = (PfProtoBox.SelectedItem as ComboBoxItem)?.Content?.ToString() ?? "TCP";
+        var res = await _routerMgr.DeleteUpnpPortMappingAsync(ep, proto);
+        RouterActionFeedback.Text = res.Message;
+        if (res.Ok) await LoadRouterInfoAsync();
     }
 
     private void OnTabChanged(object sender, RoutedEventArgs e)
@@ -89,10 +158,12 @@ public partial class RadarPage : UserControl
         LanMap.SetDevices(_allDevices);
         int trusted = _allDevices.Count(d => d.Trusted);
         int unknown = _allDevices.Count - trusted;
+        int hidden = _allDevices.Count(d => d.IsStealthHidden);
         var pings = _allDevices.Where(d => d.PingMs > 0).Select(d => d.PingMs).ToList();
         KpiLanTotal.Text = _allDevices.Count.ToString();
         KpiLanTrusted.Text = trusted.ToString();
         KpiLanUnknown.Text = unknown.ToString();
+        if (KpiLanHidden != null) KpiLanHidden.Text = hidden.ToString();
         KpiLanPing.Text = pings.Count > 0 ? $"{pings.Average():0.#} ms" : "—";
 
         LanSummaryText.Text = $"{_allDevices.Count} {Loc.T("radar_found")} • {(unknown > 0 ? $"⚠ {unknown} {Loc.T("radar_unknown")}" : "✓ " + Loc.T("radar_all_trusted"))} · G'ildirak: Zoom";
@@ -126,9 +197,15 @@ public partial class RadarPage : UserControl
         LanMap.SetSelectedIp(dev.Ip);
         SelNameText.Text = dev.DisplayName;
         SelTypeText.Text = string.IsNullOrEmpty(dev.OsGuess) ? dev.DeviceType : $"{dev.DeviceType} · {dev.OsGuess}";
-        SelIpMacText.Text = $"IP: {dev.Ip}  •  MAC: {dev.Mac}  •  {dev.Vendor}" + (dev.PingMs >= 0 ? $"  •  Ping: {dev.PingMs} ms" : "");
+        string portsStr = dev.OpenPorts.Count > 0 ? $"  •  Portlar: {string.Join(", ", dev.OpenPorts)}" : "";
+        string routerTraf = (dev.RouterRxBytes + dev.RouterTxBytes) > 0
+            ? $"\nRouter trafiki: ↓ {Format.Volume(dev.RouterRxBytes, StatsUnit.MB)} / ↑ {Format.Volume(dev.RouterTxBytes, StatsUnit.MB)}"
+            : "";
+        SelIpMacText.Text = $"IP: {dev.Ip}  •  MAC: {dev.Mac}  •  {dev.Vendor}  •  {dev.DiscoveryMethod}" +
+                            (dev.PingMs >= 0 ? $"  •  Ping: {dev.PingMs} ms" : "") + portsStr + routerTraf;
         DeviceLabelBox.Text = dev.CustomName;
-        DeviceActionOut.Text = dev.Trusted ? "✓ Ishonchli qurilma" : "⚠ Noma'lum / Tekshirilmagan qurilma";
+        if (PfIntIpBox != null && !dev.IsGateway) PfIntIpBox.Text = dev.Ip;
+        DeviceActionOut.Text = dev.Trusted ? "✓ Ishonchli qurilma" : (dev.IsStealthHidden ? "🔒 Yashirin (Ping bloklangan) — Layer-2 ARP orqali topildi!" : "⚠ Noma'lum / Tekshirilmagan qurilma");
     }
 
     private async void OnPingDeviceClick(object sender, RoutedEventArgs e)

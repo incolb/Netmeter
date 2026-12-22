@@ -375,13 +375,21 @@ public partial class AppsPage : UserControl
             string display = AppInfoCache.Instance.Display(it.Name, path);
             var vm = new UsageRowVm(it.Name, display, string.Equals(display, it.Name, StringComparison.OrdinalIgnoreCase) ? "" : it.Name);
             vm.Icon = AppInfoCache.Instance.Icon(it.Name, path);
+            if (vm.Icon == null)
+            {
+                string? appDom = IconRules.ResolveDomainForEntity(it.Name) ?? IconRules.ResolveDomainForEntity(display);
+                vm.Icon = SiteIconService.Instance.TryGet(appDom);
+                if (vm.Icon == null && !string.IsNullOrEmpty(appDom)) LoadSiteIcon(vm, appDom);
+            }
             return vm;
         }
 
         var site = new UsageRowVm(it.Name, it.Name, "");
-        string? domain = _view == "platforms" ? PlatformCatalog.DomainOf(it.Name) : it.Name;
+        string? domain = _view == "platforms"
+            ? (PlatformCatalog.DomainOf(it.Name) ?? IconRules.ResolveDomainForEntity(it.Name))
+            : (IconRules.ResolveDomainForEntity(it.Name) ?? it.Name);
         site.Icon = SiteIconService.Instance.TryGet(domain);
-        if (site.Icon == null && _app.Settings.LoadSiteIcons) LoadSiteIcon(site, domain);
+        if (site.Icon == null && !string.IsNullOrEmpty(domain)) LoadSiteIcon(site, domain);
         return site;
     }
 
@@ -390,8 +398,8 @@ public partial class AppsPage : UserControl
         try
         {
             var icon = await SiteIconService.Instance.GetAsync(domain, allowNetwork: true);
-            if (icon != null) vm.Icon = icon;
+            if (icon != null) await Dispatcher.InvokeAsync(() => vm.Icon = icon);
         }
-        catch (Exception ex) when (ex is InvalidOperationException or OperationCanceledException) { }
+        catch { }
     }
 }
