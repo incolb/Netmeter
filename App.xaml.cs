@@ -79,13 +79,27 @@ public partial class App : Application
             Autostart.MigrateLegacy();
 
             var remote = new RemotePipeBackend();
-            if (remote.TryPing())
+            bool attached = remote.TryPing();
+            if (!attached && IsNetMeterServiceInstalled())
+            {
+                // Yangi yoki sekin Windows 10/11 qurilmalarda NetMeter xizmati 2-5 soniyada uyg'onadi:
+                // darhol huquqsiz lokal rejimga tushib qolmasdan xizmat tayyor bo'lishini kutamiz!
+                for (int attempt = 0; attempt < 12 && !attached; attempt++)
+                {
+                    Thread.Sleep(350);
+                    attached = remote.TryPing();
+                }
+            }
+
+            if (attached)
             {
                 Backend = remote;
             }
             else
             {
                 Backend = new LocalBackend(startLoops: true);
+                if (!EtwNetworkMonitor.IsElevated)
+                    StartServiceUpgradeWatcher();
             }
 
             Store = Backend is LocalBackend lb ? lb.Usage : new UsageStore();
@@ -412,6 +426,46 @@ public partial class App : Application
             _dashboard.WindowState = WindowState.Normal;
         _dashboard.Navigate(page);
         _dashboard.Activate();
+    }
+
+    private static bool IsNetMeterServiceInstalled()
+    {
+        try
+        {
+            using var key = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Services\NetMeter");
+            return key != null;
+        }
+        catch { return false; }
+    }
+
+    /// <summary>
+    /// Agar dastur NetMeter Windows xizmatidan oldinroq ochilib qolgan bo'lsa (sekin PC/HDD),
+    /// fon oqimida xizmat uyg'onishini kuzatib, tayyor bo'lishi bilan avtomatik RemotePipeBackend ga o'tadi.
+    /// </summary>
+    private void StartServiceUpgradeWatcher()
+    {
+        _ = Task.Run(async () =>
+        {
+            for (int i = 0; i < 24; i++)
+            {
+                await Task.Delay(5000).ConfigureAwait(false);
+                if (IsRemoteBackend) return;
+                var candidate = new RemotePipeBackend();
+                if (!candidate.TryPing()) continue;
+
+                await Dispatcher.InvokeAsync(() =>
+                {
+                    if (IsRemoteBackend) return;
+                    var old = Backend;
+                    Backend = candidate;
+                    Store = new UsageStore();
+                    Store.Load();
+                    try { old?.Dispose(); } catch { }
+                    _ = RefreshSnapshotAsync();
+                });
+                return;
+            }
+        });
     }
 
     private void InitUserHttpsProxy()

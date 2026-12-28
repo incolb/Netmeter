@@ -52,8 +52,13 @@ Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: 
 Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: none; ValueName: "NetMeter"; Flags: dontcreatekey deletevalue
 
 [Run]
+Filename: "{sys}\icacls.exe"; Parameters: """{commonappdata}\{#MyAppName}"" /grant *S-1-5-11:(OI)(CI)M /T /Q"; Flags: runhidden
 Filename: "{sys}\sc.exe"; Parameters: "create NetMeter binPath= ""{app}\{#MyServiceExe}"" start= auto DisplayName= ""NetMeter Service"""; Flags: runhidden
+Filename: "{sys}\sc.exe"; Parameters: "config NetMeter binPath= ""{app}\{#MyServiceExe}"" start= auto"; Flags: runhidden
+Filename: "{sys}\sc.exe"; Parameters: "description NetMeter ""NetMeter real-time network monitor, limiter and DNS shield service"""; Flags: runhidden
+Filename: "{sys}\sc.exe"; Parameters: "failure NetMeter reset= 86400 actions= restart/5000/restart/15000/restart/30000"; Flags: runhidden
 Filename: "{sys}\sc.exe"; Parameters: "start NetMeter"; Flags: runhidden
+Filename: "{sys}\cmd.exe"; Parameters: "/C timeout /T 2 /NOBREAK > NUL"; Flags: runhidden
 Filename: "{app}\{#MyAppExe}"; Parameters: "--enable-autostart"; Flags: nowait runasoriginaluser
 
 [UninstallRun]
@@ -74,6 +79,7 @@ begin
   Exec(ExpandConstant('{sys}\sc.exe'), 'stop WinDivert', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
   Exec(ExpandConstant('{sys}\taskkill.exe'), '/F /IM NetMeter.exe', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
   Exec(ExpandConstant('{sys}\taskkill.exe'), '/F /IM NetMeter.Service.exe', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+  ForceDirectories(ExpandConstant('{commonappdata}\NetMeter'));
   Sleep(500);
   Result := '';
 end;

@@ -24,11 +24,14 @@ public static class ThemeManager
         r["Sidebar"] = t.IsGlass ? BuildGlassCard(t.Sidebar, dark, stronger: false) : Br(t.Sidebar);
         r["Card"] = t.IsGlass ? BuildGlassCard(t.Card, dark, stronger: t.IsLiquidGlass) : Br(t.Card);
 
+        // Kuchsiz GPU / dasturiy render / eski Win10 noutbuklarda og'ir DropShadow blur ni avtomatik o'chirib silliq ishlashni ta'minlaymiz
+        bool lowSpec = (RenderCapability.Tier >> 16) == 0 || Environment.ProcessorCount <= 2;
+
         if (t.IsNeumorphic && !string.IsNullOrEmpty(t.HighlightColor))
         {
             r["CardBorder"] = BuildBevel(t.HighlightColor!, t.ShadowColor, raised: true);
             r["InsetBorder"] = BuildBevel(t.ShadowColor, t.HighlightColor!, raised: false);
-            r["RaisedEffect"] = MakeRaisedShadow(t);
+            r["RaisedEffect"] = lowSpec ? null : MakeRaisedShadow(t);
             r["CtlSurface"] = Br(t.Card);
             r["GlassSheen"] = Brushes.Transparent;
         }
@@ -36,7 +39,7 @@ public static class ThemeManager
         {
             r["CardBorder"] = BuildGlassRim(t.HighlightColor!, t.CardBorder);
             r["InsetBorder"] = Br(t.CardBorder);
-            r["RaisedEffect"] = MakeGlassButtonShadow(t, dark);
+            r["RaisedEffect"] = lowSpec ? null : MakeGlassButtonShadow(t, dark);
             r["CtlSurface"] = BuildGlassCard(t.SegBg, dark, stronger: false);
             r["GlassSheen"] = BuildGlassSheen(dark);
         }
@@ -58,12 +61,12 @@ public static class ThemeManager
         r["ToggleThumbOn"] = Br(accentTextHex);
         r["ToggleThumbOff"] = Br((t.IsMonochrome || t.IsLiquidGlass) && dark ? "#D4D4D8" : "#FFFFFF");
 
-        // 4-skreenshot uslubidagi nur sochuvchi faol Toggle va taktil tugma hover effektlari
-        r["ToggleGlowEffect"] = MakeAccentGlow(t.Accent, blur: t.IsNeumorphic || t.IsGlass ? 16 : 11, opacity: dark ? 0.55 : 0.45);
-        r["ThumbShadow"] = MakeThumbShadow();
-        r["ButtonHoverEffect"] = t.IsGlass
+        // 4-skreenshot uslubidagi nur sochuvchi faol Toggle va taktil tugma hover effektlari (kuchsiz PC da yengillashtiriladi)
+        r["ToggleGlowEffect"] = lowSpec ? null : MakeAccentGlow(t.Accent, blur: t.IsNeumorphic || t.IsGlass ? 16 : 11, opacity: dark ? 0.55 : 0.45);
+        r["ThumbShadow"] = lowSpec ? null : MakeThumbShadow();
+        r["ButtonHoverEffect"] = lowSpec ? null : (t.IsGlass
             ? MakeAccentGlow(t.HighlightColor ?? t.Accent, blur: 16, opacity: dark ? 0.35 : 0.55)
-            : MakeAccentGlow(t.Accent, blur: 12, opacity: t.IsMonochrome ? 0.18 : 0.28);
+            : MakeAccentGlow(t.Accent, blur: 12, opacity: t.IsMonochrome ? 0.18 : 0.28));
 
         r["Hover"] = Br(t.Hover);
         r["RowLine"] = Br(t.RowLine);
@@ -91,7 +94,7 @@ public static class ThemeManager
         r["CtlRadius"] = new CornerRadius(t.CtlRadius);
         r["CtlInnerRadius"] = new CornerRadius(t.CtlInnerRadius);
         r["CardBorderThickness"] = new Thickness(t.BorderThickness);
-        r["CardEffect"] = t.HasShadow ? MakeShadow(t) : null;
+        r["CardEffect"] = (!lowSpec && t.HasShadow) ? MakeShadow(t) : null;
 
         // Standart boshqaruv elementlari (menyu, maslahat, matn maydoni...) ham tungi rejimda oq, kunduzgida qora matn olsin
         var text = Br(StyleCatalog.Solid(t.TextPrimary));
@@ -347,24 +350,32 @@ public static class ThemeManager
     /// <summary>Sarlavha satrini tungi/kunduzgi qiladi (Windows 10 20H1+ va Windows 11).</summary>
     public static void ApplyTitleBar(Window window, AppTheme theme)
     {
-        IntPtr hwnd = new WindowInteropHelper(window).EnsureHandle();
-        int value = theme == AppTheme.Dark ? 1 : 0;
-        // 20 = DWMWA_USE_IMMERSIVE_DARK_MODE; eski Windows 10 buildlarida 19
-        if (Native.DwmSetWindowAttribute(hwnd, 20, ref value, sizeof(int)) != 0)
-            Native.DwmSetWindowAttribute(hwnd, 19, ref value, sizeof(int));
+        try
+        {
+            IntPtr hwnd = new WindowInteropHelper(window).EnsureHandle();
+            int value = theme == AppTheme.Dark ? 1 : 0;
+            // 20 = DWMWA_USE_IMMERSIVE_DARK_MODE; eski Windows 10 buildlarida 19
+            if (Native.DwmSetWindowAttribute(hwnd, 20, ref value, sizeof(int)) != 0)
+                Native.DwmSetWindowAttribute(hwnd, 19, ref value, sizeof(int));
+        }
+        catch { }
     }
 
     /// <summary>Windows 11 Mica / Acrylic oyna fonini qo'llaydi (DWMWA_SYSTEMBACKDROP_TYPE = 38).</summary>
     public static void ApplyBackdrop(Window window, WindowBackdrop backdrop)
     {
         if (Environment.OSVersion.Version.Build < 22621) return;
-        IntPtr hwnd = new WindowInteropHelper(window).EnsureHandle();
-        int val = backdrop switch
+        try
         {
-            WindowBackdrop.Mica => 2,
-            WindowBackdrop.Acrylic => 3,
-            _ => 0
-        };
-        Native.DwmSetWindowAttribute(hwnd, 38, ref val, sizeof(int));
+            IntPtr hwnd = new WindowInteropHelper(window).EnsureHandle();
+            int val = backdrop switch
+            {
+                WindowBackdrop.Mica => 2,
+                WindowBackdrop.Acrylic => 3,
+                _ => 0
+            };
+            Native.DwmSetWindowAttribute(hwnd, 38, ref val, sizeof(int));
+        }
+        catch { }
     }
 }

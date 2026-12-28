@@ -198,6 +198,31 @@ public sealed class LocalBackend : ITrafficBackend
         if (startLoops) Start();
     }
 
+    private int _recoveryTicks;
+    private int _winDivertRetryAttempts;
+
+    private void TrySelfHealDrivers()
+    {
+        if (!EtwNetworkMonitor.IsElevated) return;
+        if (!_etw.IsRunning)
+        {
+            try { _etw.Start(); } catch { }
+        }
+        if (_settings.UseWinDivert && !_winDivert.IsRunning && _winDivertRetryAttempts < 6)
+        {
+            _winDivertRetryAttempts++;
+            try
+            {
+                if (_winDivert.Start())
+                {
+                    _winDivertRetryAttempts = 0;
+                    SyncShaperNow(DateTime.Now);
+                }
+            }
+            catch { }
+        }
+    }
+
     public void Start()
     {
         if (_cts != null) return;
@@ -282,11 +307,23 @@ public sealed class LocalBackend : ITrafficBackend
 
     private async Task LoopAsync(CancellationToken ct)
     {
+        DateTime lastUtc = DateTime.UtcNow;
         while (!ct.IsCancellationRequested)
         {
             try
             {
+                DateTime nowUtc = DateTime.UtcNow;
+                // Sleep / Hibernate dan uyg'onganda soat >8 soniya sakraydi -> ETW va WinDivert avtomatik tiklanadi
+                if ((nowUtc - lastUtc).TotalSeconds >= 8)
+                {
+                    _winDivertRetryAttempts = 0;
+                    TrySelfHealDrivers();
+                }
+                lastUtc = nowUtc;
+
                 TickOnce(DateTime.Now);
+                if (++_recoveryTicks % 15 == 0)
+                    TrySelfHealDrivers();
                 await Task.Delay(1000, ct).ConfigureAwait(false);
             }
             catch (OperationCanceledException) { break; }

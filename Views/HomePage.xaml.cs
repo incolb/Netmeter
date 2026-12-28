@@ -139,6 +139,33 @@ public partial class HomePage : UserControl
         var (td, tu) = _app.Store.Range(today, today);
         var (yd, yu) = _app.Store.Range(today.AddDays(-1), today.AddDays(-1));
         long todayTot = td + tu, yestTot = yd + yu;
+
+        // Oddiy rejimdagi ixcham 3 kartali xulosa
+        if (SimpleNetDot != null)
+            SimpleNetDot.Fill = new SolidColorBrush(online ? Color.FromRgb(0x10, 0xB9, 0x81) : Color.FromRgb(0xF4, 0x3F, 0x5E));
+        if (SimpleNetText != null)
+        {
+            SimpleNetText.Text = ksOn ? "To'silgan" : (online ? "Internet faol" : "Uzilgan");
+            SimpleNetText.Foreground = new SolidColorBrush(online ? Color.FromRgb(0x10, 0xB9, 0x81) : Color.FromRgb(0xF4, 0x3F, 0x5E));
+        }
+        if (SimpleTodayTotalText != null)
+            SimpleTodayTotalText.Text = Format.Volume(todayTot, _app.Settings.StatsUnit);
+        if (SimpleTodaySplitText != null)
+            SimpleTodaySplitText.Text = $"↓ {Format.Volume(td, _app.Settings.StatsUnit)}  ·  ↑ {Format.Volume(tu, _app.Settings.StatsUnit)}";
+        if (SimpleTopAppText != null && SimpleTopAppSubText != null)
+        {
+            var lead = _app.Hub.Rows.OrderByDescending(r => r.TodayTotal).FirstOrDefault();
+            if (lead != null && lead.TodayTotal > 0)
+            {
+                SimpleTopAppText.Text = lead.Display;
+                SimpleTopAppSubText.Text = $"Bugun: {Format.Volume(lead.TodayTotal, _app.Settings.StatsUnit)}";
+            }
+            else
+            {
+                SimpleTopAppText.Text = "Tinch";
+                SimpleTopAppSubText.Text = "Faol yuklama yo'q";
+            }
+        }
         if (yestTot > 0)
         {
             double pct = (todayTot - yestTot) * 100.0 / yestTot;
@@ -179,6 +206,8 @@ public partial class HomePage : UserControl
     private void ApplyHiddenBentoCards()
     {
         bool adv = _app.Settings.IsAdvanced;
+        if (SimpleTopStrip != null) SimpleTopStrip.Visibility = adv ? Visibility.Collapsed : Visibility.Visible;
+        if (TopEssentialsStrip != null) TopEssentialsStrip.Visibility = adv ? Visibility.Visible : Visibility.Collapsed;
         if (HomeProQuickBar != null) HomeProQuickBar.Visibility = adv ? Visibility.Visible : Visibility.Collapsed;
         if (VpnGuardCard != null) VpnGuardCard.Visibility = adv ? Visibility.Visible : Visibility.Collapsed;
         if (VpnCol != null) VpnCol.Width = adv ? new GridLength(1.15, GridUnitType.Star) : new GridLength(0);
@@ -447,6 +476,8 @@ public partial class HomePage : UserControl
         finally { LeakTestBtn.IsEnabled = true; }
     }
 
+    private void OnGoStatsClick(object sender, MouseButtonEventArgs e) => (Window.GetWindow(this) as AppWindow)?.Navigate(DashboardPage.Stats);
+    private void OnGoAppsClick(object sender, MouseButtonEventArgs e) => (Window.GetWindow(this) as AppWindow)?.Navigate(DashboardPage.Apps);
     private void OnGoShieldClick(object sender, MouseButtonEventArgs e) => (Window.GetWindow(this) as AppWindow)?.Navigate(DashboardPage.Shield);
     private void OnGoRadarClick(object sender, MouseButtonEventArgs e) => (Window.GetWindow(this) as AppWindow)?.Navigate(DashboardPage.Radar);
     private void OnGoSecurityClick(object sender, MouseButtonEventArgs e) => (Window.GetWindow(this) as AppWindow)?.Navigate(DashboardPage.Security);

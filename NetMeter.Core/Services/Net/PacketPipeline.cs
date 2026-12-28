@@ -113,6 +113,10 @@ public sealed class DnsShieldPacketInspector : IPacketInspector
             if (_shield.BlockCnameCloaking &&
                 DnsPacketCodec.TryExtractResponseCnames(ctx.Payload, out string qDom, out var cnames))
             {
+                // Rasmiy platformalar (youtube.com -> youtube-ui.l.google.com kabi) HECH QACHON CNAME-cloaking deb bloklanmaydi!
+                if (DnsShieldEngine.IsOfficialProtectedDomain(DnsShieldEngine.NormalizeDomain(qDom)))
+                    return PacketAction.Pass;
+
                 foreach (string cn in cnames)
                 {
                     if (_shield.CheckOnly(cn).Blocked)

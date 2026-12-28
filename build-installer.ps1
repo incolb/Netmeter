@@ -49,6 +49,9 @@ foreach ($f in @('WinDivert.dll', 'WinDivert64.sys')) {
             }
         }
     }
+    if (-not (Test-Path $dst)) {
+        throw "Kritik drayver fayli topilmadi: $f (publish papkasida bo'lishi shart!)"
+    }
 }
 
 Write-Host "==> Inno Setup kompilyatsiyasi..." -ForegroundColor Cyan

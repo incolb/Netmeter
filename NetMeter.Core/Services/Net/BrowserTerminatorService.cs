@@ -37,12 +37,13 @@ public static class BrowserTerminatorService
         Directory.CreateDirectory(dir);
         var utf8NoBom = new UTF8Encoding(false);
 
-        bool antiBanner = config?.AntiBanner ?? true;
-        bool sponsorBlock = config?.SponsorBlockEnabled ?? true;
-        bool safeSearch = (config?.SmartAntiPorn == true || config?.BlockAdult == true) && (config?.EnforceSafeSearch ?? true);
+        bool shieldEnabled = config?.Enabled ?? true;
+        bool antiBanner = shieldEnabled && (config?.AntiBanner ?? true);
+        bool sponsorBlock = shieldEnabled && (config?.SponsorBlockEnabled ?? true);
+        bool safeSearch = shieldEnabled && (config?.SmartAntiPorn == true || config?.BlockAdult == true) && (config?.EnforceSafeSearch ?? true);
 
         File.WriteAllText(Path.Combine(dir, "manifest.json"), ManifestJson, utf8NoBom);
-        File.WriteAllText(Path.Combine(dir, "rules.json"), BuildDynamicRulesJson(urlRules, customBlockedDomains, extraAdDomains), utf8NoBom);
+        File.WriteAllText(Path.Combine(dir, "rules.json"), shieldEnabled ? BuildDynamicRulesJson(urlRules, customBlockedDomains, extraAdDomains) : "[]\n", utf8NoBom);
         File.WriteAllText(Path.Combine(dir, "bg.js"), BackgroundJs, utf8NoBom);
         File.WriteAllText(Path.Combine(dir, "popup.html"), PopupHtml, utf8NoBom);
         File.WriteAllText(Path.Combine(dir, "popup.js"), PopupJs, utf8NoBom);
@@ -155,7 +156,9 @@ public static class BrowserTerminatorService
             foreach (string dom in customBlockedDomains.Take(400))
             {
                 string clean = DnsShieldEngine.NormalizeDomain(dom);
-                if (!string.IsNullOrEmpty(clean)) TryAdd($"||{clean}^");
+                // Rasmiy platformalar (youtube.com, google.com, telegram.org...) tasodifan brauzer DNR da butunlay bloklanib qolmasin
+                if (!string.IsNullOrEmpty(clean) && !DnsShieldEngine.IsOfficialProtectedDomain(clean))
+                    TryAdd($"||{clean}^");
             }
         }
 

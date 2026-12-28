@@ -64,7 +64,14 @@ public sealed class WinDivertEngine : IDisposable
         _flowHandle = WinDivertNative.Open("true", WinDivertLayer.Flow, 0, WinDivertFlags.Sniff | WinDivertFlags.RecvOnly);
         if (_flowHandle == IntPtr.Zero || _flowHandle == new IntPtr(-1))
         {
-            Error = "WinDivert Flow ochilmadi";
+            int err = System.Runtime.InteropServices.Marshal.GetLastWin32Error();
+            Error = err switch
+            {
+                5 => "WinDivert: Administrator huquqi talab qilinadi (kod 5)",
+                577 or 1275 => "WinDivert drayveri bloklangan (Core Isolation / Antivirus, kod " + err + ")",
+                2 => "WinDivert64.sys topilmadi (kod 2)",
+                _ => $"WinDivert Flow ochilmadi (kod {err})"
+            };
             Stop();
             return false;
         }

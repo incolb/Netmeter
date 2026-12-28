@@ -52,6 +52,10 @@ public sealed class EtwNetworkMonitor : IDisposable
 
         try
         {
+            // Eski crash/reboot dan qolib ketgan osilgan ETW sessiyalarini avval xavfsiz tozalaymiz (Win10/11 barqarorligi)
+            try { TraceEventSession.GetActiveSession("NetMeterNetwork")?.Stop(true); } catch { }
+            try { TraceEventSession.GetActiveSession("NetMeterDns")?.Stop(true); } catch { }
+
             _netSession = new TraceEventSession("NetMeterNetwork") { StopOnDispose = true };
             _netSession.EnableKernelProvider(KernelTraceEventParser.Keywords.NetworkTCPIP);
             _netSession.Source.Kernel.All += OnKernelEvent;
@@ -89,6 +93,11 @@ public sealed class EtwNetworkMonitor : IDisposable
     {
         try { session.Source.Process(); }
         catch (Exception ex) when (ex is not OutOfMemoryException) { Error = ex.Message; }
+        finally
+        {
+            if (ReferenceEquals(session, _netSession))
+                IsRunning = false;
+        }
     }
 
     public void Stop()

@@ -62,7 +62,26 @@ public partial class AppWindow : Window
         UpdateThemeButton();
         ApplyExperienceMode();
         UpdateLiveSidebarStatus();
+        IsVisibleChanged += (_, _) => SyncIdleTimer();
+        StateChanged += (_, _) => SyncIdleTimer();
         _statusTimer.Start();
+    }
+
+    private void SyncIdleTimer()
+    {
+        bool active = IsVisible && WindowState != WindowState.Minimized;
+        if (active)
+        {
+            if (!_statusTimer.IsEnabled)
+            {
+                UpdateLiveSidebarStatus();
+                _statusTimer.Start();
+            }
+        }
+        else if (_statusTimer.IsEnabled)
+        {
+            _statusTimer.Stop();
+        }
     }
 
     private void ApplyExperienceMode()
@@ -76,17 +95,23 @@ public partial class AppWindow : Window
         }
         finally { _syncingMode = false; }
 
+        // Oddiy rejimda faqat 5 ta eng kerakli sahifa: Boshqaruv Markazi, Statistika, Ilovalar, Tezlik testi, Sozlamalar
         var proVis = adv ? Visibility.Visible : Visibility.Collapsed;
+        NavLiveTable.Visibility = proVis;
+        NavLive.Visibility = proVis;
         NavConnections.Visibility = proVis;
         NavShield.Visibility = proVis;
         NavRadar.Visibility = proVis;
         NavSecurity.Visibility = proVis;
+        NavDoctor.Visibility = proVis;
+        NavBooster.Visibility = proVis;
         NavLimiter.Visibility = proVis;
         SplitBtn.Visibility = proVis;
+        LiveStatusCard.Visibility = (!_sidebarCollapsed && adv) ? Visibility.Visible : Visibility.Collapsed;
         CmdBtn.Visibility = (!_sidebarCollapsed && adv) ? Visibility.Visible : Visibility.Collapsed;
 
         if (!adv && _splitEnabled) OnToggleSplitView(this, new RoutedEventArgs());
-        if (!adv && _currentPage is DashboardPage.Connections or DashboardPage.Shield or DashboardPage.Radar or DashboardPage.Security or DashboardPage.Limiter)
+        if (!adv && _currentPage is not (DashboardPage.Home or DashboardPage.Stats or DashboardPage.Apps or DashboardPage.Speed or DashboardPage.Settings))
             Navigate(DashboardPage.Home);
     }
 
@@ -189,7 +214,7 @@ public partial class AppWindow : Window
         BrandPanel.Visibility = _sidebarCollapsed ? Visibility.Collapsed : Visibility.Visible;
         ExpModeBox.Visibility = _sidebarCollapsed ? Visibility.Collapsed : Visibility.Visible;
         CmdBtn.Visibility = (_sidebarCollapsed || !_settings.IsAdvanced) ? Visibility.Collapsed : Visibility.Visible;
-        LiveStatusCard.Visibility = _sidebarCollapsed ? Visibility.Collapsed : Visibility.Visible;
+        LiveStatusCard.Visibility = (_sidebarCollapsed || !_settings.IsAdvanced) ? Visibility.Collapsed : Visibility.Visible;
         SidebarDock.Margin = _sidebarCollapsed ? new Thickness(10, 18, 10, 14) : new Thickness(14, 18, 14, 14);
         ThemeBtn.HorizontalAlignment = _sidebarCollapsed ? HorizontalAlignment.Center : HorizontalAlignment.Left;
     }

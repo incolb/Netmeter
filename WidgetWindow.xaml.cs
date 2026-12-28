@@ -46,13 +46,12 @@ public partial class WidgetWindow : Window
     /// <summary>Oyna dastasi tashqaridan yo'q qilindi (masalan explorer.exe qayta ishga tushdi). App yangi vidjet yaratadi.</summary>
     public event Action? NativeDestroyed;
 
-    // Kengaytirilgan ko'rinish (bir marta bosilganda ochiladigan interaktiv mini-boshqaruv paneli)
+    // Ixcham kunlik sarf oynachasi (indikator bosilganda faqat bugungi sarf ko'rinadi)
     private Popup? _flyout;
     private Border? _flyCard;
-    private GraphControl? _flyGraph;
-    private TextBlock? _flyDown, _flyUp, _flyToday, _flyTopApps;
-    private Button? _flyKillBtn, _flyProfBtn;
+    private TextBlock? _flyTitle, _flyDate, _flyTotal, _flyDown, _flyUp;
     private DateTime _flyOpenedAt;
+    private DateTime _flyClosedAt;
 
     public WidgetWindow(NetworkSampler sampler, UsageStore store, AppSettings settings, bool startTransparent = false)
     {
@@ -133,12 +132,6 @@ public partial class WidgetWindow : Window
         if (_flyCard != null) TextElement.SetFontFamily(_flyCard, FontResolver.Get(CurrentFont()));
         if (!_holdOpacity) Opacity = _settings.WidgetClickThroughHud ? Math.Min(_settings.WidgetOpacity, 0.82) : _settings.WidgetOpacity;
         ApplyWindowExStyle();
-
-        var (downHex, upHex) = ThemeManager.EffectiveSpeedColors(_settings);
-        Color down = ColorUtil.Parse(downHex, Color.FromRgb(0x38, 0xBD, 0xF8));
-        Color up = ColorUtil.Parse(upHex, Color.FromRgb(0xFB, 0x92, 0x3C));
-        _flyGraph?.SetColors(down, up);
-        if (_flyGraph != null) _flyGraph.Smooth = _settings.SmoothGraphs;
     }
 
     /// <summary>Grafikka tarixdagi namunalarni qo'yadi: kengaytirilganda darhol ko'proq vaqt ko'rinadi.</summary>
@@ -476,7 +469,15 @@ public partial class WidgetWindow : Window
         _menu?.Show(System.Windows.Forms.Cursor.Position);
     }
 
-    // ---------- Kengaytirilgan ko'rinish (flyout) ----------
+    // ---------- Ixcham kunlik sarf oynachasi (flyout) ----------
+
+    private (long Down, long Up) GetTodayTotals()
+    {
+        var app = (App)Application.Current;
+        return app.IsRemoteBackend && app.LatestSnapshot is { } snap && snap.Error != "Service disconnected"
+            ? (snap.TodayDown, snap.TodayUp)
+            : _store.Range(DateTime.Today, DateTime.Today);
+    }
 
     private void ToggleFlyout()
     {
@@ -485,14 +486,14 @@ public partial class WidgetWindow : Window
             CloseFlyout();
             return;
         }
+        // Popup tashqariga bosib yopilganda (StaysOpen=false) xuddi shu klik uni darhol qayta ochmasligi uchun
+        if ((DateTime.UtcNow - _flyClosedAt).TotalMilliseconds < 250) return;
 
         EnsureFlyout();
-        var (down, up) = ((App)Application.Current).History.Last(60);
-        _flyGraph!.SetSeries(down, up, 60);
         _flyOpenedAt = DateTime.Now;
         _flyout!.IsOpen = true;
-        UpdateFlyout(down.Length > 0 ? down[^1] : 0, up.Length > 0 ? up[^1] : 0,
-            _store.Range(DateTime.Today, DateTime.Today).Down, _store.Range(DateTime.Today, DateTime.Today).Up);
+        var (d, u) = GetTodayTotals();
+        UpdateFlyout(0, 0, d, u);
     }
 
     private void CloseFlyout()
@@ -504,115 +505,93 @@ public partial class WidgetWindow : Window
     {
         if (_flyout != null) return;
 
-        _flyGraph = new GraphControl { Width = 300, Height = 120, ShowGrid = true, Capacity = 60,
-                                       Margin = new Thickness(0, 12, 0, 0) };
-        _flyGraph.Formatter = v => Format.Speed(v, _settings.SpeedUnit);
-        _flyGraph.Smooth = _settings.SmoothGraphs;
-        _flyGraph.SetColors(
-            ColorUtil.Parse(_settings.DownloadColor, Colors.DeepSkyBlue),
-            ColorUtil.Parse(_settings.UploadColor, Colors.Orange));
+        _flyTitle = new TextBlock
+        {
+            Text = Loc.T("today"),
+            FontSize = 11.5,
+            FontWeight = FontWeights.SemiBold
+        };
+        _flyTitle.SetResourceReference(TextBlock.ForegroundProperty, "TextSecondary");
 
-        _flyDown = new TextBlock { FontSize = 16, FontWeight = FontWeights.Bold, Margin = new Thickness(0, 0, 18, 0) };
-        _flyUp = new TextBlock { FontSize = 16, FontWeight = FontWeights.Bold };
+        _flyDate = new TextBlock
+        {
+            FontSize = 11,
+            HorizontalAlignment = HorizontalAlignment.Right
+        };
+        _flyDate.SetResourceReference(TextBlock.ForegroundProperty, "TextSecondary");
+        DockPanel.SetDock(_flyDate, Dock.Right);
+
+        var head = new DockPanel { Margin = new Thickness(0, 0, 0, 6) };
+        head.Children.Add(_flyDate);
+        head.Children.Add(_flyTitle);
+
+        _flyTotal = new TextBlock
+        {
+            FontSize = 22,
+            FontWeight = FontWeights.Bold,
+            Margin = new Thickness(0, 0, 0, 8)
+        };
+        Typography.SetNumeralAlignment(_flyTotal, FontNumeralAlignment.Tabular);
+        _flyTotal.SetResourceReference(TextBlock.ForegroundProperty, "TextPrimary");
+
+        _flyDown = new TextBlock { FontSize = 12.5, FontWeight = FontWeights.SemiBold };
+        _flyUp = new TextBlock { FontSize = 12.5, FontWeight = FontWeights.SemiBold, HorizontalAlignment = HorizontalAlignment.Right };
+        Typography.SetNumeralAlignment(_flyDown, FontNumeralAlignment.Tabular);
+        Typography.SetNumeralAlignment(_flyUp, FontNumeralAlignment.Tabular);
         _flyDown.SetResourceReference(TextBlock.ForegroundProperty, "DownBrush");
         _flyUp.SetResourceReference(TextBlock.ForegroundProperty, "UpBrush");
-        _flyToday = new TextBlock { FontSize = 12, Margin = new Thickness(0, 10, 0, 0) };
-        _flyToday.SetResourceReference(TextBlock.ForegroundProperty, "TextSecondary");
 
-        _flyTopApps = new TextBlock { FontSize = 11.5, Margin = new Thickness(0, 8, 0, 0), TextWrapping = TextWrapping.Wrap };
-        _flyTopApps.SetResourceReference(TextBlock.ForegroundProperty, "TextPrimary");
-
-        var pillStyle = (Style)Application.Current.FindResource("PillButton");
-        _flyKillBtn = new Button { Style = pillStyle, Padding = new Thickness(10, 5, 10, 5), FontSize = 11.5, Margin = new Thickness(0, 0, 6, 0) };
-        _flyKillBtn.Click += (_, _) => { ToggleKillSwitch(); RefreshFlyoutControls(); };
-
-        _flyProfBtn = new Button { Style = pillStyle, Padding = new Thickness(10, 5, 10, 5), FontSize = 11.5, Margin = new Thickness(0, 0, 6, 0) };
-        _flyProfBtn.Click += (_, _) =>
-        {
-            var values = Enum.GetValues<LimiterProfile>();
-            var next = values[((int)_settings.ActiveProfile + 1) % values.Length];
-            _settings.ActiveProfile = next;
-            _settings.Commit();
-            Task.Run(() => ((App)Application.Current).Backend?.ApplyProfile(next));
-            RefreshFlyoutControls();
-        };
-
-        var dashBtn = new Button
-        {
-            Style = pillStyle, Padding = new Thickness(10, 5, 10, 5), FontSize = 11.5,
-            Content = Loc.T("fly_dashboard")
-        };
-        dashBtn.Click += (_, _) => { CloseFlyout(); ((App)Application.Current).OpenDashboard(DashboardPage.Stats); };
-
-        var actions = new WrapPanel { Margin = new Thickness(0, 10, 0, 0) };
-        actions.Children.Add(_flyKillBtn);
-        actions.Children.Add(_flyProfBtn);
-        actions.Children.Add(dashBtn);
-
-        var speeds = new StackPanel { Orientation = Orientation.Horizontal };
-        speeds.Children.Add(_flyDown);
-        speeds.Children.Add(_flyUp);
+        var split = new Grid();
+        split.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        split.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        Grid.SetColumn(_flyDown, 0);
+        Grid.SetColumn(_flyUp, 1);
+        split.Children.Add(_flyDown);
+        split.Children.Add(_flyUp);
 
         var stack = new StackPanel();
-        stack.Children.Add(speeds);
-        stack.Children.Add(_flyGraph);
-        stack.Children.Add(_flyToday);
-        stack.Children.Add(_flyTopApps);
-        stack.Children.Add(actions);
+        stack.Children.Add(head);
+        stack.Children.Add(_flyTotal);
+        stack.Children.Add(split);
 
-        _flyCard = new Border { Padding = new Thickness(16), Child = stack, Margin = new Thickness(6), BorderThickness = new Thickness(1), Width = 336 };
+        _flyCard = new Border
+        {
+            Padding = new Thickness(14, 12, 14, 12),
+            Child = stack,
+            Margin = new Thickness(6),
+            BorderThickness = new Thickness(1),
+            MinWidth = 210
+        };
         _flyCard.SetResourceReference(Border.BackgroundProperty, "WidgetBg");
         _flyCard.SetResourceReference(Border.BorderBrushProperty, "CardBorder");
         _flyCard.SetResourceReference(Border.CornerRadiusProperty, "CardRadius");
         TextElement.SetFontFamily(_flyCard, FontResolver.Get(CurrentFont()));
-        RefreshFlyoutControls();
 
         _flyout = new Popup
         {
             AllowsTransparency = true,
-            StaysOpen = true,
+            StaysOpen = false,
             Placement = PlacementMode.Top,
             PlacementTarget = Root,
             PopupAnimation = PopupAnimation.Fade,
             Child = _flyCard
         };
-    }
-
-    private void RefreshFlyoutControls()
-    {
-        if (_flyKillBtn != null)
-            _flyKillBtn.Content = "Kill Switch: " + (_settings.KillSwitch ? "ON" : "OFF");
-        if (_flyProfBtn != null)
-            _flyProfBtn.Content = $"{Loc.T("limiter_profile")}: {_settings.ActiveProfile}";
+        _flyout.Closed += (_, _) => _flyClosedAt = DateTime.UtcNow;
     }
 
     private void UpdateFlyout(double downBps, double upBps, long todayDown, long todayUp)
     {
         if (_flyout is not { IsOpen: true }) return;
 
-        _flyGraph!.Push(downBps, upBps);
-        _flyDown!.Text = "▼ " + Format.Speed(downBps, _settings.SpeedUnit);
-        _flyUp!.Text = "▲ " + Format.Speed(upBps, _settings.SpeedUnit);
-        _flyToday!.Text = $"{Loc.T("today")}: ▼ {Format.Volume(todayDown, _settings.StatsUnit)}   ▲ {Format.Volume(todayUp, _settings.StatsUnit)}";
+        var su = _settings.StatsUnit;
+        _flyTitle!.Text = Loc.T("today");
+        _flyDate!.Text = DateTime.Today.ToString("dd.MM.yyyy");
+        _flyTotal!.Text = Format.Volume(todayDown + todayUp, su);
+        _flyDown!.Text = "▼ " + Format.Volume(todayDown, su);
+        _flyUp!.Text = "▲ " + Format.Volume(todayUp, su);
 
-        var app = (App)Application.Current;
-        var top3 = app.Hub?.Rows
-            .Where(r => r.Rate > 0)
-            .OrderByDescending(r => r.Rate)
-            .Take(3)
-            .Select(r => $"{r.Display}: {Format.Speed(r.Rate, _settings.SpeedUnit)}")
-            .ToList();
-        if (_flyTopApps != null)
-        {
-            _flyTopApps.Text = top3 is { Count: > 0 }
-                ? $"{Loc.T("fly_top_apps")}: " + string.Join(" · ", top3)
-                : "";
-            _flyTopApps.Visibility = top3 is { Count: > 0 } ? Visibility.Visible : Visibility.Collapsed;
-        }
-        RefreshFlyoutControls();
-
-        // Unutilib qoldirilsa, 15 soniyadan keyin sichqoncha ustida bo'lmasa yopiladi
-        if (!Root.IsMouseOver && (_flyCard == null || !_flyCard.IsMouseOver) && (DateTime.Now - _flyOpenedAt).TotalSeconds > 15) CloseFlyout();
+        if (!Root.IsMouseOver && (_flyCard == null || !_flyCard.IsMouseOver) && (DateTime.Now - _flyOpenedAt).TotalSeconds > 10)
+            CloseFlyout();
     }
 
     // ---------- Tray ----------

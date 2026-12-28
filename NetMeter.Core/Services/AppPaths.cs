@@ -12,8 +12,37 @@ public static class AppPaths
 {
     public const string AppName = "NetMeter";
 
-    public static string DataDir { get; } = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), AppName);
+    public static string DataDir { get; } = ResolveDataDir();
+
+    private static string ResolveDataDir()
+    {
+        string progData = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), AppName);
+        if (IsDirWritable(progData)) return progData;
+
+        // Ba'zi cheklangan korporativ Windows 10/11 kompyuterlarida ProgramData yopiq bo'lsa,
+        // dastur yiqilmasligi uchun xavfsiz tarzda %LOCALAPPDATA%\NetMeter ga o'tadi.
+        string local = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), AppName);
+        try { Directory.CreateDirectory(local); } catch { }
+        return local;
+    }
+
+    private static bool IsDirWritable(string dir)
+    {
+        try
+        {
+            Directory.CreateDirectory(dir);
+            string probe = Path.Combine(dir, $".nm_probe_{Environment.ProcessId}.tmp");
+            File.WriteAllText(probe, "1");
+            File.Delete(probe);
+            return true;
+        }
+        catch
+        {
+            return false;
+        }
+    }
 
     public static string LegacyLocalAppDataDir => Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), AppName);

@@ -1553,4 +1553,50 @@ public sealed class CoreTests : IDisposable
         lanDns.Stop();
         try { await upTask; } catch { }
     }
+
+    [Fact]
+    public void YouTube_Unblock_SafeDefaults_And_DisabledExtension_Regression()
+    {
+        // 1. Fresh-PC safe default: QUIC (UDP:443) is NOT killed out-of-the-box so YouTube HTTP/3 never stalls
+        var defCfg = new ShieldConfig();
+        Assert.False(defCfg.BlockQuic);
+
+        // 2. YouTube & Google core CNAMEs/APIs are always protected, while explicit ad hosts remain blocked
+        var shield = new DnsShieldEngine();
+        var termCfg = new ShieldConfig();
+        termCfg.ApplyLevel(ProtectionLevel.Terminator);
+        shield.UpdateConfig(termCfg);
+
+        foreach (string safe in new[]
+        {
+            "youtube.com", "www.youtube.com", "m.youtube.com", "youtube-ui.l.google.com",
+            "jnn-pa.googleapis.com", "youtubei.googleapis.com", "rr3---sn.googlevideo.com",
+            "i.ytimg.com", "yt3.ggpht.com", "fonts.gstatic.com"
+        })
+        {
+            Assert.True(DnsShieldEngine.IsOfficialProtectedDomain(safe), $"Expected protected: {safe}");
+            Assert.False(shield.CheckOnly(safe).Blocked, $"Must NOT block {safe}");
+        }
+
+        foreach (string ad in new[] { "ads.youtube.com", "imasdk.googleapis.com", "partnerad.l.google.com", "doubleclick.net" })
+        {
+            Assert.False(DnsShieldEngine.IsOfficialProtectedDomain(ad), $"Ad host must not be protected: {ad}");
+            Assert.True(shield.CheckOnly(ad).Blocked, $"Ad host must be blocked: {ad}");
+        }
+
+        // 3. Extension must NEVER emit ||youtube.com^ in rules.json and MUST write empty [] when Shield is disabled
+        string extDir1 = Path.Combine(_tempDir, "ext-yt-safe");
+        BrowserTerminatorService.EnsureExtensionGenerated(extDir1, termCfg, customBlockedDomains: new() { "youtube.com", "bad-ads.example" });
+        string rulesOn = File.ReadAllText(Path.Combine(extDir1, "rules.json"));
+        Assert.DoesNotContain("\"||youtube.com^\"", rulesOn);
+        Assert.Contains("\"||bad-ads.example^\"", rulesOn);
+
+        var offCfg = termCfg.Clone();
+        offCfg.Enabled = false;
+        string extDir2 = Path.Combine(_tempDir, "ext-off");
+        BrowserTerminatorService.EnsureExtensionGenerated(extDir2, offCfg, customBlockedDomains: new() { "bad-ads.example" });
+        Assert.Equal("[]", File.ReadAllText(Path.Combine(extDir2, "rules.json")).Trim());
+        Assert.Contains("NM_MAIN_ACTIVE = false;", File.ReadAllText(Path.Combine(extDir2, "main_hunter.js")));
+        Assert.Contains("NM_ANTI_BANNER = false;", File.ReadAllText(Path.Combine(extDir2, "hunter.js")));
+    }
 }

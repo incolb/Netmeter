@@ -25,8 +25,40 @@
                            Text="{Binding [home_title], Source={x:Static svc:Loc.Instance}}" />
             </DockPanel>
 
-            <!-- Bir qarashda asosiy holat (Oddiy hamda Advanced rejimda doim tepada!) -->
-            <Grid Margin="0,0,0,14">
+            <!-- Oddiy rejim uchun ixcham 3 kartali xulosa (faqat Oddiy rejimda) -->
+            <Grid x:Name="SimpleTopStrip" Margin="0,0,0,14" Visibility="Collapsed">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+                <Border Grid.Column="0" Style="{StaticResource CardPanel}" Padding="16,13" Margin="0,0,12,0">
+                    <StackPanel>
+                        <TextBlock Style="{StaticResource Label}" Margin="0,0,0,4" FontSize="11" Text="Internet holati" />
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <Ellipse x:Name="SimpleNetDot" Width="9" Height="9" Fill="#10B981" Margin="0,0,7,0" VerticalAlignment="Center" />
+                            <TextBlock x:Name="SimpleNetText" Text="Faol" FontSize="17" FontWeight="Bold" />
+                        </StackPanel>
+                    </StackPanel>
+                </Border>
+                <Border Grid.Column="1" Style="{StaticResource CardPanel}" Padding="16,13" Margin="0,0,12,0" Cursor="Hand" MouseLeftButtonUp="OnGoStatsClick">
+                    <StackPanel>
+                        <TextBlock Style="{StaticResource Label}" Margin="0,0,0,4" FontSize="11" Text="Bugungi sarf" />
+                        <TextBlock x:Name="SimpleTodayTotalText" Text="0 MB" FontSize="17" FontWeight="Bold" Typography.NumeralAlignment="Tabular" />
+                        <TextBlock x:Name="SimpleTodaySplitText" FontSize="11" Foreground="{DynamicResource TextSecondary}" Margin="0,2,0,0" Typography.NumeralAlignment="Tabular" />
+                    </StackPanel>
+                </Border>
+                <Border Grid.Column="2" Style="{StaticResource CardPanel}" Padding="16,13" Cursor="Hand" MouseLeftButtonUp="OnGoAppsClick">
+                    <StackPanel>
+                        <TextBlock Style="{StaticResource Label}" Margin="0,0,0,4" FontSize="11" Text="Bugun eng ko'p sarflayotgan" />
+                        <TextBlock x:Name="SimpleTopAppText" Text="Tinch" FontSize="16" FontWeight="Bold" TextTrimming="CharacterEllipsis" />
+                        <TextBlock x:Name="SimpleTopAppSubText" FontSize="11" Foreground="{DynamicResource TextSecondary}" Margin="0,2,0,0" TextTrimming="CharacterEllipsis" />
+                    </StackPanel>
+                </Border>
+            </Grid>
+
+            <!-- Bir qarashda asosiy holat (Advanced rejimda batafsil 4 karta) -->
+            <Grid x:Name="TopEssentialsStrip" Margin="0,0,0,14">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*" />
                     <ColumnDefinition Width="*" />

@@ -1,6 +1,6 @@
-# NetMeter 6.4.0 — Loyiha Holati
+# NetMeter 6.5.0 — Loyiha Holati
 
-- **Arxitektura:** `NetMeter.sln` (4 ta loyiha: `NetMeter.Core`, `NetMeter.Service`, `NetMeter`, `NetMeter.Tests`), `Version=6.4.0`.
+- **Arxitektura:** `NetMeter.sln` (4 ta loyiha: `NetMeter.Core`, `NetMeter.Service`, `NetMeter`, `NetMeter.Tests`), `Version=6.5.0`.
 - **Ma'lumotlar bazasi:** SQLite WAL (`NetMeterDb`) + `AppPaths.MigrateLegacyData()` (`%ProgramData%\NetMeter`, `AuthenticatedUserSid` Modify ACL) + `ImportLegacyJsonIfEmpty()` + `EnsureColumnNames()`.
 - **NetLimiter 2.1 (Ravon va Aniq):**
   - `WinDivertEngine`: 5-tuple bog'lanish, big-endian port konvertatsiyasi (`HostPort`), oldindan ochiq ulanishlarni ham `ActiveConnectionsService` orqali darhol tutish.
@@ -128,4 +128,9 @@
   - **`DnsShieldEngine` CIS & App Ads:** AdGuard Russian/CIS Filter, RU AdList, HaGeZi Samsung/LG Smart TV filters, and dedicated `ShieldCategory.AppAds` (Windows 11 Start/Widgets/MSN, Spotify Desktop ad hosts, Viber, Skype, uTorrent, Smart TV ads — without breaking core platforms).
   - **`HttpsAdFilterProxyService` (Opt-In Pro):** Zero-dependency local CA & per-host leaf certificate engine, strict automatic TLS passthrough for banking/`gov.uz`/`payme`/`click`/login/Telegram, live YouTube JSON / HLS `.m3u8` / DASH `.mpd` / VAST / HTML cosmetic scrubbing for desktop/Electron/WebView2 apps, and crash-safe Windows proxy restoration on Stop/Exit.
   - **`LanDnsServerService` (Whole-Home UDP:53):** Turns the PC into an ad-blocking DNS server for Wi-Fi phones, tablets, and Smart TVs with 60s response cache, automatic firewall rule, and per-client live query/block counters.
-- **Testlar:** `dotnet test -c Release` — 27/27 o'tdi (0 xato, 0 ogohlantirish).
+- **NetMeter 6.5.0 — YouTube Unblock & Safe Defaults, Windows 10/11 Universal Portability & Weak-PC Mode, Ultra-Simple `Oddiy` Mode & Daily-Only Taskbar Popup:**
+  - **YouTube Doimiy Himoyasi (`DnsShieldEngine`, `PacketPipeline`, `BrowserTerminatorService`, `ShieldPage`):** `youtube.com`, `*.l.google.com`, `*.googleapis.com`, `googlevideo.com`, `ytimg.com`, `ggpht.com`, `gstatic.com` asosiy platforma va CNAME zanjirlari avtomatik bloklanishdan to'liq himoyalandi; `BlockQuic = false` (HTTP/3 qotib qolmaydi); DNS Shield o'chirilganda brauzer kengaytmasi `rules.json` darhol `[]` bo'ladi; rasmiy platformalarga tasodifiy blok qo'yishda tasdiq oynasi chiqadi.
+  - **Har qanday Windows 10/11 (kuchli/kuchsiz) qurilma barqarorligi (`NetMeter.iss`, `App.xaml.cs`, `LocalBackend`, `EtwNetworkMonitor`, `WinDivertNative`, `AppPaths`, `ThemeManager`, `AppWindow`):** o'rnatishda `icacls` + `sc config`/`sc failure` auto-restart; UI ochilganda sekin PC larda `NetMeter.Service` uyg'onishini kutish + fon orqali avtomatik `RemotePipeBackend` ga ulanish; ETW eski sessiyalarini tozalash + Sleep/Hibernate dan keyin ETW/WinDivert o'zini-tiklash; kuchsiz GPU/CPU da og'ir blur soyalarni avtomatik o'chirish + oyna yig'ilganda Zero-Idle taymer pauzasi.
+  - **Yengil `Oddiy` rejim (`AppWindow`, `HomePage`):** chap menyuda faqat 5 ta asosiy bo'lim (`Boshqaruv Markazi`, `Statistika`, `Ilovalar`, `Tezlik testi`, `Sozlamalar`), `HomePage` da ixcham 3 kartali xulosa + `Tarmoq salomatligi` va `Jonli tezlik`.
+  - **Ixcham panel indikatori (`WidgetWindow`):** Windows vazifalar panelidagi indikator bosilganda ortiqcha tugma va grafiklarsiz faqat **Bugungi sarf** (`Jami`, `▼ Yuklab olish`, `▲ Yuborish`) ko'rinadi.
+- **Testlar:** `dotnet test -c Release` — 28/28 o'tdi (0 xato, 0 ogohlantirish).

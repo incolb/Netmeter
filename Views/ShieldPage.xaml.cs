@@ -719,7 +719,17 @@ public partial class ShieldPage : UserControl
     private void OnStreamQuickAction(object sender, RoutedEventArgs e)
     {
         if (sender is not Button { Tag: DnsStreamRowView row }) return;
-        _ = Task.Run(() => _app.Backend.AddShieldCustomRule(row.Domain, row.Blocked))
+        bool isAllow = row.Blocked;
+        if (!isAllow && DnsShieldEngine.IsOfficialProtectedDomain(DnsShieldEngine.NormalizeDomain(row.Domain)))
+        {
+            var ans = MessageBox.Show(
+                $"\"{row.Domain}\" — rasmiy ishonchli platforma! Uni bloklasangiz ushbu sayt/ilova ochilmay qoladi.\n\nRostdan ham bloklamoqchimisiz?",
+                "NetMeter DNS Qalqon",
+                MessageBoxButton.YesNo,
+                MessageBoxImage.Warning);
+            if (ans != MessageBoxResult.Yes) return;
+        }
+        _ = Task.Run(() => _app.Backend.AddShieldCustomRule(row.Domain, isAllow))
             .ContinueWith(_ => Dispatcher.InvokeAsync(() => _ = RefreshAsync()));
     }
 

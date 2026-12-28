@@ -51,7 +51,7 @@ public sealed class ShieldConfig
     public bool SmartAntiPorn { get; set; }
     public bool EnforceSafeSearch { get; set; } = true;
     public bool BlockTlsSni { get; set; } = true;
-    public bool BlockQuic { get; set; } = true;
+    public bool BlockQuic { get; set; } = false;
     public bool BlockDohBypass { get; set; } = true;
     public bool BlockCnameCloaking { get; set; } = true;
     public bool BlockHttpAds { get; set; } = true;
@@ -79,7 +79,7 @@ public sealed class ShieldConfig
                 BlockAds = true; BlockCisAds = true; BlockDesktopAppAds = true; AntiBanner = true; SponsorBlockEnabled = true; UrlFilterEnabled = true;
                 BlockTrackers = true; BlockMalware = true; BlockGambling = true; BlockTelemetry = true;
                 BlockAdult = false; SmartAntiPorn = false;
-                BlockTlsSni = true; BlockQuic = true; BlockDohBypass = false;
+                BlockTlsSni = true; BlockQuic = false; BlockDohBypass = false;
                 BlockCnameCloaking = true; BlockHttpAds = true;
                 break;
             case ProtectionLevel.Terminator:
@@ -87,7 +87,7 @@ public sealed class ShieldConfig
                 BlockAds = true; BlockCisAds = true; BlockDesktopAppAds = true; AntiBanner = true; SponsorBlockEnabled = true; UrlFilterEnabled = true;
                 BlockTrackers = true; BlockMalware = true; BlockGambling = true; BlockTelemetry = true;
                 BlockAdult = false; SmartAntiPorn = false;
-                BlockTlsSni = true; BlockQuic = true; BlockDohBypass = true;
+                BlockTlsSni = true; BlockQuic = false; BlockDohBypass = true;
                 BlockCnameCloaking = true; BlockHttpAds = true;
                 break;
             case ProtectionLevel.Family:
@@ -95,7 +95,7 @@ public sealed class ShieldConfig
                 BlockAds = true; BlockCisAds = true; BlockDesktopAppAds = true; AntiBanner = true; SponsorBlockEnabled = true; UrlFilterEnabled = true;
                 BlockTrackers = true; BlockMalware = true; BlockGambling = true; BlockTelemetry = true;
                 BlockAdult = true; SmartAntiPorn = true; EnforceSafeSearch = true;
-                BlockTlsSni = true; BlockQuic = true; BlockDohBypass = true;
+                BlockTlsSni = true; BlockQuic = false; BlockDohBypass = true;
                 BlockCnameCloaking = true; BlockHttpAds = true;
                 break;
         }
@@ -492,8 +492,11 @@ public sealed class DnsShieldEngine
     private static readonly string[] ExplicitAdSubdomainMarkers =
     {
         "ads.", "ad.", "adservice.", "pagead", "doubleclick", "googlesyndication", "googleadservices",
-        "analytics.", "an.yandex", "yabs.yandex", "mc.yandex", "adfox.", "telemetry.", "vortex.data.",
-        "beacons", "pixel.", "metrics.", "metrica.", "appmetrica.", "fundingchoices"
+        "analytics.", "google-analytics", "partnerad", "imasdk.", "ogads", "ad-creatives",
+        "androidtvchannels-pa.", "androidtvwatsonfe-pa.", "firebaselogging-pa.",
+        "an.yandex", "yabs.yandex", "mc.yandex", "adfox.", "telemetry.", "vortex.data.",
+        "beacons", "pixel.", "metrics.", "metrica.", "appmetrica.", "fundingchoices",
+        "s2.youtube.com", "fcmatch.youtube.com"
     };
 
     public static bool IsOfficialProtectedDomain(string cleanDomain)
@@ -505,11 +508,14 @@ public sealed class DnsShieldEngine
 
         if (OfficialProtectedDomains.Contains(cleanDomain)) return true;
 
-        // googlevideo.com / ytimg.com / ggpht.com / youtube.com / telegram.org / github.com subdomenlari
+        // YouTube, Google (jumladan youtube-ui.l.google.com, jnn-pa.googleapis.com CNAME/API), Telegram, GitHub subdomenlari
         if (cleanDomain.EndsWith(".googlevideo.com", StringComparison.OrdinalIgnoreCase)
             || cleanDomain.EndsWith(".ytimg.com", StringComparison.OrdinalIgnoreCase)
             || cleanDomain.EndsWith(".ggpht.com", StringComparison.OrdinalIgnoreCase)
             || cleanDomain.EndsWith(".youtube.com", StringComparison.OrdinalIgnoreCase)
+            || cleanDomain.EndsWith(".l.google.com", StringComparison.OrdinalIgnoreCase)
+            || cleanDomain.EndsWith(".googleapis.com", StringComparison.OrdinalIgnoreCase)
+            || cleanDomain.EndsWith(".google.com", StringComparison.OrdinalIgnoreCase)
             || cleanDomain.EndsWith(".googleusercontent.com", StringComparison.OrdinalIgnoreCase)
             || cleanDomain.EndsWith(".gstatic.com", StringComparison.OrdinalIgnoreCase)
             || cleanDomain.EndsWith(".telegram.org", StringComparison.OrdinalIgnoreCase)
@@ -1608,7 +1614,7 @@ public sealed class DnsShieldEngine
         AddBuiltIn(ShieldCategory.Ads, new[]
         {
             "doubleclick.net", "googlesyndication.com", "googleadservices.com", "adservice.google.com",
-            "pagead2.googlesyndication.com", "tpc.googlesyndication.com", "ads.youtube.com",
+            "pagead2.googlesyndication.com", "tpc.googlesyndication.com", "ads.youtube.com", "partnerad.l.google.com",
             "2mdn.net", "adnxs.com", "criteo.com", "criteo.net", "taboola.com", "outbrain.com",
             "rubiconproject.com", "pubmatic.com", "openx.net", "amazon-adsystem.com", "aax.amazon-adsystem.com",
             "an.yandex.ru", "adfox.yandex.ru", "ads.yandex.ru", "yandexadexchange.net", "bs.yandex.ru",

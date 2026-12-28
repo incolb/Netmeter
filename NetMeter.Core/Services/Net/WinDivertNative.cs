@@ -79,17 +79,21 @@ public static unsafe class WinDivertNative
         try
         {
             string baseDir = AppContext.BaseDirectory;
-            string dll = Path.Combine(baseDir, DllName);
-            if (!File.Exists(dll))
+            string rid = Environment.Is64BitProcess ? "win-x64" : "win-x86";
+            string arch = Environment.Is64BitProcess ? "x64" : "x86";
+            string[] candidates =
             {
-                string arch = Environment.Is64BitProcess ? "x64" : "x86";
-                string alt = Path.Combine(baseDir, arch, DllName);
-                if (File.Exists(alt)) dll = alt;
-            }
-            if (File.Exists(dll) && NativeLibrary.TryLoad(dll, out _))
+                Path.Combine(baseDir, DllName),
+                Path.Combine(baseDir, "runtimes", rid, "native", DllName),
+                Path.Combine(baseDir, arch, DllName)
+            };
+            foreach (string dll in candidates)
             {
-                Volatile.Write(ref _loaded, 1);
-                return true;
+                if (File.Exists(dll) && NativeLibrary.TryLoad(dll, out _))
+                {
+                    Volatile.Write(ref _loaded, 1);
+                    return true;
+                }
             }
             if (NativeLibrary.TryLoad(DllName, out _))
             {
