@@ -1,6 +1,6 @@
-# NetMeter 6.3.0 — Loyiha Holati
+# NetMeter 6.4.0 — Loyiha Holati
 
-- **Arxitektura:** `NetMeter.sln` (4 ta loyiha: `NetMeter.Core`, `NetMeter.Service`, `NetMeter`, `NetMeter.Tests`), `Version=6.3.0`.
+- **Arxitektura:** `NetMeter.sln` (4 ta loyiha: `NetMeter.Core`, `NetMeter.Service`, `NetMeter`, `NetMeter.Tests`), `Version=6.4.0`.
 - **Ma'lumotlar bazasi:** SQLite WAL (`NetMeterDb`) + `AppPaths.MigrateLegacyData()` (`%ProgramData%\NetMeter`, `AuthenticatedUserSid` Modify ACL) + `ImportLegacyJsonIfEmpty()` + `EnsureColumnNames()`.
 - **NetLimiter 2.1 (Ravon va Aniq):**
   - `WinDivertEngine`: 5-tuple bog'lanish, big-endian port konvertatsiyasi (`HostPort`), oldindan ochiq ulanishlarni ham `ActiveConnectionsService` orqali darhol tutish.
@@ -123,4 +123,9 @@
   - **Chuqur LAN Radar & Router Boshqaruv (`LanRadarService` + `RouterManagerService` + `RadarPage`):** native `iphlpapi.dll` Layer-2 **`SendARP`** (pingni bloklagan `🔒 Yashirin` qurilmalarni ham 100% topadi!), NetBIOS `UDP:137` nom aniqlash, iOS `62078` port detektori, online MAC vendor lookup, MAC-asosli avtomatik nomlash (`Xiaomi-34CE` / `Mobile-2233`), DPAPI shifrlangan parol bilan **Router Boshqaruv Markazi** (UPnP WAN jami trafik, Port Forwarding qo'shish/o'chirish, Keenetic/MikroTik/TP-Link kirish va qayta yoqish).
   - **Kiber-Xarita vizual + Inline Fokus/Limit (`WorldMapControl` + `SecurityPage`):** NOC chuqur okean foni, davlat bayroqlari, ilova va sayt ikonkalari hamda har bir sessiya qatorida **`🎯 Fokus`** va **`⏱ Limit`** tugmalari.
   - **Haqiqiy `Net.Booster` (Uzoq Upload/Telegram Barqarorligi):** **BBRv2** congestion provider (Win11 22H2+), `TCP Heuristics = disabled`, NIC **EEE & LSOv2 Upload-Stall Fix**, Windows **QoS DSCP-46** ustuvorlik siyosati, har 2 soniyada yangi fon ilovalarini 12 KB/s ga tushiruvchi **Uzluksiz Sustain Watchdog**, jonli `FocusLiveGraph` va Administrator tekshiruvi banneri.
-- **Testlar:** `dotnet test -c Release` — 25/25 o'tdi (0 xato, 0 ogohlantirish).
+- **NetMeter 6.4.0 — Ad-Terminator v4.0 (Unskippable Video-Ad & Banner Killer), MDH/App Ad Filters, Opt-In Local HTTPS Ad-Filter Proxy & Whole-Home LAN DNS Server:**
+  - **`BrowserTerminatorService` (`Ad-Terminator v4.0` MV3):** YouTube SSAI (`ytInitialPlayerResponse` + `youtubei/v1/player` scrubber) & SponsorBlock, HLS (`.m3u8`) & DASH (`.mpd`) server-side stitched ad-segment scrubber, 0ms Scriptlet Defusers (`google.ima` instant-complete, `Playerjs`, `Ya.Context.AdvManager` Yandex РСЯ, `adfox`, `adsbygoogle`, `FuckAdBlock`/`BlockAdBlock`), Seek-Lock bypassing 16x unskippable video accelerator, Shadow-DOM scanner, Anti-Adblock Wall Killer, toolbar `popup.html`/`bg.js` with live badge + per-site pause + interactive **`🎯 Element Zapper`**, and up to **5,000+ auto-compiled DNR rules**.
+  - **`DnsShieldEngine` CIS & App Ads:** AdGuard Russian/CIS Filter, RU AdList, HaGeZi Samsung/LG Smart TV filters, and dedicated `ShieldCategory.AppAds` (Windows 11 Start/Widgets/MSN, Spotify Desktop ad hosts, Viber, Skype, uTorrent, Smart TV ads — without breaking core platforms).
+  - **`HttpsAdFilterProxyService` (Opt-In Pro):** Zero-dependency local CA & per-host leaf certificate engine, strict automatic TLS passthrough for banking/`gov.uz`/`payme`/`click`/login/Telegram, live YouTube JSON / HLS `.m3u8` / DASH `.mpd` / VAST / HTML cosmetic scrubbing for desktop/Electron/WebView2 apps, and crash-safe Windows proxy restoration on Stop/Exit.
+  - **`LanDnsServerService` (Whole-Home UDP:53):** Turns the PC into an ad-blocking DNS server for Wi-Fi phones, tablets, and Smart TVs with 60s response cache, automatic firewall rule, and per-client live query/block counters.
+- **Testlar:** `dotnet test -c Release` — 27/27 o'tdi (0 xato, 0 ogohlantirish).

@@ -32,6 +32,8 @@ public partial class App : Application
     public EtwNetworkMonitor Etw { get; private set; } = null!;
     public DownloadThrottler Throttler { get; private set; } = null!;
     public ITrafficBackend Backend { get; private set; } = null!;
+    public HttpsAdFilterProxyService HttpsProxy { get; private set; } = null!;
+    private DnsShieldEngine? _remoteProxyShield;
     public BackendSnapshot? LatestSnapshot { get; private set; }
     public bool IsRemoteBackend => Backend is RemotePipeBackend;
     private int _snapBusy;
@@ -88,6 +90,7 @@ public partial class App : Application
 
             Store = Backend is LocalBackend lb ? lb.Usage : new UsageStore();
             if (Backend is RemotePipeBackend) Store.Load();
+            InitUserHttpsProxy();
             Settings = AppSettings.Load();
 
             Loc.Instance.SetLanguage(Settings.Language);
@@ -411,10 +414,34 @@ public partial class App : Application
         _dashboard.Activate();
     }
 
+    private void InitUserHttpsProxy()
+    {
+        DnsShieldEngine shield;
+        if (Backend is LocalBackend lb)
+        {
+            shield = lb.Shield;
+        }
+        else
+        {
+            _remoteProxyShield = new DnsShieldEngine(NetMeterDb.Default);
+            _remoteProxyShield.Load();
+            shield = _remoteProxyShield;
+        }
+        HttpsProxy = new HttpsAdFilterProxyService(shield);
+        if (shield.GetSnapshot().Config.HttpsProxyEnabled && HttpsProxy.IsRootCertificateInstalled(out _))
+            HttpsProxy.Start();
+    }
+
+    public void ReloadLocalHttpsShield()
+    {
+        try { _remoteProxyShield?.Load(); } catch { }
+    }
+
     public void ExitApp()
     {
         _hubTimer?.Stop();
         Throttler?.ResumeAll();
+        HttpsProxy?.Dispose();
         _widget?.Cleanup();
         _taskbarPill?.Close();
         foreach (var g in _gadgets.Values.ToList()) try { g.Close(); } catch { }
@@ -457,6 +484,7 @@ public partial class App : Application
 
     protected override void OnExit(ExitEventArgs e)
     {
+        try { HttpsProxy?.Dispose(); } catch { }
         if (_ownsMutex) _singleInstance?.ReleaseMutex();
         _singleInstance?.Dispose();
         base.OnExit(e);

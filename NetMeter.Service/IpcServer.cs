@@ -290,6 +290,12 @@ public sealed class IpcServer : IDisposable
                     return new IpcResponse(true);
                 case "arp_check":
                     return Ok(_backend.CheckArpGuardNow());
+                case "landns_status":
+                    return Ok(_backend.GetLanDnsStatus());
+                case "landns_run":
+                    return Ok(_backend.SetLanDnsRunning(Deserialize<bool>(req.Payload)));
+                case "shield_sync_ext":
+                    return Ok(_backend.SyncBrowserExtension());
                 default:
                     return new IpcResponse(false, Error: $"Unknown method: {req.Method}");
             }

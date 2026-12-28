@@ -162,7 +162,7 @@
                     </Border>
                 </UniformGrid>
 
-                <!-- 1-klik Brauzer Himoyasi (YouTube + Translyatsiya Pre-Roll + Yandex Direct) -->
+                <!-- 1-klik Brauzer Himoyasi (Ad-Terminator v4: YouTube SSAI + SponsorBlock + HLS/M3U8 + Yandex РСЯ + Element Zapper) -->
                 <Border Style="{StaticResource CardPanel}" Padding="16,13" Margin="0,0,0,16">
                     <DockPanel>
                         <StackPanel Orientation="Horizontal" DockPanel.Dock="Right" VerticalAlignment="Center">
@@ -171,13 +171,16 @@
                                     Click="OnOpenExtFolderClick" Content="{Binding [shield_ext_folder], Source={x:Static svc:Loc.Instance}}" />
                         </StackPanel>
                         <StackPanel VerticalAlignment="Center" Margin="0,0,12,0">
-                            <StackPanel Orientation="Horizontal">
+                            <WrapPanel Orientation="Horizontal">
                                 <TextBlock Style="{StaticResource CardTitle}" Margin="0"
                                            Text="{Binding [shield_ext_title], Source={x:Static svc:Loc.Instance}}" />
                                 <Border Margin="8,0,0,0" Padding="7,2" CornerRadius="6" Background="#28F43F5E" VerticalAlignment="Center">
-                                    <TextBlock Text="YouTube + Pre-Roll + Yandex" FontSize="10" FontWeight="Bold" Foreground="#FB7185" />
+                                    <TextBlock Text="v4.0 • YouTube SSAI + HLS/VAST 0ms + SponsorBlock + Zapper" FontSize="10" FontWeight="Bold" Foreground="#FB7185" />
                                 </Border>
-                            </StackPanel>
+                                <Border Margin="6,0,0,0" Padding="7,2" CornerRadius="6" Background="#2238BDF8" VerticalAlignment="Center">
+                                    <TextBlock x:Name="ExtRulesCountText" Text="DNR tayyor" FontSize="10" FontWeight="Bold" Foreground="#38BDF8" />
+                                </Border>
+                            </WrapPanel>
                             <TextBlock x:Name="ExtStatusText" FontSize="11.5" Foreground="{DynamicResource TextSecondary}" Margin="0,3,0,0"
                                        Text="{Binding [shield_ext_hint_short], Source={x:Static svc:Loc.Instance}}" TextWrapping="Wrap" />
                         </StackPanel>
@@ -372,6 +375,18 @@
                                 <CheckBox x:Name="CnameHttpToggle" Style="{StaticResource Toggle}" Click="OnManualSwitchClick" />
                                 <TextBlock Text="{Binding [shield_cname_http], Source={x:Static svc:Loc.Instance}}" FontSize="12" FontWeight="SemiBold" VerticalAlignment="Center" Margin="8,0,0,0" />
                             </StackPanel>
+                            <StackPanel Orientation="Horizontal" Margin="0,4,10,4">
+                                <CheckBox x:Name="CisAdsToggle" Style="{StaticResource Toggle}" Click="OnManualSwitchClick" />
+                                <TextBlock Text="MDH / RU / UZ Reklamalari" FontSize="12" FontWeight="SemiBold" VerticalAlignment="Center" Margin="8,0,0,0" />
+                            </StackPanel>
+                            <StackPanel Orientation="Horizontal" Margin="0,4,10,4">
+                                <CheckBox x:Name="DesktopAppAdsToggle" Style="{StaticResource Toggle}" Click="OnManualSwitchClick" />
+                                <TextBlock Text="Windows / Spotify / TV Reklama" FontSize="12" FontWeight="SemiBold" VerticalAlignment="Center" Margin="8,0,0,0" />
+                            </StackPanel>
+                            <StackPanel Orientation="Horizontal" Margin="0,4,10,4">
+                                <CheckBox x:Name="SponsorBlockToggle" Style="{StaticResource Toggle}" Click="OnManualSwitchClick" />
+                                <TextBlock Text="YouTube SponsorBlock" FontSize="12" FontWeight="SemiBold" VerticalAlignment="Center" Margin="8,0,0,0" />
+                            </StackPanel>
                         </UniformGrid>
                     </StackPanel>
                 </Border>
@@ -555,6 +570,137 @@
                                                     <Button DockPanel.Dock="Right" Style="{StaticResource IconButton}" Width="22" Height="22" Tag="{Binding Domain}" Click="OnRemoveCustomRule" Content="&#xE711;" />
                                                     <Ellipse Width="7" Height="7" Fill="{Binding ColorBrush}" Margin="0,0,7,0" VerticalAlignment="Center" />
                                                     <TextBlock Text="{Binding Domain}" FontSize="11.5" FontWeight="SemiBold" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                                                </DockPanel>
+                                            </Border>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </ScrollViewer>
+                        </StackPanel>
+                    </Border>
+                </Grid>
+
+                <!-- Lokal HTTPS Ad-Filter Proxy (Pro / Ixtiyoriy) + Uy Tarmog'i LAN DNS Server (Telefon & Smart TV) -->
+                <Grid Margin="0,0,0,14">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+
+                    <!-- Chap: Lokal HTTPS Ad-Filter Proxy -->
+                    <Border Grid.Column="0" Style="{StaticResource CardPanel}" Margin="0,0,12,0" Padding="18">
+                        <StackPanel>
+                            <DockPanel Margin="0,0,0,8">
+                                <Border DockPanel.Dock="Right" Padding="8,3" CornerRadius="8" Background="{DynamicResource SegBg}" VerticalAlignment="Center">
+                                    <StackPanel Orientation="Horizontal">
+                                        <Ellipse x:Name="ProxyStatusDot" Width="7" Height="7" Fill="#94A3B8" Margin="0,0,6,0" VerticalAlignment="Center" />
+                                        <TextBlock x:Name="ProxyStatusText" Text="O'chiq" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource TextSecondary}" />
+                                    </StackPanel>
+                                </Border>
+                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                    <TextBlock Style="{StaticResource CardTitle}" Margin="0" Text="🔐 Lokal HTTPS Ad-Filter Proxy" />
+                                    <v:InfoTip Title="Lokal HTTPS Ad-Filter Proxy (Ixtiyoriy Pro)"
+                                               Text="• Brauzer kengaytmasisiz va desktop/WebView2/Electron ilovalar ichidagi HTTPS video-reklama (YouTube JSON, HLS .m3u8, DASH, VAST) hamda HTML bannerlarni tozalaydi.&#x0a;• Banklar, gov.uz, payme.uz, click.uz, uzcard, login va Telegram HECH QACHON shifrdan ochilmaydi (avtomatik passthrough).&#x0a;• Avval lokal CA sertifikatni o'rnating, so'ng Proxy ni yoqing; o'chirganda Windows sozlamalari darhol asl holiga qaytadi." />
+                                </StackPanel>
+                            </DockPanel>
+
+                            <TextBlock x:Name="ProxyCertText" Style="{StaticResource Hint}" Margin="0,0,0,10" TextWrapping="Wrap"
+                                       Text="CA sertifikat tekshirilmoqda..." />
+
+                            <WrapPanel Margin="0,0,0,12">
+                                <Button x:Name="ProxyToggleBtn" Style="{StaticResource PillButton}" Padding="12,6" FontSize="11.5" Margin="0,0,6,6"
+                                        Click="OnToggleHttpsProxyClick" Content="▶ Proxy Yoqish" />
+                                <Button x:Name="InstallCertBtn" Style="{StaticResource PillButton}" Padding="10,6" FontSize="11.5" Margin="0,0,6,6"
+                                        Click="OnInstallProxyCertClick" Content="📜 Sertifikat o'rnatish" />
+                                <Button x:Name="UninstallCertBtn" Style="{StaticResource DangerPillButton}" Padding="10,6" FontSize="11.5" Margin="0,0,0,6"
+                                        Click="OnUninstallProxyCertClick" Content="🗑 O'chirish" />
+                            </WrapPanel>
+
+                            <UniformGrid Columns="4">
+                                <Border Margin="0,0,6,0" Padding="8,6" CornerRadius="8" Background="{DynamicResource SegBg}">
+                                    <StackPanel>
+                                        <TextBlock Text="Bloklandi" FontSize="10" Foreground="{DynamicResource TextSecondary}" />
+                                        <TextBlock x:Name="ProxyAdsText" Text="0" FontSize="15" FontWeight="Bold" Foreground="#F43F5E" Typography.NumeralAlignment="Tabular" />
+                                    </StackPanel>
+                                </Border>
+                                <Border Margin="0,0,6,0" Padding="8,6" CornerRadius="8" Background="{DynamicResource SegBg}">
+                                    <StackPanel>
+                                        <TextBlock Text="Video-Ad" FontSize="10" Foreground="{DynamicResource TextSecondary}" />
+                                        <TextBlock x:Name="ProxyVideoText" Text="0" FontSize="15" FontWeight="Bold" Foreground="#38BDF8" Typography.NumeralAlignment="Tabular" />
+                                    </StackPanel>
+                                </Border>
+                                <Border Margin="0,0,6,0" Padding="8,6" CornerRadius="8" Background="{DynamicResource SegBg}">
+                                    <StackPanel>
+                                        <TextBlock Text="HTML" FontSize="10" Foreground="{DynamicResource TextSecondary}" />
+                                        <TextBlock x:Name="ProxyHtmlText" Text="0" FontSize="15" FontWeight="Bold" Foreground="#A855F7" Typography.NumeralAlignment="Tabular" />
+                                    </StackPanel>
+                                </Border>
+                                <Border Padding="8,6" CornerRadius="8" Background="{DynamicResource SegBg}">
+                                    <StackPanel>
+                                        <TextBlock Text="Bank/O'tdi" FontSize="10" Foreground="{DynamicResource TextSecondary}" />
+                                        <TextBlock x:Name="ProxyBypassText" Text="0" FontSize="15" FontWeight="Bold" Foreground="#10B981" Typography.NumeralAlignment="Tabular" />
+                                    </StackPanel>
+                                </Border>
+                            </UniformGrid>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- O'ng: Uy Tarmog'i LAN DNS Ad-Shield Server -->
+                    <Border Grid.Column="1" Style="{StaticResource CardPanel}" Padding="18">
+                        <StackPanel>
+                            <DockPanel Margin="0,0,0,8">
+                                <Border DockPanel.Dock="Right" Padding="8,3" CornerRadius="8" Background="{DynamicResource SegBg}" VerticalAlignment="Center">
+                                    <StackPanel Orientation="Horizontal">
+                                        <Ellipse x:Name="LanDnsDot" Width="7" Height="7" Fill="#94A3B8" Margin="0,0,6,0" VerticalAlignment="Center" />
+                                        <TextBlock x:Name="LanDnsStatusText" Text="O'chiq" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource TextSecondary}" />
+                                    </StackPanel>
+                                </Border>
+                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                    <TextBlock Style="{StaticResource CardTitle}" Margin="0" Text="📡 Uy LAN DNS Server (Telefon &amp; TV)" />
+                                    <v:InfoTip Title="Butun Uy Tarmog'i uchun LAN DNS Ad-Shield"
+                                               Text="• Ushbu kompyuterda UDP:53 DNS serverini ishga tushiradi.&#x0a;• Wi-Fi routeringizning DHCP/DNS sozlamasiga ushbu kompyuter IP manzilini kiritsangiz, uydagi barcha telefon, planshet va Samsung/LG/Android TV lardagi reklama, banner va qimor saytlari 0 ms da bloklanadi." />
+                                </StackPanel>
+                            </DockPanel>
+
+                            <TextBlock x:Name="LanDnsHintText" Style="{StaticResource Hint}" Margin="0,0,0,10" TextWrapping="Wrap"
+                                       Text="Router DNS manzili tayyorlanmoqda..." />
+
+                            <WrapPanel Margin="0,0,0,10">
+                                <Button x:Name="LanDnsToggleBtn" Style="{StaticResource PillButton}" Padding="12,6" FontSize="11.5" Margin="0,0,6,6"
+                                        Click="OnToggleLanDnsClick" Content="▶ LAN DNS Yoqish" />
+                                <Button Style="{StaticResource PillButton}" Padding="10,6" FontSize="11.5" Margin="0,0,0,6"
+                                        Click="OnCopyLanDnsIpClick" Content="📋 IP nusxalash" />
+                            </WrapPanel>
+
+                            <UniformGrid Columns="3" Margin="0,0,0,8">
+                                <Border Margin="0,0,6,0" Padding="8,6" CornerRadius="8" Background="{DynamicResource SegBg}">
+                                    <StackPanel>
+                                        <TextBlock Text="So'rovlar" FontSize="10" Foreground="{DynamicResource TextSecondary}" />
+                                        <TextBlock x:Name="LanDnsQueriesText" Text="0" FontSize="15" FontWeight="Bold" Foreground="{DynamicResource TextPrimary}" Typography.NumeralAlignment="Tabular" />
+                                    </StackPanel>
+                                </Border>
+                                <Border Margin="0,0,6,0" Padding="8,6" CornerRadius="8" Background="{DynamicResource SegBg}">
+                                    <StackPanel>
+                                        <TextBlock Text="Bloklandi" FontSize="10" Foreground="{DynamicResource TextSecondary}" />
+                                        <TextBlock x:Name="LanDnsBlockedText" Text="0" FontSize="15" FontWeight="Bold" Foreground="#F43F5E" Typography.NumeralAlignment="Tabular" />
+                                    </StackPanel>
+                                </Border>
+                                <Border Padding="8,6" CornerRadius="8" Background="{DynamicResource SegBg}">
+                                    <StackPanel>
+                                        <TextBlock Text="Kesh 0ms" FontSize="10" Foreground="{DynamicResource TextSecondary}" />
+                                        <TextBlock x:Name="LanDnsCacheText" Text="0" FontSize="15" FontWeight="Bold" Foreground="#10B981" Typography.NumeralAlignment="Tabular" />
+                                    </StackPanel>
+                                </Border>
+                            </UniformGrid>
+
+                            <ScrollViewer MaxHeight="76" VerticalScrollBarVisibility="Auto">
+                                <ItemsControl x:Name="LanDnsClientsList" Focusable="False">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <Border Padding="7,3" Margin="0,0,0,3" CornerRadius="6" Background="{DynamicResource SegBg}">
+                                                <DockPanel>
+                                                    <TextBlock DockPanel.Dock="Right" Text="{Binding StatsLine}" FontSize="10.5" FontWeight="SemiBold" Foreground="#F87171" />
+                                                    <TextBlock Text="{Binding ClientIp}" FontSize="11" FontWeight="SemiBold" />
                                                 </DockPanel>
                                             </Border>
                                         </DataTemplate>

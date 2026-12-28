@@ -15,6 +15,7 @@ public enum ShieldCategory
     Social,
     Adult,
     Gambling,
+    AppAds,
     Custom,
     Hunter,
     DoHBypass,
@@ -36,7 +37,10 @@ public sealed class ShieldConfig
     public ProtectionLevel Level { get; set; } = ProtectionLevel.Terminator;
     public ShieldMode Mode { get; set; } = ShieldMode.Terminator;
     public bool BlockAds { get; set; } = true;
+    public bool BlockCisAds { get; set; } = true;
+    public bool BlockDesktopAppAds { get; set; } = true;
     public bool AntiBanner { get; set; } = true;
+    public bool SponsorBlockEnabled { get; set; } = true;
     public bool UrlFilterEnabled { get; set; } = true;
     public bool BlockTrackers { get; set; } = true;
     public bool BlockMalware { get; set; } = true;
@@ -51,6 +55,8 @@ public sealed class ShieldConfig
     public bool BlockDohBypass { get; set; } = true;
     public bool BlockCnameCloaking { get; set; } = true;
     public bool BlockHttpAds { get; set; } = true;
+    public bool HttpsProxyEnabled { get; set; }
+    public bool LanDnsServerEnabled { get; set; }
     public string ActiveDnsPreset { get; set; } = "auto";
 
     /// <summary>1-klik Himoya Darajasini barcha texnik sozlamalarga avtomatik qo'llaydi.</summary>
@@ -62,7 +68,7 @@ public sealed class ShieldConfig
         {
             case ProtectionLevel.Light:
                 Mode = ShieldMode.Standard;
-                BlockAds = true; AntiBanner = true; UrlFilterEnabled = false;
+                BlockAds = true; BlockCisAds = true; BlockDesktopAppAds = true; AntiBanner = true; SponsorBlockEnabled = true; UrlFilterEnabled = false;
                 BlockTrackers = false; BlockMalware = true; BlockGambling = true; BlockTelemetry = false;
                 BlockAdult = false; SmartAntiPorn = false;
                 BlockTlsSni = true; BlockQuic = false; BlockDohBypass = false;
@@ -70,7 +76,7 @@ public sealed class ShieldConfig
                 break;
             case ProtectionLevel.Balanced:
                 Mode = ShieldMode.Strict;
-                BlockAds = true; AntiBanner = true; UrlFilterEnabled = true;
+                BlockAds = true; BlockCisAds = true; BlockDesktopAppAds = true; AntiBanner = true; SponsorBlockEnabled = true; UrlFilterEnabled = true;
                 BlockTrackers = true; BlockMalware = true; BlockGambling = true; BlockTelemetry = true;
                 BlockAdult = false; SmartAntiPorn = false;
                 BlockTlsSni = true; BlockQuic = true; BlockDohBypass = false;
@@ -78,7 +84,7 @@ public sealed class ShieldConfig
                 break;
             case ProtectionLevel.Terminator:
                 Mode = ShieldMode.Terminator;
-                BlockAds = true; AntiBanner = true; UrlFilterEnabled = true;
+                BlockAds = true; BlockCisAds = true; BlockDesktopAppAds = true; AntiBanner = true; SponsorBlockEnabled = true; UrlFilterEnabled = true;
                 BlockTrackers = true; BlockMalware = true; BlockGambling = true; BlockTelemetry = true;
                 BlockAdult = false; SmartAntiPorn = false;
                 BlockTlsSni = true; BlockQuic = true; BlockDohBypass = true;
@@ -86,7 +92,7 @@ public sealed class ShieldConfig
                 break;
             case ProtectionLevel.Family:
                 Mode = ShieldMode.Terminator;
-                BlockAds = true; AntiBanner = true; UrlFilterEnabled = true;
+                BlockAds = true; BlockCisAds = true; BlockDesktopAppAds = true; AntiBanner = true; SponsorBlockEnabled = true; UrlFilterEnabled = true;
                 BlockTrackers = true; BlockMalware = true; BlockGambling = true; BlockTelemetry = true;
                 BlockAdult = true; SmartAntiPorn = true; EnforceSafeSearch = true;
                 BlockTlsSni = true; BlockQuic = true; BlockDohBypass = true;
@@ -101,7 +107,10 @@ public sealed class ShieldConfig
         Level = Level,
         Mode = Mode,
         BlockAds = BlockAds,
+        BlockCisAds = BlockCisAds,
+        BlockDesktopAppAds = BlockDesktopAppAds,
         AntiBanner = AntiBanner,
+        SponsorBlockEnabled = SponsorBlockEnabled,
         UrlFilterEnabled = UrlFilterEnabled,
         BlockTrackers = BlockTrackers,
         BlockMalware = BlockMalware,
@@ -116,6 +125,8 @@ public sealed class ShieldConfig
         BlockDohBypass = BlockDohBypass,
         BlockCnameCloaking = BlockCnameCloaking,
         BlockHttpAds = BlockHttpAds,
+        HttpsProxyEnabled = HttpsProxyEnabled,
+        LanDnsServerEnabled = LanDnsServerEnabled,
         ActiveDnsPreset = ActiveDnsPreset ?? "auto"
     };
 }
@@ -663,7 +674,8 @@ public sealed class DnsShieldEngine
         if (_config.BlockMalware && MatchesSet(_sets[ShieldCategory.Malware], domain)) return ShieldCategory.Malware;
         if (_config.BlockGambling && MatchesSet(_sets[ShieldCategory.Gambling], domain)) return ShieldCategory.Gambling;
         if (_config.BlockDohBypass && MatchesSet(_sets[ShieldCategory.DoHBypass], domain)) return ShieldCategory.DoHBypass;
-        if ((_config.BlockAds || _config.AntiBanner) && MatchesSet(_sets[ShieldCategory.Ads], domain)) return ShieldCategory.Ads;
+        if (_config.BlockDesktopAppAds && MatchesSet(_sets[ShieldCategory.AppAds], domain)) return ShieldCategory.AppAds;
+        if ((_config.BlockAds || _config.AntiBanner || _config.BlockCisAds) && MatchesSet(_sets[ShieldCategory.Ads], domain)) return ShieldCategory.Ads;
         if (_config.BlockTrackers && MatchesSet(_sets[ShieldCategory.Trackers], domain)) return ShieldCategory.Trackers;
         if (_config.BlockTelemetry && MatchesSet(_sets[ShieldCategory.Telemetry], domain)) return ShieldCategory.Telemetry;
         if (_config.BlockSocial && MatchesSet(_sets[ShieldCategory.Social], domain)) return ShieldCategory.Social;
@@ -977,6 +989,38 @@ public sealed class DnsShieldEngine
         catch { return 0; }
     }
 
+    public List<string> GetExtensionAdDomains(int maxCount = 4500)
+    {
+        var list = new List<string>(Math.Min(maxCount, 4500));
+        _rw.EnterReadLock();
+        try
+        {
+            foreach (string d in _sets[ShieldCategory.Ads])
+            {
+                if (list.Count >= maxCount) break;
+                list.Add(d);
+            }
+            foreach (string d in _sets[ShieldCategory.AppAds])
+            {
+                if (list.Count >= maxCount) break;
+                list.Add(d);
+            }
+            foreach (string d in _sets[ShieldCategory.Gambling])
+            {
+                if (list.Count >= maxCount) break;
+                list.Add(d);
+            }
+        }
+        finally { _rw.ExitReadLock(); }
+        return list;
+    }
+
+    public int SyncBrowserExtensionAndCount()
+    {
+        SyncBrowserExtensionSafe();
+        return BrowserTerminatorService.CountGeneratedRules();
+    }
+
     private void SyncBrowserExtensionSafe()
     {
         try
@@ -993,7 +1037,8 @@ public sealed class DnsShieldEngine
             }
             finally { _rw.ExitReadLock(); }
 
-            BrowserTerminatorService.EnsureExtensionGenerated(config: cfg, urlRules: urls, customBlockedDomains: customBlk);
+            var extraDomains = GetExtensionAdDomains(4500);
+            BrowserTerminatorService.EnsureExtensionGenerated(config: cfg, urlRules: urls, customBlockedDomains: customBlk, extraAdDomains: extraDomains);
         }
         catch { }
     }
@@ -1195,14 +1240,15 @@ public sealed class DnsShieldEngine
             lastUpd = _lastListUpdateUtc;
 
             _catBlockedToday.TryGetValue("Ads", out long adsB);
+            _catBlockedToday.TryGetValue("AppAds", out long appAdsB);
             _catBlockedToday.TryGetValue("UrlFilter", out urlToday);
             _catBlockedToday.TryGetValue("Adult", out antiPornToday);
             _catBlockedToday.TryGetValue("Hunter", out hunterToday);
-            antiBannerToday = adsB + urlToday;
+            antiBannerToday = adsB + appAdsB + urlToday;
 
             ShieldCategory[] uiCats =
             {
-                ShieldCategory.Ads, ShieldCategory.Trackers, ShieldCategory.Malware,
+                ShieldCategory.Ads, ShieldCategory.AppAds, ShieldCategory.Trackers, ShieldCategory.Malware,
                 ShieldCategory.Gambling, ShieldCategory.Telemetry, ShieldCategory.Social, ShieldCategory.Adult
             };
             cats = uiCats.Select(c =>
@@ -1283,8 +1329,12 @@ public sealed class DnsShieldEngine
     private static readonly (ShieldCategory Category, string FileName, string Url)[] OnlineSources =
     {
         (ShieldCategory.Ads, "ads-adguard.txt", "https://adguardteam.github.io/AdGuardSDNSFilter/Filters/filter.txt"),
+        (ShieldCategory.Ads, "ads-adguard-ru-cis.txt", "https://filters.adtidy.org/extension/ublock/filters/1.txt"),
+        (ShieldCategory.Ads, "ads-ruadlist.txt", "https://easylist-downloads.adblockplus.org/advblock.txt"),
         (ShieldCategory.Ads, "ads-hagezi-proplus.txt", "https://raw.githubusercontent.com/hagezi/dns-blocklists/main/wildcard/pro.plus-onlydomains.txt"),
         (ShieldCategory.Ads, "ads-hagezi-popup.txt", "https://raw.githubusercontent.com/hagezi/dns-blocklists/main/wildcard/popupads-onlydomains.txt"),
+        (ShieldCategory.AppAds, "appads-hagezi-smarttv.txt", "https://raw.githubusercontent.com/hagezi/dns-blocklists/main/wildcard/native.samsung-onlydomains.txt"),
+        (ShieldCategory.AppAds, "appads-hagezi-lg.txt", "https://raw.githubusercontent.com/hagezi/dns-blocklists/main/wildcard/native.lgwebos-onlydomains.txt"),
         (ShieldCategory.Trackers, "trackers-oisd-big.txt", "https://big.oisd.nl/domainswild2"),
         (ShieldCategory.Trackers, "trackers-pgl.txt", "https://pgl.yoyo.org/adservers/serverlist.php?hostformat=hosts&showintro=0&mimetype=plaintext"),
         (ShieldCategory.Malware, "malware-hagezi-tif.txt", "https://raw.githubusercontent.com/hagezi/dns-blocklists/main/wildcard/tif.mini-onlydomains.txt"),
@@ -1378,6 +1428,7 @@ public sealed class DnsShieldEngine
                     _updateMessage = $"+{totalLoaded:N0} rules ({okSources}/{OnlineSources.Length})";
                 }
                 SaveMeta("last_list_update", now.ToString("O"));
+                SyncBrowserExtensionSafe();
                 DnsSwitcherService.FlushWindowsDnsCacheAsync();
                 return (true, totalLoaded, _updateMessage);
             }
@@ -1605,7 +1656,28 @@ public sealed class DnsShieldEngine
             "a.realsrv.com", "a.magsrv.com", "tsyndicate.com", "adspyglass.com", "asg.vid",
             "alexametrics.com", "clksite.com", "advombat.ru", "mixadvert.com", "advertur.ru",
             "redtram.com", "actionteaser.ru", "teaser.net", "tizer.net", "rtb-media.ru",
-            "adbetnet.com", "kcdn.click", "pladform.ru"
+            "adbetnet.com", "kcdn.click", "pladform.ru",
+            // Qo'shimcha MDH / O'zbekiston / Rutube / Sber / Ozon / Wildberries / Kino reklamalari
+            "sberads.ru", "ads.ozon.ru", "ad.rutube.ru", "ads.rutube.ru", "a.wb.ru", "ads.wildberries.ru",
+            "adv.uz", "banner.uz", "ads.mover.uz", "ad.tas-ix.uz", "reklama.uz",
+            "getadmiral.com", "blockadblock.com", "fuckadblock.com", "adblockanalytics.com"
+        });
+
+        // Windows 11 Start/Widgets/Spotlight, Spotify, Viber, Skype, uTorrent va Smart TV ilova reklamalari
+        AddBuiltIn(ShieldCategory.AppAds, new[]
+        {
+            // Spotify Desktop Audio/Banner reklamalari (musiqa oqimiga tegmasdan!)
+            "ads-fa.spotify.com", "adeventtracker.spotify.com", "analytics.spotify.com",
+            "log.spotify.com", "log2.spotify.com", "pixel.spotify.com", "crashdump.spotify.com",
+            // Windows 11 Start / Lockscreen / Widgets / MSN / Skype / Bing reklamalari
+            "ads.msn.com", "ads1.msn.com", "ads2.msn.com", "a.ads1.msn.com", "a.ads2.msn.com",
+            "ac3.msn.com", "rad.msn.com", "flex.msn.com", "arc.msn.com", "c.msn.com",
+            "ris.api.iris.microsoft.com", "ads.skype.com", "adnexus.net", "ads.bing.com",
+            // Desktop & Electron / uTorrent / Viber / Smart TV (Samsung/LG/Android TV) reklamalari
+            "ads.viber.com", "ads.aws.viber.com", "ads.utorrent.com", "ads.bittorrent.com",
+            "samsungads.com", "ad.samsungadhub.com", "config.samsungads.com", "gpm.samsungqbe.com",
+            "lgad.cjpowercast.com", "ngfts.lge.com", "ad.lgappstv.com", "yumenetworks.com",
+            "ads.roku.com", "display.ravm.tv", "ads.flurry.com"
         });
 
         AddBuiltIn(ShieldCategory.Trackers, new[]

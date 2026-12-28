@@ -61,6 +61,12 @@ public sealed class TopBlockedRowView
     public double Share { get; init; }
 }
 
+public sealed class LanDnsClientRowView
+{
+    public string ClientIp { get; init; } = "";
+    public string StatsLine { get; init; } = "";
+}
+
 public sealed class CustomRuleRowView
 {
     private static readonly Brush Red = Freeze(Color.FromRgb(0xF8, 0x71, 0x71));
@@ -134,6 +140,7 @@ public partial class ShieldPage : UserControl
     private int _dnsProbeTick;
     private readonly Dictionary<string, int> _dnsLatencies = new(StringComparer.OrdinalIgnoreCase);
     private ShieldSnapshot? _snap;
+    private LanDnsServerStatus? _lanDnsSnap;
     private List<ShieldDailyPoint> _last7 = new();
     private int _refreshBusy;
     private bool _syncingUi;
@@ -251,7 +258,16 @@ public partial class ShieldPage : UserControl
 
     private void LoadDetectedBrowsers()
     {
-        try { BrowserTerminatorService.EnsureExtensionGenerated(config: _snap?.Config, urlRules: _snap?.UrlRules, customBlockedDomains: _snap?.CustomBlock); } catch { }
+        _ = Task.Run(() =>
+        {
+            int rulesCnt = _app.Backend.SyncBrowserExtension();
+            Dispatcher.InvokeAsync(() =>
+            {
+                if (ExtRulesCountText != null)
+                    ExtRulesCountText.Text = $"{rulesCnt:N0} DNR qoida";
+            });
+        });
+
         BrowsersWrap.Children.Clear();
         var browsers = BrowserTerminatorService.DetectInstalledBrowsers();
         var pillStyle = TryFindResource("PillButton") as Style;
@@ -267,22 +283,25 @@ public partial class ShieldPage : UserControl
                 Margin = new Thickness(0, 0, 6, 0),
                 ToolTip = $"{b.ExtensionsUrl} — {BrowserTerminatorService.ExtensionDir}"
             };
-            btn.Click += (_, _) =>
+            btn.Click += async (_, _) =>
             {
-                string dir = BrowserTerminatorService.EnsureExtensionGenerated(config: _snap?.Config, urlRules: _snap?.UrlRules, customBlockedDomains: _snap?.CustomBlock);
+                int rulesCnt = await Task.Run(() => _app.Backend.SyncBrowserExtension());
+                string dir = BrowserTerminatorService.ExtensionDir;
                 try { Clipboard.SetText(dir); } catch { }
                 BrowserTerminatorService.OpenBrowserExtensionsPage(captured);
-                ExtStatusText.Text = $"✓ {captured.Name} ({captured.ExtensionsUrl}) — {Loc.T("shield_ext_copied")}: {dir}";
+                if (ExtRulesCountText != null) ExtRulesCountText.Text = $"{rulesCnt:N0} DNR qoida";
+                ExtStatusText.Text = $"✓ {captured.Name} ({captured.ExtensionsUrl}) — Ad-Terminator v4 ({rulesCnt:N0} qoida) {Loc.T("shield_ext_copied")}: {dir}";
             };
             BrowsersWrap.Children.Add(btn);
         }
     }
 
-    private void OnOpenExtFolderClick(object sender, RoutedEventArgs e)
+    private async void OnOpenExtFolderClick(object sender, RoutedEventArgs e)
     {
-        BrowserTerminatorService.EnsureExtensionGenerated(config: _snap?.Config, urlRules: _snap?.UrlRules, customBlockedDomains: _snap?.CustomBlock);
+        int rulesCnt = await Task.Run(() => _app.Backend.SyncBrowserExtension());
+        if (ExtRulesCountText != null) ExtRulesCountText.Text = $"{rulesCnt:N0} DNR qoida";
         BrowserTerminatorService.OpenExtensionFolder();
-        ExtStatusText.Text = $"📁 {BrowserTerminatorService.ExtensionDir}";
+        ExtStatusText.Text = $"📁 {BrowserTerminatorService.ExtensionDir} ({rulesCnt:N0} DNR qoida)";
     }
 
     private async Task RefreshAsync()
@@ -290,8 +309,12 @@ public partial class ShieldPage : UserControl
         if (Interlocked.Exchange(ref _refreshBusy, 1) != 0) return;
         try
         {
-            var snap = await Task.Run(() => _app.Backend.GetShieldSnapshot()).ConfigureAwait(false);
-            await Dispatcher.InvokeAsync(() => ApplySnapshot(snap));
+            var (snap, lanDns) = await Task.Run(() => (_app.Backend.GetShieldSnapshot(), _app.Backend.GetLanDnsStatus())).ConfigureAwait(false);
+            await Dispatcher.InvokeAsync(() =>
+            {
+                _lanDnsSnap = lanDns;
+                ApplySnapshot(snap);
+            });
         }
         catch { }
         finally { Volatile.Write(ref _refreshBusy, 0); }
@@ -329,6 +352,9 @@ public partial class ShieldPage : UserControl
             QuicToggle.IsChecked = cfg.BlockQuic;
             DohToggle.IsChecked = cfg.BlockDohBypass;
             CnameHttpToggle.IsChecked = cfg.BlockCnameCloaking && cfg.BlockHttpAds;
+            CisAdsToggle.IsChecked = cfg.BlockCisAds;
+            DesktopAppAdsToggle.IsChecked = cfg.BlockDesktopAppAds;
+            SponsorBlockToggle.IsChecked = cfg.SponsorBlockEnabled;
 
             double ratio = snap.QueriesToday > 0 ? (double)snap.BlockedToday / snap.QueriesToday : 0;
             Radar.UpdateState(cfg.Enabled, ratio, cfg.Mode);
@@ -466,7 +492,130 @@ public partial class ShieldPage : UserControl
         }).ToList();
         TopEmpty.Visibility = snap.TopBlocked.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
 
+        RenderProxyAndLanDns();
         RenderDnsPresets();
+    }
+
+    private void RenderProxyAndLanDns()
+    {
+        var ps = _app.HttpsProxy?.GetStatus();
+        if (ps != null)
+        {
+            ProxyStatusDot.Fill = ps.Running ? GreenAccent : new SolidColorBrush(Color.FromRgb(0x94, 0xA3, 0xB8));
+            ProxyStatusText.Text = ps.Running ? $"Faol • 127.0.0.1:{ps.Port}" : "O'chiq";
+            ProxyToggleBtn.Content = ps.Running ? "⏹ Proxy O'chirish" : "▶ Proxy Yoqish";
+            ProxyCertText.Text = !string.IsNullOrEmpty(ps.LastError)
+                ? $"⚠ {ps.LastError}"
+                : (ps.CertInstalled
+                    ? $"✓ CA sertifikat o'rnatilgan ({ps.CertThumbprint[..Math.Min(10, ps.CertThumbprint.Length)]}...) • Bank/Gov avtomatik chetlab o'tiladi"
+                    : "ℹ Sertifikat hali o'rnatilmagan (HTTPS kontent tozalash uchun avval sertifikatni o'rnating)");
+            ProxyAdsText.Text = ps.AdsBlocked.ToString("N0");
+            ProxyVideoText.Text = ps.VideoAdsStripped.ToString("N0");
+            ProxyHtmlText.Text = ps.HtmlInjected.ToString("N0");
+            ProxyBypassText.Text = ps.BypassedTunnels.ToString("N0");
+        }
+
+        var ld = _lanDnsSnap;
+        if (ld != null)
+        {
+            LanDnsDot.Fill = ld.Running ? GreenAccent : new SolidColorBrush(Color.FromRgb(0x94, 0xA3, 0xB8));
+            LanDnsStatusText.Text = ld.Running ? $"Faol • {ld.BindIp}:{ld.Port}" : "O'chiq";
+            LanDnsToggleBtn.Content = ld.Running ? "⏹ LAN DNS O'chirish" : "▶ LAN DNS Yoqish";
+            LanDnsHintText.Text = !string.IsNullOrEmpty(ld.LastError)
+                ? $"⚠ {ld.LastError}"
+                : $"Router / Telefon / Smart TV DNS manzili: {ld.BindIp} (Upstream: {ld.UpstreamDns})";
+            LanDnsQueriesText.Text = ld.TotalQueries.ToString("N0");
+            LanDnsBlockedText.Text = ld.BlockedQueries.ToString("N0");
+            LanDnsCacheText.Text = ld.CachedHits.ToString("N0");
+            LanDnsClientsList.ItemsSource = ld.Clients.Select(c => new LanDnsClientRowView
+            {
+                ClientIp = c.ClientIp,
+                StatsLine = $"{c.Queries:N0} so'rov • {c.Blocked:N0} blok"
+            }).ToList();
+        }
+    }
+
+    private async void OnInstallProxyCertClick(object sender, RoutedEventArgs e)
+    {
+        InstallCertBtn.IsEnabled = false;
+        try
+        {
+            var res = await Task.Run(() => _app.HttpsProxy.InstallRootCertificate());
+            ProxyCertText.Text = res.Ok ? $"✓ {res.Message}" : $"⚠ {res.Message}";
+            RenderProxyAndLanDns();
+        }
+        finally { InstallCertBtn.IsEnabled = true; }
+    }
+
+    private async void OnUninstallProxyCertClick(object sender, RoutedEventArgs e)
+    {
+        UninstallCertBtn.IsEnabled = false;
+        try
+        {
+            var res = await Task.Run(() => _app.HttpsProxy.UninstallRootCertificate());
+            var cfg = (_snap?.Config ?? new ShieldConfig()).Clone();
+            if (cfg.HttpsProxyEnabled)
+            {
+                cfg.HttpsProxyEnabled = false;
+                await Task.Run(() => _app.Backend.UpdateShieldConfig(cfg));
+            }
+            ProxyCertText.Text = res.Ok ? $"✓ {res.Message}" : $"⚠ {res.Message}";
+            RenderProxyAndLanDns();
+        }
+        finally { UninstallCertBtn.IsEnabled = true; }
+    }
+
+    private async void OnToggleHttpsProxyClick(object sender, RoutedEventArgs e)
+    {
+        ProxyToggleBtn.IsEnabled = false;
+        try
+        {
+            bool running = _app.HttpsProxy.IsRunning;
+            if (!running)
+            {
+                if (!_app.HttpsProxy.IsRootCertificateInstalled(out _))
+                {
+                    var certRes = await Task.Run(() => _app.HttpsProxy.InstallRootCertificate());
+                    if (!certRes.Ok)
+                    {
+                        ProxyCertText.Text = $"⚠ {certRes.Message}";
+                        return;
+                    }
+                }
+                _app.ReloadLocalHttpsShield();
+                var res = await Task.Run(() => _app.HttpsProxy.Start());
+                ProxyCertText.Text = res.Ok ? $"✓ {res.Message}" : $"⚠ {res.Message}";
+            }
+            else
+            {
+                await Task.Run(() => _app.HttpsProxy.Stop());
+            }
+
+            var cfg = (_snap?.Config ?? new ShieldConfig()).Clone();
+            cfg.HttpsProxyEnabled = _app.HttpsProxy.IsRunning;
+            await Task.Run(() => _app.Backend.UpdateShieldConfig(cfg));
+            RenderProxyAndLanDns();
+        }
+        finally { ProxyToggleBtn.IsEnabled = true; }
+    }
+
+    private async void OnToggleLanDnsClick(object sender, RoutedEventArgs e)
+    {
+        LanDnsToggleBtn.IsEnabled = false;
+        try
+        {
+            bool next = !(_lanDnsSnap?.Running == true);
+            _lanDnsSnap = await Task.Run(() => _app.Backend.SetLanDnsRunning(next));
+            RenderProxyAndLanDns();
+        }
+        finally { LanDnsToggleBtn.IsEnabled = true; }
+    }
+
+    private void OnCopyLanDnsIpClick(object sender, RoutedEventArgs e)
+    {
+        string ip = _lanDnsSnap?.BindIp ?? LanDnsServerService.GetPrimaryLanIpv4() ?? "127.0.0.1";
+        try { Clipboard.SetText(ip); } catch { }
+        LanDnsHintText.Text = $"✓ Nusxalandi: {ip} — Router/Telefon DNS sozlamasiga kiriting";
     }
 
     private static void AddSlice(List<DonutSlice> list, string name, long val, Color c)
@@ -521,7 +670,10 @@ public partial class ShieldPage : UserControl
             Level = antiPorn ? ProtectionLevel.Family : prev.Level,
             Mode = prev.Mode,
             BlockAds = CatAdsToggle.IsChecked == true,
+            BlockCisAds = CisAdsToggle.IsChecked == true,
+            BlockDesktopAppAds = DesktopAppAdsToggle.IsChecked == true,
             AntiBanner = AntiBannerToggle.IsChecked == true,
+            SponsorBlockEnabled = SponsorBlockToggle.IsChecked == true,
             UrlFilterEnabled = UrlFilterToggle.IsChecked == true,
             BlockTrackers = CatTrackersToggle.IsChecked == true,
             BlockMalware = CatMalwareToggle.IsChecked == true,
@@ -535,10 +687,15 @@ public partial class ShieldPage : UserControl
             BlockDohBypass = DohToggle.IsChecked == true,
             BlockCnameCloaking = cnameHttp,
             BlockHttpAds = cnameHttp,
+            HttpsProxyEnabled = prev.HttpsProxyEnabled,
+            LanDnsServerEnabled = prev.LanDnsServerEnabled,
             ActiveDnsPreset = prev.ActiveDnsPreset
         };
-        _ = Task.Run(() => _app.Backend.UpdateShieldConfig(cfg))
-            .ContinueWith(_ => Dispatcher.InvokeAsync(() => _ = RefreshAsync()));
+        _ = Task.Run(() =>
+        {
+            _app.Backend.UpdateShieldConfig(cfg);
+            _app.ReloadLocalHttpsShield();
+        }).ContinueWith(_ => Dispatcher.InvokeAsync(() => _ = RefreshAsync()));
     }
 
     private void OnMasterToggleClick(object sender, RoutedEventArgs e) => PushConfig();

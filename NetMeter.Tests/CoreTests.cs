@@ -1345,4 +1345,212 @@ public sealed class CoreTests : IDisposable
         Assert.True(weakWifi.Score <= 60, $"Weak Wi-Fi + slow TLS + high retransmit should score <=60, got {weakWifi.Score}");
         Assert.True(weakWifi.Problems.Count >= 3);
     }
+
+    [Fact]
+    public void AdTerminatorV4_And_AdContentFilter_And_AppAds_WorkCorrectly()
+    {
+        // 1. Ad-Terminator v4 extension generation & valid JSON DNR ruleset
+        var shield = new DnsShieldEngine();
+        var cfg = new ShieldConfig();
+        cfg.ApplyLevel(ProtectionLevel.Terminator);
+        shield.UpdateConfig(cfg);
+
+        string extDir = Path.Combine(_tempDir, "ext-v4");
+        var extraDomains = shield.GetExtensionAdDomains(4500);
+        BrowserTerminatorService.EnsureExtensionGenerated(extDir, cfg, customBlockedDomains: new() { "evil-ad.example" }, extraAdDomains: extraDomains);
+
+        Assert.True(File.Exists(Path.Combine(extDir, "manifest.json")));
+        Assert.True(File.Exists(Path.Combine(extDir, "bg.js")));
+        Assert.True(File.Exists(Path.Combine(extDir, "popup.html")));
+        Assert.True(File.Exists(Path.Combine(extDir, "popup.js")));
+        Assert.True(File.Exists(Path.Combine(extDir, "main_hunter.js")));
+        Assert.True(File.Exists(Path.Combine(extDir, "hunter.js")));
+
+        string manifest = File.ReadAllText(Path.Combine(extDir, "manifest.json"));
+        Assert.Contains("\"version\": \"4.0.0\"", manifest);
+        Assert.Contains("bg.js", manifest);
+        Assert.Contains("popup.html", manifest);
+
+        string rulesJson = File.ReadAllText(Path.Combine(extDir, "rules.json"));
+        using var rulesDoc = System.Text.Json.JsonDocument.Parse(rulesJson);
+        Assert.True(rulesDoc.RootElement.GetArrayLength() >= 250, $"Expected >=250 DNR rules, got {rulesDoc.RootElement.GetArrayLength()}");
+
+        string mainJs = File.ReadAllText(Path.Combine(extDir, "main_hunter.js"));
+        Assert.Contains("ytInitialPlayerResponse", mainJs);
+        Assert.Contains("scrubHlsPlaylist", mainJs);
+        Assert.Contains("createImaStub", mainJs);
+        Assert.Contains("AdvManager", mainJs);
+
+        string hunterJs = File.ReadAllText(Path.Combine(extDir, "hunter.js"));
+        Assert.Contains("NM_SPONSOR_QUERY", hunterJs);
+        Assert.Contains("startZapper", hunterJs);
+
+        // 2. Desktop App & Smart TV & CIS ad filtering (without breaking core platforms!)
+        Assert.True(shield.CheckOnly("ads-fa.spotify.com").Blocked);
+        Assert.True(shield.CheckOnly("samsungads.com").Blocked);
+        Assert.True(shield.CheckOnly("ris.api.iris.microsoft.com").Blocked);
+        Assert.True(shield.CheckOnly("sberads.ru").Blocked);
+        Assert.True(shield.CheckOnly("ad.rutube.ru").Blocked);
+        Assert.False(shield.CheckOnly("spotify.com").Blocked);
+        Assert.False(shield.CheckOnly("windowsupdate.com").Blocked);
+
+        // 3. AdContentFilter: Bank/Gov bypass, YouTube JSON, HLS .m3u8, DASH .mpd, HTML cosmetic
+        Assert.True(AdContentFilter.IsBypassHost("payme.uz"));
+        Assert.True(AdContentFilter.IsBypassHost("my.gov.uz"));
+        Assert.True(AdContentFilter.IsBypassHost("click.uz"));
+        Assert.True(AdContentFilter.IsBypassHost("kapitalbank.uz"));
+        Assert.True(AdContentFilter.IsBypassHost("accounts.google.com"));
+        Assert.True(AdContentFilter.IsBypassHost("telegram.org"));
+        Assert.True(AdContentFilter.IsBypassHost("192.168.1.1"));
+        Assert.False(AdContentFilter.IsBypassHost("www.youtube.com"));
+        Assert.False(AdContentFilter.IsBypassHost("kinogo.biz"));
+
+        string ytJson = """{"videoDetails":{"videoId":"abc123"},"adPlacements":[{"ad":1}],"playerAds":[{"p":2}],"adSlots":[{"s":3}]}""";
+        var (ytClean, ytHits) = AdContentFilter.ScrubYouTubePlayerJson(ytJson);
+        Assert.Equal(3, ytHits);
+        Assert.Contains("abc123", ytClean);
+        Assert.Contains("\"adPlacements\":[]", ytClean);
+
+        string m3u8 = "#EXTM3U\n#EXTINF:4.0,\nseg01.ts\n#EXT-X-CUE-OUT:15\n#EXTINF:5.0,\nad_chunk.ts\n#EXT-X-CUE-IN\n#EXTINF:4.0,\nhttps://yabs.yandex.ru/ad_1.ts\n#EXTINF:4.0,\nseg02.ts";
+        var (hlsClean, hlsHits) = AdContentFilter.ScrubHlsPlaylist(m3u8);
+        Assert.True(hlsHits >= 2);
+        Assert.Contains("seg01.ts", hlsClean);
+        Assert.Contains("seg02.ts", hlsClean);
+        Assert.DoesNotContain("ad_chunk.ts", hlsClean);
+        Assert.DoesNotContain("yabs.yandex.ru", hlsClean);
+
+        string mpd = "<MPD><Period id=\"preroll-ad-1\"><BaseURL>ad.mp4</BaseURL></Period><Period id=\"main-content\"><BaseURL>movie.mp4</BaseURL></Period></MPD>";
+        var (mpdClean, mpdHits) = AdContentFilter.ScrubDashManifest(mpd);
+        Assert.Equal(1, mpdHits);
+        Assert.Contains("movie.mp4", mpdClean);
+        Assert.DoesNotContain("ad.mp4", mpdClean);
+
+        var (html1, mod1) = AdContentFilter.InjectCosmeticCssIntoHtml("<html><head><title>T</title></head><body>Hi</body></html>");
+        Assert.True(mod1);
+        Assert.Contains("data-nm-shield", html1);
+        var (_, mod2) = AdContentFilter.InjectCosmeticCssIntoHtml(html1);
+        Assert.False(mod2);
+    }
+
+    [Fact]
+    public async Task HttpsAdFilterProxy_And_LanDnsServer_LiveLoopback()
+    {
+        var shield = new DnsShieldEngine();
+        var cfg = new ShieldConfig();
+        cfg.ApplyLevel(ProtectionLevel.Terminator);
+        shield.UpdateConfig(cfg);
+
+        // 1. Live loopback Local HTTPS Ad-Filter Proxy test (no Windows registry touched)
+        using var proxy = new HttpsAdFilterProxyService(shield, Path.Combine(_tempDir, "certs"), port: 0)
+        {
+            SkipSystemProxy = true
+        };
+        var startRes = proxy.Start();
+        Assert.True(startRes.Ok, startRes.Message);
+        Assert.True(proxy.BoundPort > 0);
+
+        // 1a) Blocked ad domain at CONNECT stage -> 403 Forbidden
+        using (var tcp = new System.Net.Sockets.TcpClient())
+        {
+            await tcp.ConnectAsync(System.Net.IPAddress.Loopback, proxy.BoundPort);
+            using var stream = tcp.GetStream();
+            byte[] req = System.Text.Encoding.ASCII.GetBytes("CONNECT doubleclick.net:443 HTTP/1.1\r\nHost: doubleclick.net:443\r\n\r\n");
+            await stream.WriteAsync(req);
+            byte[] buf = new byte[512];
+            int n = await stream.ReadAsync(buf);
+            string resp = System.Text.Encoding.ASCII.GetString(buf, 0, n);
+            Assert.StartsWith("HTTP/1.1 403", resp);
+        }
+
+        // 1b) Video VAST pre-roll endpoint -> instant synthetic empty VAST XML
+        using (var tcp = new System.Net.Sockets.TcpClient())
+        {
+            await tcp.ConnectAsync(System.Net.IPAddress.Loopback, proxy.BoundPort);
+            using var stream = tcp.GetStream();
+            byte[] req = System.Text.Encoding.ASCII.GetBytes("GET http://example.com/vast/preroll.xml HTTP/1.1\r\nHost: example.com\r\nConnection: close\r\n\r\n");
+            await stream.WriteAsync(req);
+            using var ms = new MemoryStream();
+            await stream.CopyToAsync(ms);
+            string resp = System.Text.Encoding.UTF8.GetString(ms.ToArray());
+            Assert.StartsWith("HTTP/1.1 200 OK", resp);
+            Assert.Contains("<VAST version=\"3.0\"></VAST>", resp);
+        }
+
+        var pStatus = proxy.GetStatus();
+        Assert.True(pStatus.Running);
+        Assert.True(pStatus.AdsBlocked >= 2);
+        proxy.Stop();
+
+        // 2. Live loopback Whole-Home LAN DNS Ad-Shield Server test (UDP)
+        using var fakeUpstream = new System.Net.Sockets.UdpClient(new System.Net.IPEndPoint(System.Net.IPAddress.Loopback, 0));
+        int upstreamPort = ((System.Net.IPEndPoint)fakeUpstream.Client.LocalEndPoint!).Port;
+        using var upCts = new CancellationTokenSource();
+        var upTask = Task.Run(async () =>
+        {
+            while (!upCts.IsCancellationRequested)
+            {
+                try
+                {
+                    var r = await fakeUpstream.ReceiveAsync(upCts.Token);
+                    if (DnsPacketCodec.TryBuildFixedIpv4DnsPayload(r.Buffer, 93, 184, 216, 34, isBlockMode: false, out byte[] okReply))
+                        await fakeUpstream.SendAsync(okReply, r.RemoteEndPoint, upCts.Token);
+                }
+                catch { break; }
+            }
+        });
+
+        using var lanDns = new LanDnsServerService(shield, port: 0)
+        {
+            SkipFirewallRule = true,
+            UpstreamPrimary = new System.Net.IPEndPoint(System.Net.IPAddress.Loopback, upstreamPort),
+            UpstreamFallback = new System.Net.IPEndPoint(System.Net.IPAddress.Loopback, upstreamPort)
+        };
+        var dnsStart = lanDns.Start();
+        Assert.True(dnsStart.Ok, dnsStart.Message);
+
+        static byte[] BuildRawDnsQuery(ushort txId, string domain)
+        {
+            using var ms = new MemoryStream();
+            ms.Write(new byte[] { (byte)(txId >> 8), (byte)(txId & 0xFF), 0x01, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00 });
+            foreach (string lbl in domain.Split('.'))
+            {
+                ms.WriteByte((byte)lbl.Length);
+                byte[] b = System.Text.Encoding.ASCII.GetBytes(lbl);
+                ms.Write(b);
+            }
+            ms.Write(new byte[] { 0x00, 0x00, 0x01, 0x00, 0x01 }); // Type A, Class IN
+            return ms.ToArray();
+        }
+
+        using var cli = new System.Net.Sockets.UdpClient();
+        var serverEp = new System.Net.IPEndPoint(System.Net.IPAddress.Loopback, lanDns.BoundPort);
+
+        // 2a) Smart TV ad domain -> blocked as 0.0.0.0 in <1ms!
+        await cli.SendAsync(BuildRawDnsQuery(0x1234, "samsungads.com"), serverEp);
+        var blkReply = (await cli.ReceiveAsync().WaitAsync(TimeSpan.FromSeconds(3))).Buffer;
+        Assert.Equal(0x12, blkReply[0]);
+        Assert.Equal(0x34, blkReply[1]);
+        Assert.Equal(new byte[] { 0, 0, 0, 0 }, blkReply[^4..]);
+
+        // 2b) Clean domain -> forwarded to upstream (93.184.216.34) then served from cache!
+        await cli.SendAsync(BuildRawDnsQuery(0x2222, "spotify.com"), serverEp);
+        var ok1 = (await cli.ReceiveAsync().WaitAsync(TimeSpan.FromSeconds(3))).Buffer;
+        Assert.Equal(new byte[] { 93, 184, 216, 34 }, ok1[^4..]);
+
+        await cli.SendAsync(BuildRawDnsQuery(0x3333, "spotify.com"), serverEp);
+        var ok2 = (await cli.ReceiveAsync().WaitAsync(TimeSpan.FromSeconds(3))).Buffer;
+        Assert.Equal(0x33, ok2[0]);
+        Assert.Equal(0x33, ok2[1]);
+        Assert.Equal(new byte[] { 93, 184, 216, 34 }, ok2[^4..]);
+
+        var dStatus = lanDns.GetStatus();
+        Assert.True(dStatus.Running);
+        Assert.True(dStatus.BlockedQueries >= 1);
+        Assert.True(dStatus.CachedHits >= 1);
+        Assert.NotEmpty(dStatus.Clients);
+
+        upCts.Cancel();
+        lanDns.Stop();
+        try { await upTask; } catch { }
+    }
 }

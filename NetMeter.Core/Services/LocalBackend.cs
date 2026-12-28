@@ -25,6 +25,7 @@ public sealed class LocalBackend : ITrafficBackend
     private readonly AlertEngine _alerts;
     private readonly ScheduleEngine _schedules;
     private readonly DnsShieldEngine _shield;
+    private readonly LanDnsServerService _lanDns;
     private readonly LanRadarService _lanRadar;
     private readonly GeoFirewallService _geoFirewall;
     private readonly AnomalyDetectorService _anomalies;
@@ -85,6 +86,7 @@ public sealed class LocalBackend : ITrafficBackend
     public UptimeMonitor Uptime => _uptime;
     public AlertEngine Alerts => _alerts;
     public DnsShieldEngine Shield => _shield;
+    public LanDnsServerService LanDns => _lanDns;
 
     public LocalBackend(bool startLoops = true, NetMeterDb? db = null, AppSettings? settings = null, bool fromService = false)
     {
@@ -117,6 +119,9 @@ public sealed class LocalBackend : ITrafficBackend
 
         _shield = new DnsShieldEngine(_db);
         _shield.Load();
+        _lanDns = new LanDnsServerService(_shield);
+        if (startLoops && _shield.GetSnapshot().Config.LanDnsServerEnabled)
+            _lanDns.Start();
 
         _lanRadar = new LanRadarService(_db);
         _lanRadar.Load();
@@ -1115,6 +1120,24 @@ public sealed class LocalBackend : ITrafficBackend
         return _lastArpStatus;
     }
 
+    public LanDnsServerStatus GetLanDnsStatus() => _lanDns.GetStatus();
+
+    public LanDnsServerStatus SetLanDnsRunning(bool running)
+    {
+        if (running) _lanDns.Start();
+        else _lanDns.Stop();
+
+        var cfg = _shield.GetSnapshot().Config.Clone();
+        if (cfg.LanDnsServerEnabled != _lanDns.IsRunning)
+        {
+            cfg.LanDnsServerEnabled = _lanDns.IsRunning;
+            _shield.UpdateConfig(cfg);
+        }
+        return _lanDns.GetStatus();
+    }
+
+    public int SyncBrowserExtension() => _shield.SyncBrowserExtensionAndCount();
+
     private void ExecuteAutomationAction(AutomationAction action, string message)
     {
         _alerts.Raise("Automation", "NetMeter Automation", message);
@@ -1136,6 +1159,7 @@ public sealed class LocalBackend : ITrafficBackend
     {
         _cts?.Cancel();
         _cts?.Dispose();
+        _lanDns.Dispose();
         _webHub.Dispose();
         _usage.Save();
         _appUsage.Save();

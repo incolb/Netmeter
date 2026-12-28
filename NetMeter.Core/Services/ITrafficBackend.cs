@@ -69,4 +69,9 @@ public interface ITrafficBackend : IDisposable
     void UpsertAppQuota(AppQuotaRule rule);
     void RemoveAppQuota(string app);
     ArpGuardStatus CheckArpGuardNow();
+
+    // 6.4+: Whole-Home LAN DNS Ad-Shield Server & Ad-Terminator v4 Extension Sync
+    LanDnsServerStatus GetLanDnsStatus();
+    LanDnsServerStatus SetLanDnsRunning(bool running);
+    int SyncBrowserExtension();
 }

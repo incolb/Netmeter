@@ -86,6 +86,59 @@ public static class DnsPacketCodec
     }
 
     /// <summary>
+    /// Sof UDP DNS payload (IP/UDP headersiz) uchun 0.0.0.0 / :: / NXDOMAIN yoki aniq IPv4 javobini yasaydi
+    /// (LAN DNS Ad-Shield Server uchun: telefon va Smart TV so'rovlariga <0.1ms javob).
+    /// </summary>
+    public static bool TryBuildBlockedDnsPayload(ReadOnlySpan<byte> reqDns, out byte[] respDns) =>
+        TryBuildFixedIpv4DnsPayload(reqDns, 0, 0, 0, 0, isBlockMode: true, out respDns);
+
+    public static bool TryBuildFixedIpv4DnsPayload(ReadOnlySpan<byte> reqDns, byte ipA, byte ipB, byte ipC, byte ipD, bool isBlockMode, out byte[] respDns)
+    {
+        respDns = Array.Empty<byte>();
+        if (!TryExtractQuery(reqDns, out var q)) return false;
+
+        int questionBytesLen = q.QuestionEndOffset - 12;
+        bool answerA = q.QueryType == TypeA && q.QueryClass == 1;
+        bool answerAaaa = isBlockMode && q.QueryType == TypeAaaa && q.QueryClass == 1;
+        int answerLen = answerA ? 16 : answerAaaa ? 28 : 0;
+        int dnsRespLen = 12 + questionBytesLen + answerLen;
+
+        byte[] buf = new byte[dnsRespLen];
+        Span<byte> dnsSpan = buf;
+        BinaryPrimitives.WriteUInt16BigEndian(dnsSpan.Slice(0, 2), q.TransactionId);
+        ushort rd = (ushort)(BinaryPrimitives.ReadUInt16BigEndian(reqDns.Slice(2, 2)) & 0x0100);
+        ushort rcode = (answerA || answerAaaa || !isBlockMode) ? (ushort)0x0000 : (ushort)0x0003;
+        BinaryPrimitives.WriteUInt16BigEndian(dnsSpan.Slice(2, 2), (ushort)(0x8080 | rd | rcode));
+        BinaryPrimitives.WriteUInt16BigEndian(dnsSpan.Slice(4, 2), 1);
+        BinaryPrimitives.WriteUInt16BigEndian(dnsSpan.Slice(6, 2), (ushort)(answerLen > 0 ? 1 : 0));
+        BinaryPrimitives.WriteUInt16BigEndian(dnsSpan.Slice(8, 2), 0);
+        BinaryPrimitives.WriteUInt16BigEndian(dnsSpan.Slice(10, 2), 0);
+
+        reqDns.Slice(12, questionBytesLen).CopyTo(dnsSpan.Slice(12, questionBytesLen));
+
+        if (answerLen > 0)
+        {
+            int aOff = 12 + questionBytesLen;
+            BinaryPrimitives.WriteUInt16BigEndian(dnsSpan.Slice(aOff, 2), 0xC00C);
+            BinaryPrimitives.WriteUInt16BigEndian(dnsSpan.Slice(aOff + 2, 2), q.QueryType);
+            BinaryPrimitives.WriteUInt16BigEndian(dnsSpan.Slice(aOff + 4, 2), 1);
+            BinaryPrimitives.WriteUInt32BigEndian(dnsSpan.Slice(aOff + 6, 4), isBlockMode ? 30u : 120u);
+            ushort rdLen = (ushort)(answerA ? 4 : 16);
+            BinaryPrimitives.WriteUInt16BigEndian(dnsSpan.Slice(aOff + 10, 2), rdLen);
+            if (answerA)
+            {
+                dnsSpan[aOff + 12] = ipA;
+                dnsSpan[aOff + 13] = ipB;
+                dnsSpan[aOff + 14] = ipC;
+                dnsSpan[aOff + 15] = ipD;
+            }
+        }
+
+        respDns = buf;
+        return true;
+    }
+
+    /// <summary>
     /// Chiquvchi IPv4/IPv6 UDP:53 DNS so'rov paketidan kiruvchi blok-javob paketini yasaydi
     /// (A -> 0.0.0.0, AAAA -> ::, boshqalar -> NXDOMAIN) va IPv4/UDP checksumlarini hisoblaydi.
     /// </summary>

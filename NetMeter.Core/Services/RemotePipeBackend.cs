@@ -146,5 +146,11 @@ public sealed class RemotePipeBackend : ITrafficBackend
     public void RemoveAppQuota(string app) => CallVoid("quota_remove", app);
     public ArpGuardStatus CheckArpGuardNow() => Call("arp_check", fallback: new ArpGuardStatus(true, "", "", "", "", "Servis ulanmadi", DateTime.UtcNow));
 
+    public LanDnsServerStatus GetLanDnsStatus() =>
+        Call("landns_status", fallback: new LanDnsServerStatus(false, LanDnsServerService.GetPrimaryLanIpv4() ?? "127.0.0.1", LanDnsServerService.DefaultPort, "1.1.1.1", 0, 0, 0, new(), ""));
+    public LanDnsServerStatus SetLanDnsRunning(bool running) =>
+        Call("landns_run", running, fallback: new LanDnsServerStatus(false, LanDnsServerService.GetPrimaryLanIpv4() ?? "127.0.0.1", LanDnsServerService.DefaultPort, "1.1.1.1", 0, 0, 0, new(), "Servis ulanmadi"));
+    public int SyncBrowserExtension() => Call("shield_sync_ext", fallback: BrowserTerminatorService.CountGeneratedRules());
+
     public void Dispose() { }
 }
