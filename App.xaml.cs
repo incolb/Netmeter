@@ -142,6 +142,20 @@ public partial class App : Application
                 timer.Start();
             }
 
+            // Yangi kompyuterda birinchi ishga tushirishda 3 qadamli tezkor sozlash ustasini ko'rsatamiz
+            if (!Settings.OnboardingCompleted && !fromAutostart)
+            {
+                Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, new Action(() =>
+                {
+                    try
+                    {
+                        var wiz = new OnboardingWindow();
+                        wiz.ShowDialog();
+                    }
+                    catch { }
+                }));
+            }
+
             // O'rnatuvchi "Windows bilan ishga tushirish" ni tanlagan bo'lsa
             if (e.Args.Contains(Autostart.EnableArg))
                 Task.Run(() => Autostart.Set(true));
@@ -232,11 +246,15 @@ public partial class App : Application
         Hub.Seed(DateTime.Now);
         Throttler = new DownloadThrottler(new WindowsProcessController(), app => Etw.Aggregator.TotalDown(app));
 
-        // Yagona manba: barcha jonli ma'lumotlar Backend (NetMeter.Service yoki LocalBackend) dan olinadi
+        // Yagona manba: oyna ochiq bo'lganda 1s, treyda yopiq/yig'ilgan bo'lganda 3s (Zero-Idle CPU tejamkorligi)
         _ = RefreshSnapshotAsync();
         _hubTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
         _hubTimer.Tick += (_, _) =>
         {
+            bool dashVisible = _dashboard != null && _dashboard.IsVisible && _dashboard.WindowState != WindowState.Minimized;
+            var targetInterval = dashVisible ? TimeSpan.FromSeconds(1) : TimeSpan.FromSeconds(3);
+            if (_hubTimer.Interval != targetInterval) _hubTimer.Interval = targetInterval;
+
             _ = RefreshSnapshotAsync();
             if (!IsRemoteBackend && ++_hubTicks % 300 == 0) Task.Run(Minutes.Save);
         };
@@ -280,17 +298,58 @@ public partial class App : Application
             break; // bir vaqtda bitta ruxsat oynasi
         }
 
-        // #11 Traffic Spike jonli ogohlantirish kartasi
+        // #11 Traffic Spike, Yangi Ilova (NewApp) va Begona Wi-Fi Qurilma (NewLanDevice) jonli kartalari
         if (!Settings.AlertsEnabled) return;
         foreach (var alert in snap.Alerts)
         {
-            if (alert.Acknowledged || alert.Kind != "AppSpike") continue;
+            if (alert.Acknowledged) continue;
+            if (alert.Kind is not ("AppSpike" or "NewApp" or "NewLanDevice")) continue;
             if ((DateTime.UtcNow - alert.CreatedUtc).TotalMinutes > 5) { _shownAlertIds.Add(alert.Id); continue; }
             if (!_shownAlertIds.Add(alert.Id)) continue;
 
+            SoundscapeService.Play(alert.Kind == "NewLanDevice" ? SoundCue.Alert : SoundCue.Warning, Settings.SoundAlertsEnabled);
+
+            if (alert.Kind == "NewLanDevice")
+            {
+                AlertPopupWindow.ShowLanStranger(
+                    alert,
+                    onOpenRadar: () =>
+                    {
+                        Task.Run(() => Backend.AcknowledgeAlerts());
+                        OpenDashboard(DashboardPage.Radar);
+                    },
+                    onDismiss: () => Task.Run(() => Backend.AcknowledgeAlerts()));
+                break;
+            }
+
             string appName = alert.Title;
-            SoundscapeService.Play(alert.Kind is "Outage" or "ArpSpoof" ? SoundCue.Alert : alert.Kind == "DownloadComplete" ? SoundCue.Success : SoundCue.Warning, Settings.SoundAlertsEnabled);
             string? path = Hub?.Usage.GetPath(appName);
+            if (alert.Kind == "NewApp")
+            {
+                AlertPopupWindow.ShowNewApp(
+                    alert,
+                    onAllow: () => Task.Run(() => Backend.AcknowledgeAlerts()),
+                    onLimit1Mb: () =>
+                    {
+                        Task.Run(() =>
+                        {
+                            Backend.UpsertRule(new LimitRule { App = appName, ExePath = path ?? "", DownloadCapBps = 1024 * 1024, Enabled = true });
+                            Backend.AcknowledgeAlerts();
+                        });
+                        _ = RefreshSnapshotAsync();
+                    },
+                    onBlock: () =>
+                    {
+                        Task.Run(() =>
+                        {
+                            Backend.UpsertRule(new LimitRule { App = appName, ExePath = path ?? "", ManualBlock = true, Enabled = true });
+                            Backend.AcknowledgeAlerts();
+                        });
+                        _ = RefreshSnapshotAsync();
+                    });
+                break;
+            }
+
             AlertPopupWindow.ShowSpike(
                 alert,
                 onLimit1Mb: () =>

@@ -63,6 +63,11 @@ public sealed class LocalBackend : ITrafficBackend
     private readonly ConcurrentDictionary<string, LiveEntityState> _liveSiteStates = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, (long MinuteId, long Bytes)> _minuteAppBytes = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, DateTime> _spikeCooldown = new(StringComparer.OrdinalIgnoreCase);
+    private readonly HashSet<string> _knownApps = new(StringComparer.OrdinalIgnoreCase);
+    private readonly HashSet<string> _knownLanMacs = new(StringComparer.OrdinalIgnoreCase);
+    private volatile bool _lastVpnConnected;
+    private bool _vpnEverObserved;
+    private DateTime _lastLoopErrLogUtc = DateTime.MinValue;
     private LimiterProfile? _lastScheduledProfile;
 
     private AppSettings _settings;
@@ -99,6 +104,12 @@ public sealed class LocalBackend : ITrafficBackend
 
         _appUsage = new AppUsageStore(_db);
         _appUsage.Load();
+        try
+        {
+            var histApps = _appUsage.Range(DateTime.Today.AddDays(-30), DateTime.Today).Apps;
+            foreach (var a in histApps) _knownApps.Add(a.Name);
+        }
+        catch { }
 
         _minutes = new MinuteHistory(_db);
         _minutes.Load(DateTime.UtcNow);
@@ -125,6 +136,8 @@ public sealed class LocalBackend : ITrafficBackend
 
         _lanRadar = new LanRadarService(_db);
         _lanRadar.Load();
+        foreach (var d in _lanRadar.GetLastDevices())
+            if (!string.IsNullOrWhiteSpace(d.Mac)) _knownLanMacs.Add(d.Mac);
 
         _geoFirewall = new GeoFirewallService(_db);
         _geoFirewall.Load();
@@ -252,6 +265,7 @@ public sealed class LocalBackend : ITrafficBackend
                 {
                     if (_shield.IsEnabled && _shield.NeedsAutoUpdate)
                         await _shield.UpdateOnlineListsAsync(ct).ConfigureAwait(false);
+                    _db.OptimizeAndCheckpoint();
                     await Task.Delay(TimeSpan.FromHours(6), ct).ConfigureAwait(false);
                 }
             }
@@ -301,8 +315,38 @@ public sealed class LocalBackend : ITrafficBackend
         }
 
         _shaper.UpdateCaps(caps);
-        _shaper.SetBlockedApps(_limits.BlockedApps(now));
+        var blockedApps = new HashSet<string>(_limits.BlockedApps(now), StringComparer.OrdinalIgnoreCase);
+
+        // Ilova bo'yicha VPN Kill Switch: tanlangan ilovalar faqat VPN ulanganda ishlaydi!
+        foreach (string bound in GetPerAppVpnBlockedApps(_settings.VpnBoundAppsCsv, _lastVpnConnected))
+            blockedApps.Add(bound);
+
+        _shaper.SetBlockedApps(blockedApps);
         _throttler.SetCaps(_winDivert.IsRunning ? new Dictionary<string, double>() : _limits.DownloadCaps(now), DateTime.UtcNow);
+    }
+
+    /// <summary>VPN uzilgan bo'lsa, VPN ga bog'langan ilovalar ro'yxatini qaytaradi (qolgan internet to'xtamaydi).</summary>
+    public static List<string> GetPerAppVpnBlockedApps(string? vpnBoundCsv, bool vpnConnected)
+    {
+        if (vpnConnected || string.IsNullOrWhiteSpace(vpnBoundCsv)) return new List<string>();
+        return vpnBoundCsv
+            .Split(new[] { ',', ';', '\n', '\r' }, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Where(a => !string.IsNullOrWhiteSpace(a) && !PacketShaper.ProtectedProcesses.Contains(a))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+    }
+
+    private void LogBackendErrorRateLimited(string scope, Exception ex)
+    {
+        var now = DateTime.UtcNow;
+        if ((now - _lastLoopErrLogUtc).TotalMinutes < 5) return;
+        _lastLoopErrLogUtc = now;
+        try
+        {
+            Directory.CreateDirectory(AppPaths.DataDir);
+            File.AppendAllText(AppPaths.ErrorLog, $"[{DateTime.Now:O}] [{scope}] {ex.GetType().Name}: {ex.Message}\n");
+        }
+        catch { }
     }
 
     private async Task LoopAsync(CancellationToken ct)
@@ -324,10 +368,13 @@ public sealed class LocalBackend : ITrafficBackend
                 TickOnce(DateTime.Now);
                 if (++_recoveryTicks % 15 == 0)
                     TrySelfHealDrivers();
-                await Task.Delay(1000, ct).ConfigureAwait(false);
             }
             catch (OperationCanceledException) { break; }
-            catch { }
+            catch (Exception ex) { LogBackendErrorRateLimited("LoopAsync", ex); }
+
+            // Delay HAR DOIM try/catch dan tashqarida -> kutilmagan xato bo'lsa ham 100% CPU tight-spin qilmaydi!
+            try { await Task.Delay(1000, ct).ConfigureAwait(false); }
+            catch (OperationCanceledException) { break; }
         }
     }
 
@@ -339,10 +386,12 @@ public sealed class LocalBackend : ITrafficBackend
             {
                 if (!_winDivert.IsRunning)
                     _throttler.Step(DateTime.UtcNow);
-                await Task.Delay(100, ct).ConfigureAwait(false);
             }
             catch (OperationCanceledException) { break; }
-            catch { }
+            catch (Exception ex) { LogBackendErrorRateLimited("ThrottleLoop", ex); }
+
+            try { await Task.Delay(100, ct).ConfigureAwait(false); }
+            catch (OperationCanceledException) { break; }
         }
     }
 
@@ -369,6 +418,20 @@ public sealed class LocalBackend : ITrafficBackend
             seen.Add(a.App);
             if (a.Path != null) _appUsage.SetPath(a.App, a.Path);
             _appUsage.Add(now, a.App, null, a.Down, a.Up);
+
+            // Yangi noma'lum ilova birinchi marta internetga chiqsa ogohlantirish (GlassWire uslubida)
+            if (_knownApps.Add(a.App) &&
+                _ticks >= 12 &&
+                _settings.AlertsEnabled &&
+                _settings.AlertNewApp &&
+                (a.Down + a.Up) >= 4096 &&
+                !PacketShaper.ProtectedProcesses.Contains(a.App))
+            {
+                string detail = !string.IsNullOrWhiteSpace(a.Path)
+                    ? a.Path
+                    : $"Ilk tarmoq faolligi ({Format.Volume(a.Down + a.Up, StatsUnit.KB)})";
+                _alerts.Raise("NewApp", a.App, detail);
+            }
 
             // 1 daqiqalik trafik sakrashi (Traffic Spike) aniqlash
             if (_settings.AlertsEnabled && spikeLimit > 0 && !PacketShaper.ProtectedProcesses.Contains(a.App))
@@ -596,11 +659,32 @@ public sealed class LocalBackend : ITrafficBackend
                 double planPct = _settings.DataPlanEnabled && _settings.PlanLimitBytes > 0
                     ? (bd + bu) * 100.0 / _settings.PlanLimitBytes : 0;
                 var vpn = DiagnosticsService.DetectVpnAndNetwork();
+                bool prevVpn = _lastVpnConnected;
+                _lastVpnConnected = vpn.IsConnected;
+                if (_vpnEverObserved && prevVpn != vpn.IsConnected && !string.IsNullOrWhiteSpace(_settings.VpnBoundAppsCsv))
+                {
+                    SyncShaperNow(now);
+                    _alerts.Raise("PerAppVpn",
+                        vpn.IsConnected ? "VPN tiklandi — bog'langan ilovalar ochildi" : "VPN uzildi — bog'langan ilovalar to'sildi",
+                        _settings.VpnBoundAppsCsv);
+                }
+                _vpnEverObserved = true;
+
                 var triggered = _automation.Evaluate(_lastDownBps, planPct, vpn, now.ToUniversalTime());
                 foreach (var (_, act, msg) in triggered)
                     ExecuteAutomationAction(act, msg);
             }
             catch { }
+
+            // Xotira gigiyenasi: eski spike/minute yozuvlarini har 10 daqiqada tozalash
+            if (_ticks % 600 == 0)
+            {
+                long oldMin = curMin - 5;
+                foreach (var k in _minuteAppBytes.Where(kv => kv.Value.MinuteId < oldMin).Select(kv => kv.Key).ToList())
+                    _minuteAppBytes.Remove(k);
+                foreach (var k in _spikeCooldown.Where(kv => (now - kv.Value).TotalMinutes >= 30).Select(kv => kv.Key).ToList())
+                    _spikeCooldown.Remove(k);
+            }
         }
     }
 
@@ -716,17 +800,20 @@ public sealed class LocalBackend : ITrafficBackend
                 st.UpBps = u < 1 ? 0 : u;
             }
         }
-        // Xotirani cheklash: 400 dan oshsa faolsiz eng eski yozuvlarni olib tashlaymiz
+        // Xotirani cheklash: 400 dan oshsa faolsiz eng eski yozuvlarni xavfsiz lock bilan olib tashlaymiz
         if (map.Count > 400)
         {
-            foreach (var oldKey in map.Where(kv => kv.Value.DownBps == 0 && kv.Value.UpBps == 0)
-                                      .OrderBy(kv => kv.Value.LastActiveUtc)
-                                      .Take(map.Count - 300)
-                                      .Select(kv => kv.Key)
-                                      .ToList())
+            var idleCandidates = new List<(string Key, DateTime Last)>();
+            foreach (var (k, st) in map)
             {
-                map.TryRemove(oldKey, out _);
+                lock (st)
+                {
+                    if (st.DownBps == 0 && st.UpBps == 0)
+                        idleCandidates.Add((k, st.LastActiveUtc));
+                }
             }
+            foreach (var item in idleCandidates.OrderBy(x => x.Last).Take(Math.Max(0, map.Count - 300)))
+                map.TryRemove(item.Key, out _);
         }
     }
 
@@ -1087,7 +1174,25 @@ public sealed class LocalBackend : ITrafficBackend
     public void RemoveCustomFilterUrl(string id) => _shield.RemoveCustomFilterUrl(id);
     public void ToggleCustomFilterUrl(string id, bool enabled) => _shield.ToggleCustomFilterUrl(id, enabled);
 
-    public List<LanDeviceInfo> ScanLanDevices() => _lanRadar.ScanAsync().GetAwaiter().GetResult();
+    public List<LanDeviceInfo> ScanLanDevices()
+    {
+        var devices = _lanRadar.ScanAsync().GetAwaiter().GetResult();
+        if (_settings.AlertsEnabled && _settings.AlertNewLanDevice)
+        {
+            foreach (var d in devices)
+            {
+                if (string.IsNullOrWhiteSpace(d.Mac) || d.IsSelf || d.IsGateway || d.Trusted) continue;
+                if (_knownLanMacs.Add(d.Mac))
+                {
+                    string who = !string.IsNullOrWhiteSpace(d.CustomName) ? d.CustomName
+                               : !string.IsNullOrWhiteSpace(d.Hostname) ? d.Hostname
+                               : d.AutoMacName;
+                    _alerts.Raise("NewLanDevice", $"Wi-Fi da yangi qurilma: {who}", $"{d.Ip} · {d.Mac} ({d.Vendor})");
+                }
+            }
+        }
+        return devices;
+    }
     public List<LanDeviceInfo> GetLanDevices() => _lanRadar.GetLastDevices();
     public void SetLanDeviceTrust(string mac, string customName, bool trusted) => _lanRadar.SetDeviceTrust(mac, customName, trusted);
     public bool SendWakeOnLan(string mac) => LanRadarService.SendWakeOnLan(mac);

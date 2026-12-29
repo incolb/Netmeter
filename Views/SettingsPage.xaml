@@ -329,6 +329,17 @@
                         <TextBox x:Name="CurrencyBox" Width="64" Padding="8,5" Margin="0,0,8,0" Text="UZS" />
                         <Button Style="{StaticResource PillButton}" Padding="12,5" Click="OnSaveCostSettings" Content="Saqlash" />
                     </StackPanel>
+
+                    <!-- 1-Klik Zaxira / Ko'chirish (.nmbackup) + Baza & Kesh Gigiyenasi -->
+                    <TextBlock Style="{StaticResource Label}" Margin="0,20,0,6" Text="💾 Zaxira va Boshqa Kompyuterga Ko'chirish (.nmbackup)" />
+                    <TextBlock Style="{StaticResource Hint}" Margin="0,0,0,8" TextWrapping="Wrap"
+                               Text="Barcha statistika, NetLimiter qoidalari, DNS qalqon ro'yxatlari va sozlamalarni bitta SHA-256 tekshirilgan faylga saqlaydi." />
+                    <WrapPanel>
+                        <Button Style="{StaticResource PillButton}" Padding="11,6" Margin="0,0,8,6" Click="OnExportBackupClick" Content="📤 Zaxira olish (.nmbackup)" />
+                        <Button Style="{StaticResource PillButton}" Padding="11,6" Margin="0,0,8,6" Click="OnRestoreBackupClick" Content="📥 Zaxiradan tiklash" />
+                        <Button Style="{StaticResource PillButton}" Padding="11,6" Margin="0,0,0,6" Click="OnOptimizeDbCacheClick" Content="🧹 DB &amp; Kesh optimizatsiya" />
+                    </WrapPanel>
+                    <TextBlock x:Name="BackupStatusText" Style="{StaticResource Hint}" Margin="0,2,0,0" TextWrapping="Wrap" />
                 </StackPanel>
             </v:SectionExpander>
 
@@ -409,6 +420,32 @@
                             </StackPanel>
                         </DockPanel>
 
+                        <DockPanel Margin="0,16,0,0">
+                            <CheckBox x:Name="AlertNewAppToggle" DockPanel.Dock="Right" Style="{StaticResource Toggle}" Click="OnToggleClick" />
+                            <StackPanel>
+                                <TextBlock Style="{StaticResource Label}" Margin="0" Text="🆕 Yangi ilova internetga chiqqanda ogohlantirish" />
+                                <TextBlock Style="{StaticResource Hint}" Margin="0,4,12,0" Text="Birinchi marta tarmoqqa chiqayotgan dastur uchun tezkor Ruxsat/Bloklash kartasi." />
+                            </StackPanel>
+                        </DockPanel>
+                        <DockPanel Margin="0,16,0,0">
+                            <CheckBox x:Name="AlertNewLanToggle" DockPanel.Dock="Right" Style="{StaticResource Toggle}" Click="OnToggleClick" />
+                            <StackPanel>
+                                <TextBlock Style="{StaticResource Label}" Margin="0" Text="📡 Wi-Fi da yangi begona qurilma ogohlantirishi" />
+                                <TextBlock Style="{StaticResource Hint}" Margin="0,4,12,0" Text="LAN skanerlashda notanish MAC manzil aniqlansa darhol xabar beradi." />
+                            </StackPanel>
+                        </DockPanel>
+
+                        <!-- Ilova bo'yicha VPN Kill Switch (Per-App VPN Guard) -->
+                        <TextBlock Style="{StaticResource Label}" Margin="0,18,0,6" Text="🔒 Ilova bo'yicha VPN Kill Switch (Per-App VPN Guard)" />
+                        <TextBlock Style="{StaticResource Hint}" Margin="0,0,0,6" TextWrapping="Wrap"
+                                   Text="Vergul bilan yozilgan ilovalar (masalan: qbittorrent,Telegram) faqat VPN ulanganda ishlaydi — VPN uzilsa boshqa internet o'chmasdan faqat ular to'siladi." />
+                        <DockPanel Margin="0,0,0,4">
+                            <Button DockPanel.Dock="Right" Style="{StaticResource PillButton}" Padding="11,5" FontSize="11.5" Margin="8,0,0,0"
+                                    Click="OnSaveVpnBoundAppsClick" Content="Saqlash" />
+                            <TextBox x:Name="VpnBoundAppsBox" Padding="8,5" ToolTip="qbittorrent,Telegram" />
+                        </DockPanel>
+                        <TextBlock x:Name="VpnBoundStatusText" FontSize="11" Foreground="{DynamicResource TextSecondary}" />
+
                         <!-- #65 Ish stoli mini-vidjetlari -->
                         <TextBlock Style="{StaticResource Label}" Margin="0,18,0,6" Text="🧩 Ish Stoli Mini-Vidjetlari (Desktop Gadgets)" />
                         <WrapPanel>
@@ -464,6 +501,8 @@
                         <Button x:Name="ApplyUpdateBtn" Style="{StaticResource PillButton}" Margin="0,0,10,8"
                                 Click="OnApplyUpdate" Visibility="Collapsed"
                                 Content="{Binding [set_apply_update], Source={x:Static svc:Loc.Instance}}" />
+                        <Button Style="{StaticResource PillButton}" Margin="0,0,0,8"
+                                Click="OnOpenOnboardingClick" Content="✨ Tezkor sozlash ustasi" />
                     </WrapPanel>
                     <TextBlock x:Name="UpdateStatusText" Style="{StaticResource Hint}" Margin="0,2,0,0" TextWrapping="Wrap" />
                     <TextBlock Style="{StaticResource Label}" Margin="0,20,0,4"

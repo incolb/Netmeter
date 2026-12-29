@@ -36,6 +36,8 @@ public partial class AppWindow : Window
     private bool _splitEnabled;
     private bool _syncingMode;
     private DashboardPage _currentPage = DashboardPage.Home;
+    private object? _parkedPrimary;
+    private object? _parkedSecondary;
 
     public AppWindow()
     {
@@ -72,15 +74,36 @@ public partial class AppWindow : Window
         bool active = IsVisible && WindowState != WindowState.Minimized;
         if (active)
         {
+            if (_parkedPrimary != null && PageHost.Content == null)
+            {
+                PageHost.Content = _parkedPrimary;
+                _parkedPrimary = null;
+            }
+            if (_parkedSecondary != null && _splitEnabled && PageHostSecondary.Content == null)
+            {
+                PageHostSecondary.Content = _parkedSecondary;
+                _parkedSecondary = null;
+            }
             if (!_statusTimer.IsEnabled)
             {
                 UpdateLiveSidebarStatus();
                 _statusTimer.Start();
             }
         }
-        else if (_statusTimer.IsEnabled)
+        else
         {
-            _statusTimer.Stop();
+            if (_statusTimer.IsEnabled) _statusTimer.Stop();
+            // Zero-Idle: oyna yig'ilganda/yashirilganda ochiq sahifaning Unloaded hodisasini chaqirib barcha taymerlarni to'xtatamiz
+            if (PageHost.Content != null)
+            {
+                _parkedPrimary = PageHost.Content;
+                PageHost.Content = null;
+            }
+            if (PageHostSecondary.Content != null)
+            {
+                _parkedSecondary = PageHostSecondary.Content;
+                PageHostSecondary.Content = null;
+            }
         }
     }
 
@@ -283,6 +306,7 @@ public partial class AppWindow : Window
         };
 
         bool changed = !ReferenceEquals(PageHost.Content, view);
+        _parkedPrimary = null;
         _currentPage = page;
         PageHost.Content = view;
 

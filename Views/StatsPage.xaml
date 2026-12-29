@@ -282,12 +282,12 @@
                            Foreground="{DynamicResource TextSecondary}" FontSize="14" Visibility="Collapsed"
                            Text="{Binding [empty], Source={x:Static svc:Loc.Instance}}" />
 
-                <!-- Infografika chizig'i / ustunlari / 24 soat / Kalendar issiqlik xaritasi -->
+                <!-- Infografika chizig'i / ustunlari / 24 soat / Kalendar issiqlik xaritasi + Tanlangan kun Top-5 ilova -->
                 <Border Grid.Row="2" BorderBrush="{DynamicResource RowLine}" BorderThickness="0,1,0,0">
-                    <Grid Height="205">
+                    <Grid Height="225">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="230" />
+                            <ColumnDefinition Width="285" />
                         </Grid.ColumnDefinitions>
                         <Grid Grid.Column="0" Margin="8,6,8,4">
                             <v:StatsChart x:Name="Chart" />
@@ -295,18 +295,43 @@
                                                       HorizontalAlignment="Center" VerticalAlignment="Center" />
                             <v:WeeklyHeatmapControl x:Name="WeeklyMatrix" Visibility="Collapsed" />
                         </Grid>
-                        <Border Grid.Column="1" Margin="0,12,16,12" Padding="15,12" CornerRadius="{DynamicResource CtlRadius}"
+                        <Border Grid.Column="1" Margin="0,10,14,10" Padding="13,10" CornerRadius="{DynamicResource CtlRadius}"
                                 Background="{DynamicResource SegBg}" BorderBrush="{DynamicResource InsetBorder}" BorderThickness="1">
-                            <StackPanel VerticalAlignment="Center">
-                                <TextBlock x:Name="InfoTitle" FontSize="14.5" FontWeight="Bold" Foreground="{DynamicResource TextPrimary}" TextTrimming="CharacterEllipsis" />
-                                <TextBlock x:Name="InfoSub" FontSize="11.5" Margin="0,2,0,8" Foreground="{DynamicResource TextSecondary}" TextTrimming="CharacterEllipsis" />
-                                <TextBlock x:Name="InfoTotal" FontSize="21" FontWeight="ExtraBold" Typography.NumeralAlignment="Tabular"
-                                           Foreground="{DynamicResource Accent}" />
-                                <TextBlock x:Name="InfoDown" FontSize="12.5" Margin="0,6,0,0" FontWeight="SemiBold" Typography.NumeralAlignment="Tabular"
-                                           Foreground="{DynamicResource DownBrush}" />
-                                <TextBlock x:Name="InfoUp" FontSize="12.5" Margin="0,2,0,0" FontWeight="SemiBold" Typography.NumeralAlignment="Tabular"
-                                           Foreground="{DynamicResource UpBrush}" />
-                            </StackPanel>
+                            <DockPanel>
+                                <StackPanel DockPanel.Dock="Top">
+                                    <DockPanel>
+                                        <TextBlock x:Name="InfoSub" DockPanel.Dock="Right" FontSize="11" Foreground="{DynamicResource TextSecondary}" VerticalAlignment="Center" />
+                                        <TextBlock x:Name="InfoTitle" FontSize="13.5" FontWeight="Bold" Foreground="{DynamicResource TextPrimary}" TextTrimming="CharacterEllipsis" />
+                                    </DockPanel>
+                                    <DockPanel Margin="0,3,0,4">
+                                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                                            <TextBlock x:Name="InfoDown" FontSize="11.5" FontWeight="SemiBold" Margin="0,0,8,0" Typography.NumeralAlignment="Tabular"
+                                                       Foreground="{DynamicResource DownBrush}" />
+                                            <TextBlock x:Name="InfoUp" FontSize="11.5" FontWeight="SemiBold" Typography.NumeralAlignment="Tabular"
+                                                       Foreground="{DynamicResource UpBrush}" />
+                                        </StackPanel>
+                                        <TextBlock x:Name="InfoTotal" FontSize="18" FontWeight="ExtraBold" Typography.NumeralAlignment="Tabular"
+                                                   Foreground="{DynamicResource Accent}" />
+                                    </DockPanel>
+                                    <TextBlock x:Name="InfoCostText" FontSize="10.5" Foreground="{DynamicResource TextSecondary}" Margin="0,0,0,5" Visibility="Collapsed" />
+                                    <Border Height="1" Background="{DynamicResource RowLine}" Margin="0,0,0,5" />
+                                    <TextBlock x:Name="InfoTopHeader" Text="Kim sarfladi (Top ilova &amp; saytlar):" FontSize="10.5" FontWeight="SemiBold"
+                                               Foreground="{DynamicResource TextSecondary}" Margin="0,0,0,4" />
+                                </StackPanel>
+                                <ScrollViewer VerticalScrollBarVisibility="Auto">
+                                    <ItemsControl x:Name="InfoTopAppsList" Focusable="False">
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate>
+                                                <DockPanel Margin="0,0,0,3">
+                                                    <TextBlock DockPanel.Dock="Right" Text="{Binding VolText}" FontSize="11" FontWeight="Bold"
+                                                               Foreground="{DynamicResource TextPrimary}" Typography.NumeralAlignment="Tabular" Margin="6,0,0,0" />
+                                                    <TextBlock Text="{Binding Label}" FontSize="11" Foreground="{DynamicResource TextSecondary}" TextTrimming="CharacterEllipsis" />
+                                                </DockPanel>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                </ScrollViewer>
+                            </DockPanel>
                         </Border>
                     </Grid>
                 </Border>

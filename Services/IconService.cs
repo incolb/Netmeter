@@ -42,6 +42,7 @@ public sealed class AppInfoCache
     private readonly ConcurrentDictionary<string, string> _display = new(StringComparer.OrdinalIgnoreCase);
     private readonly ConcurrentDictionary<string, ImageSource> _icons = new(StringComparer.OrdinalIgnoreCase);
     private readonly ConcurrentDictionary<string, string?> _livePaths = new(StringComparer.OrdinalIgnoreCase);
+    private const int MaxMemCache = 400;
 
     public string Display(string app, string? path)
     {
@@ -95,7 +96,7 @@ public sealed class AppInfoCache
         if (string.IsNullOrEmpty(path) || !File.Exists(path)) return null;
 
         var large = ExtractLarge(path);
-        if (large != null) { _icons[app] = large; return large; }
+        if (large != null) { if (_icons.Count > MaxMemCache) _icons.Clear(); _icons[app] = large; return large; }
 
         try
         {
@@ -103,6 +104,7 @@ public sealed class AppInfoCache
             if (icon == null) return null;
             BitmapSource src = Imaging.CreateBitmapSourceFromHIcon(icon.Handle, Int32Rect.Empty, BitmapSizeOptions.FromEmptyOptions());
             src.Freeze();
+            if (_icons.Count > MaxMemCache) _icons.Clear();
             _icons[app] = src;
             return src;
         }
@@ -119,13 +121,34 @@ public sealed class SiteIconService
     public static SiteIconService Instance { get; } = new();
 
     private const int MaxBytes = 256 * 1024;
+    private const int MaxMemIcons = 450;
+    private const int MaxDiskIconFiles = 500;
     private static readonly TimeSpan FailTtl = TimeSpan.FromHours(6);
+    private int _diskWriteCounter;
 
     private readonly HttpClient _http = new() { Timeout = TimeSpan.FromSeconds(5) };
     private readonly SemaphoreSlim _gate = new(6);
     private readonly ConcurrentDictionary<string, ImageSource?> _mem = new(StringComparer.OrdinalIgnoreCase);
 
     private static string Dir => Path.Combine(AppPaths.DataDir, "icons", "v3");
+
+    /// <summary>Diskdagi ikonka keshini 500 ta eng yangi fayl chegarasida ushlab turadi.</summary>
+    public static int PruneDiskCache()
+    {
+        int removed = 0;
+        try
+        {
+            if (!Directory.Exists(Dir)) return 0;
+            var files = new DirectoryInfo(Dir).GetFiles().OrderByDescending(f => f.LastWriteTimeUtc).ToList();
+            if (files.Count <= MaxDiskIconFiles) return 0;
+            foreach (var f in files.Skip(MaxDiskIconFiles))
+            {
+                try { f.Delete(); removed++; } catch { }
+            }
+        }
+        catch { }
+        return removed;
+    }
 
     private SiteIconService() => _http.DefaultRequestHeaders.UserAgent.ParseAdd("Mozilla/5.0 NetMeter/6.3");
 
@@ -208,8 +231,11 @@ public sealed class SiteIconService
                 {
                     Directory.CreateDirectory(Dir);
                     File.WriteAllBytes(Path.Combine(Dir, IconRules.CacheFileName(domain!)), bestBytes);
+                    if (Interlocked.Increment(ref _diskWriteCounter) % 40 == 0)
+                        _ = Task.Run(PruneDiskCache);
                 }
                 catch { }
+                if (_mem.Count > MaxMemIcons) _mem.Clear();
                 _mem[domain!] = best;
                 return best;
             }

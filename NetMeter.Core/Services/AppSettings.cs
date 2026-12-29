@@ -69,7 +69,10 @@ public sealed class AppSettings
     public long AlertDailyLimitBytes { get; set; }
     public long AlertSpikeBytesPerMin { get; set; } = 200L * 1024 * 1024;
     public bool AlertOutage { get; set; } = true;
-    public bool AlertNewApp { get; set; }
+    public bool AlertNewApp { get; set; } = true;
+    public bool AlertNewLanDevice { get; set; } = true;
+    public string VpnBoundAppsCsv { get; set; } = "";
+    public bool OnboardingCompleted { get; set; } = true;
 
     public string UptimeTarget { get; set; } = "1.1.1.1";
 
@@ -227,15 +230,19 @@ public sealed class AppSettings
         TelegramBotToken ??= "";
         TelegramChatId ??= "";
         LanFleetPeers ??= "";
+        VpnBoundAppsCsv ??= "";
     }
 
     public static AppSettings Load()
     {
         AppSettings s = new();
+        bool existed = File.Exists(AppPaths.SettingsFile);
         try
         {
-            if (File.Exists(AppPaths.SettingsFile))
+            if (existed)
                 s = JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(AppPaths.SettingsFile), JsonOptions) ?? new();
+            else
+                s.OnboardingCompleted = false; // Yangi kompyuterda ilk o'rnatish -> 3-qadamli tezkor usta ochiladi
         }
         catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException)
         {
@@ -250,7 +257,10 @@ public sealed class AppSettings
         try
         {
             AppPaths.EnsureProgramDataAcl(AppPaths.DataDir);
-            File.WriteAllText(AppPaths.SettingsFile, JsonSerializer.Serialize(this, JsonOptions));
+            string json = JsonSerializer.Serialize(this, JsonOptions);
+            string tmp = $"{AppPaths.SettingsFile}.{Environment.ProcessId}.{Environment.TickCount64}.tmp";
+            File.WriteAllText(tmp, json);
+            File.Move(tmp, AppPaths.SettingsFile, overwrite: true);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
     }

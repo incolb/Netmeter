@@ -289,6 +289,9 @@ public partial class SettingsPage : UserControl
             GlobalHotkeysToggle.IsChecked = S.GlobalHotkeysEnabled;
             LiveTrayMeterToggle.IsChecked = S.LiveTrayMeterEnabled;
             AutoMonthlyArchiveToggle.IsChecked = S.AutoMonthlyReportEnabled;
+            if (AlertNewAppToggle != null) AlertNewAppToggle.IsChecked = S.AlertNewApp;
+            if (AlertNewLanToggle != null) AlertNewLanToggle.IsChecked = S.AlertNewLanDevice;
+            if (VpnBoundAppsBox != null && !VpnBoundAppsBox.IsKeyboardFocused) VpnBoundAppsBox.Text = S.VpnBoundAppsCsv;
             CustomThemeToggle.IsChecked = S.CustomThemeEnabled;
             if (!CustomBgBox.IsKeyboardFocused) CustomBgBox.Text = S.CustomBgHex;
             if (!CustomCardBox.IsKeyboardFocused) CustomCardBox.Text = S.CustomCardHex;
@@ -393,6 +396,8 @@ public partial class SettingsPage : UserControl
         else if (ReferenceEquals(box, GlobalHotkeysToggle)) S.GlobalHotkeysEnabled = on;
         else if (ReferenceEquals(box, LiveTrayMeterToggle)) S.LiveTrayMeterEnabled = on;
         else if (ReferenceEquals(box, AutoMonthlyArchiveToggle)) S.AutoMonthlyReportEnabled = on;
+        else if (ReferenceEquals(box, AlertNewAppToggle)) S.AlertNewApp = on;
+        else if (ReferenceEquals(box, AlertNewLanToggle)) S.AlertNewLanDevice = on;
         else if (ReferenceEquals(box, CustomThemeToggle)) S.CustomThemeEnabled = on;
         else if (ReferenceEquals(box, WebhookToggle)) S.WebhookEnabled = on;
         else return;
@@ -517,6 +522,70 @@ public partial class SettingsPage : UserControl
     {
         await Task.Run(() => _app.Backend.ClearAllLimitsFromSystem());
         await _app.RefreshSnapshotAsync();
+    }
+
+    private async void OnExportBackupClick(object sender, RoutedEventArgs e)
+    {
+        var dlg = new SaveFileDialog
+        {
+            Title = "NetMeter zaxira faylini saqlash",
+            Filter = "NetMeter Backup (*.nmbackup)|*.nmbackup",
+            FileName = $"NetMeter-Backup-{DateTime.Now:yyyyMMdd-HHmm}.nmbackup"
+        };
+        if (dlg.ShowDialog() != true) return;
+        BackupStatusText.Text = "⏳ Atomik zaxira yaratilmoqda...";
+        var res = await Task.Run(() => BackupRestoreService.ExportBackup(dlg.FileName));
+        BackupStatusText.Text = res.Message;
+    }
+
+    private async void OnRestoreBackupClick(object sender, RoutedEventArgs e)
+    {
+        var dlg = new OpenFileDialog
+        {
+            Title = "NetMeter zaxira faylini tanlang",
+            Filter = "NetMeter Backup (*.nmbackup)|*.nmbackup"
+        };
+        if (dlg.ShowDialog() != true) return;
+        if (MessageBox.Show("Mavjud statistika va sozlamalar zaxira faylidagisi bilan almashtiriladi (eski nusxa pre-restore-backup papkasida saqlanadi). Davom etasizmi?",
+            "NetMeter Zaxiradan Tiklash", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes)
+            return;
+
+        BackupStatusText.Text = "⏳ SHA-256 tekshirilmoqda va tiklanmoqda...";
+        var res = await Task.Run(() => BackupRestoreService.RestoreBackup(dlg.FileName));
+        BackupStatusText.Text = res.Message;
+        if (res.Ok)
+        {
+            _app.Store.Load();
+            await _app.RefreshSnapshotAsync();
+        }
+    }
+
+    private async void OnOptimizeDbCacheClick(object sender, RoutedEventArgs e)
+    {
+        BackupStatusText.Text = "⏳ SQLite WAL va ikonka keshi optimallashtirilmoqda...";
+        var (pruned, ok) = await Task.Run(() =>
+        {
+            NetMeterDb.Default.OptimizeAndCheckpoint();
+            int p = SiteIconService.PruneDiskCache();
+            return (p, true);
+        });
+        BackupStatusText.Text = ok ? $"✓ Baza (WAL checkpoint + PRAGMA optimize) optimallashtirildi · {pruned} ta eski ikonka tozalandi." : "Xato";
+    }
+
+    private void OnSaveVpnBoundAppsClick(object sender, RoutedEventArgs e)
+    {
+        S.VpnBoundAppsCsv = (VpnBoundAppsBox.Text ?? "").Trim();
+        S.Commit();
+        VpnBoundStatusText.Text = string.IsNullOrWhiteSpace(S.VpnBoundAppsCsv)
+            ? "Ilova bo'yicha VPN Kill Switch o'chirildi."
+            : $"✓ Saqlandi: {S.VpnBoundAppsCsv} — VPN uzilganda faqat ushbu ilovalar bloklanadi.";
+    }
+
+    private void OnOpenOnboardingClick(object sender, RoutedEventArgs e)
+    {
+        var wiz = new OnboardingWindow { Owner = Window.GetWindow(this) };
+        wiz.ShowDialog();
+        LoadState();
     }
 
     private void RenderUpdateStatus(UpdateStatusDto? st)

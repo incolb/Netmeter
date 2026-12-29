@@ -34,18 +34,28 @@ public sealed class RemotePipeBackend : ITrafficBackend
 
     private IpcResponse Send(IpcRequest req)
     {
-        using var pipe = new NamedPipeClientStream(".", _pipeName, PipeDirection.InOut, PipeOptions.None);
-        pipe.Connect(_connectTimeoutMs);
-        using var writer = new StreamWriter(pipe, new UTF8Encoding(false), leaveOpen: true) { AutoFlush = true };
-        using var reader = new StreamReader(pipe, new UTF8Encoding(false), leaveOpen: true);
+        for (int attempt = 0; ; attempt++)
+        {
+            try
+            {
+                using var pipe = new NamedPipeClientStream(".", _pipeName, PipeDirection.InOut, PipeOptions.None);
+                pipe.Connect(_connectTimeoutMs);
+                using var writer = new StreamWriter(pipe, new UTF8Encoding(false), leaveOpen: true) { AutoFlush = true };
+                using var reader = new StreamReader(pipe, new UTF8Encoding(false), leaveOpen: true);
 
-        writer.WriteLine(JsonSerializer.Serialize(req, IpcProtocol.Json));
-        string? line = reader.ReadLine();
-        if (string.IsNullOrEmpty(line))
-            return new IpcResponse(false, Error: "Empty IPC response");
+                writer.WriteLine(JsonSerializer.Serialize(req, IpcProtocol.Json));
+                string? line = reader.ReadLine();
+                if (string.IsNullOrEmpty(line))
+                    return new IpcResponse(false, Error: "Empty IPC response");
 
-        return JsonSerializer.Deserialize<IpcResponse>(line, IpcProtocol.Json)
-               ?? new IpcResponse(false, Error: "Invalid IPC response");
+                return JsonSerializer.Deserialize<IpcResponse>(line, IpcProtocol.Json)
+                       ?? new IpcResponse(false, Error: "Invalid IPC response");
+            }
+            catch (Exception ex) when ((ex is IOException or TimeoutException) && attempt == 0 && req.Method != "ping")
+            {
+                Thread.Sleep(100);
+            }
+        }
     }
 
     private T Call<T>(string method, object? payload = null, T fallback = default!)

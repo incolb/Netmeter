@@ -11,6 +11,7 @@ using TrafficMonitor.Services.Net;
 namespace TrafficMonitor.Views;
 
 public sealed record StreamBarVm(string Label, double Pct, string PctText);
+public sealed record IspThrottleRowVm(string Platform, string MetricLine, string StatusText, Brush AccentBrush);
 
 /// <summary>
 /// Net.Booster — Internet Kuchaytirish Markazi:
@@ -30,6 +31,7 @@ public partial class BoosterPage : UserControl
     private string? _focusTargetApp;
     private double _focusPeakUpBps, _focusPeakDownBps;
     private int _sustainTick;
+    private QuickBenchSample? _beforeSample;
 
     public BoosterPage()
     {
@@ -169,14 +171,69 @@ public partial class BoosterPage : UserControl
     private async void OnApplyMaxTurboClick(object sender, RoutedEventArgs e)
     {
         MaxTurboBtn.IsEnabled = false;
-        ShowFeedback("Windows TCP/IP, NIC va dinamik portlar maksimal turbo rejimiga o'tkazilmoqda...");
+        ShowFeedback("1/2: Oldingi bazaviy tezlik/ping o'lchanmoqda...");
         try
         {
+            _beforeSample ??= await NetBoosterService.CaptureQuickBenchmarkAsync();
+            ShowFeedback("2/2: Windows TCP/IP, BBRv2, NIC va dinamik portlar maksimal turbo rejimiga o'tkazilmoqda...");
             var res = await Task.Run(NetBoosterService.ApplyMaxTurbo);
             ShowFeedback(res.Message);
             await RefreshStackStatusAsync();
+            if (res.Ok)
+            {
+                var after = await NetBoosterService.CaptureQuickBenchmarkAsync();
+                var cmp = NetBoosterService.ComputeBeforeAfter(_beforeSample, after);
+                BeforeAfterBanner.Visibility = Visibility.Visible;
+                BeforeAfterText.Text = "📊 " + cmp.Summary;
+            }
         }
         finally { MaxTurboBtn.IsEnabled = true; }
+    }
+
+    private async void OnMeasureBeforeAfterClick(object sender, RoutedEventArgs e)
+    {
+        CompareBeforeAfterBtn.IsEnabled = false;
+        try
+        {
+            var cur = await NetBoosterService.CaptureQuickBenchmarkAsync();
+            if (_beforeSample == null)
+            {
+                _beforeSample = cur;
+                BeforeAfterBanner.Visibility = Visibility.Visible;
+                BeforeAfterText.Text = $"📊 Bazaviy (Oldin) qayd etildi: {cur.DownMbps:0.#} Mbps · {cur.PingMs} ms. Endi 'Maksimal Turbo' yoki 'Sustain' yoqib qayta bosing!";
+            }
+            else
+            {
+                var cmp = NetBoosterService.ComputeBeforeAfter(_beforeSample, cur);
+                BeforeAfterBanner.Visibility = Visibility.Visible;
+                BeforeAfterText.Text = "📊 " + cmp.Summary;
+                _beforeSample = cur;
+            }
+        }
+        finally { CompareBeforeAfterBtn.IsEnabled = true; }
+    }
+
+    private async void OnRunIspThrottleClick(object sender, RoutedEventArgs e)
+    {
+        IspThrottleBtn.IsEnabled = false;
+        IspThrottleVerdictText.Text = "⏳ Cloudflare, YouTube, Telegram va GitHub ulanishlari navbat bilan o'lchanmoqda...";
+        try
+        {
+            var rep = await NetBoosterService.RunIspThrottlingTestAsync();
+            IspThrottleVerdictText.Text = rep.Verdict;
+            IspThrottleVerdictText.Foreground = new SolidColorBrush(rep.AnyThrottlingDetected
+                ? Color.FromRgb(0xF5, 0x9E, 0x0B)
+                : Color.FromRgb(0x10, 0xB9, 0x81));
+
+            var okBrush = new SolidColorBrush(Color.FromRgb(0x10, 0xB9, 0x81));
+            var warnBrush = new SolidColorBrush(Color.FromRgb(0xF4, 0x3F, 0x5E));
+            IspThrottleList.ItemsSource = rep.Targets.Select(t => new IspThrottleRowVm(
+                t.Platform,
+                t.SpeedMbps > 0 ? $"{t.SpeedMbps:0.#} Mbps · {t.TtfbMs} ms" : (t.TtfbMs > 0 ? $"{t.TtfbMs} ms" : "Ulanmadi"),
+                t.StatusText,
+                t.Throttled ? warnBrush : okBrush)).ToList();
+        }
+        finally { IspThrottleBtn.IsEnabled = true; }
     }
 
     private async void OnRestoreDefaultsClick(object sender, RoutedEventArgs e)

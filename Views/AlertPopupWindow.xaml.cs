@@ -61,6 +61,37 @@ public partial class AlertPopupWindow : Window
         w.Show();
     }
 
+    public static void ShowNewApp(AlertItem alert, Action onAllow, Action onLimit1Mb, Action onBlock)
+    {
+        var w = new AlertPopupWindow();
+        w.GlyphText.Text = "\uE71D";
+        w.GlyphText.Foreground = new SolidColorBrush(Color.FromRgb(0x38, 0xBD, 0xF8));
+        w.TitleText.Text = "🆕 Yangi ilova tarmoqqa chiqdi";
+        w.AppNameText.Text = alert.Title;
+        w.DetailText.Text = alert.Message;
+
+        w.AddBtn("✓ Ruxsat", "PillButton", () => { onAllow(); w.Close(); });
+        w.AddBtn("1 MB/s", "PillButton", () => { onLimit1Mb(); w.Close(); });
+        w.AddBtn("⛔ Bloklash", "DangerPillButton", () => { onBlock(); w.Close(); });
+        w._autoClose.Start();
+        w.Show();
+    }
+
+    public static void ShowLanStranger(AlertItem alert, Action onOpenRadar, Action onDismiss)
+    {
+        var w = new AlertPopupWindow();
+        w.GlyphText.Text = "\uE704";
+        w.GlyphText.Foreground = new SolidColorBrush(Color.FromRgb(0xF4, 0x3F, 0x5E));
+        w.TitleText.Text = "📡 Wi-Fi tarmog'ida yangi qurilma!";
+        w.AppNameText.Text = alert.Title;
+        w.DetailText.Text = alert.Message;
+
+        w.AddBtn("LAN Radarda ko'rish", "PillButton", () => { onOpenRadar(); w.Close(); });
+        w.AddBtn("Yopish", "PillButton", () => { onDismiss(); w.Close(); });
+        w._autoClose.Start();
+        w.Show();
+    }
+
     private void AddBtn(string text, string styleKey, Action onClick)
     {
         var b = new Button

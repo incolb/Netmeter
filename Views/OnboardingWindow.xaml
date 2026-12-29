@@ -1,0 +1,147 @@
+<Window x:Class="TrafficMonitor.Views.OnboardingWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="NetMeter — Tezkor Sozlash"
+        Width="540" Height="420" ResizeMode="NoResize"
+        WindowStartupLocation="CenterScreen" ShowInTaskbar="True"
+        Background="{DynamicResource Bg}" Foreground="{DynamicResource TextPrimary}"
+        FontFamily="{DynamicResource UiFontFamily}" UseLayoutRounding="True">
+    <Grid Margin="24">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <!-- Sarlavha va qadam indikatori -->
+        <DockPanel Grid.Row="0" Margin="0,0,0,16">
+            <TextBlock x:Name="StepBadge" DockPanel.Dock="Right" Text="1 / 3" FontSize="12" FontWeight="Bold"
+                       Foreground="{DynamicResource Accent}" VerticalAlignment="Center" />
+            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                <Image Source="pack://application:,,,/Assets/logo.png" Width="32" Height="32" Margin="0,0,10,0" />
+                <StackPanel>
+                    <TextBlock Text="NetMeter ga xush kelibsiz!" FontSize="18" FontWeight="Bold" />
+                    <TextBlock Text="10 soniyada o'zingizga mos rejim va ko'rinishni tanlang" FontSize="11.5" Foreground="{DynamicResource TextSecondary}" />
+                </StackPanel>
+            </StackPanel>
+        </DockPanel>
+
+        <!-- 1-Qadam: Til va Rejim (Oddiy / Advanced) -->
+        <Border x:Name="Step1Panel" Grid.Row="1" Style="{StaticResource CardPanel}" Padding="18">
+            <StackPanel VerticalAlignment="Center">
+                <TextBlock Style="{StaticResource Label}" Text="1. Interfeys tili" Margin="0,0,0,8" />
+                <Border Style="{StaticResource SegContainer}" HorizontalAlignment="Left" Margin="0,0,0,18">
+                    <StackPanel Orientation="Horizontal">
+                        <RadioButton x:Name="LangUz" GroupName="ob_lang" Style="{StaticResource SegButton}" Padding="14,6" IsChecked="True" Content="O'zbekcha" />
+                        <RadioButton x:Name="LangRu" GroupName="ob_lang" Style="{StaticResource SegButton}" Padding="14,6" Content="Русский" />
+                        <RadioButton x:Name="LangEn" GroupName="ob_lang" Style="{StaticResource SegButton}" Padding="14,6" Content="English" />
+                    </StackPanel>
+                </Border>
+
+                <TextBlock Style="{StaticResource Label}" Text="2. Qaysi rejim qulay?" Margin="0,0,0,8" />
+                <UniformGrid Columns="2">
+                    <RadioButton x:Name="ModeSimple" GroupName="ob_mode" Style="{StaticResource FontChip}" IsChecked="True" Margin="0,0,10,0" Padding="14,12">
+                        <StackPanel>
+                            <TextBlock Text="✨ Oddiy (Tavsiya)" FontSize="13.5" FontWeight="Bold" Margin="0,0,0,4" />
+                            <TextBlock Text="Faqat 5 ta asosiy sahifa: Holat, Statistika, Ilovalar, Tezlik va Sozlamalar." FontSize="11" Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap" />
+                        </StackPanel>
+                    </RadioButton>
+                    <RadioButton x:Name="ModeAdv" GroupName="ob_mode" Style="{StaticResource FontChip}" Padding="14,12">
+                        <StackPanel>
+                            <TextBlock Text="⚡ Advanced (Pro)" FontSize="13.5" FontWeight="Bold" Margin="0,0,0,4" />
+                            <TextBlock Text="Barcha 14 bo'lim: DNS Qalqon, Kiber-Xarita, LAN Radar, Net.Doctor va Net.Booster." FontSize="11" Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap" />
+                        </StackPanel>
+                    </RadioButton>
+                </UniformGrid>
+            </StackPanel>
+        </Border>
+
+        <!-- 2-Qadam: Dizayn uslubi va Mavzu -->
+        <Border x:Name="Step2Panel" Grid.Row="1" Style="{StaticResource CardPanel}" Padding="18" Visibility="Collapsed">
+            <StackPanel VerticalAlignment="Center">
+                <TextBlock Style="{StaticResource Label}" Text="Mavzu (Tungi / Kunduzgi)" Margin="0,0,0,8" />
+                <Border Style="{StaticResource SegContainer}" HorizontalAlignment="Left" Margin="0,0,0,16">
+                    <StackPanel Orientation="Horizontal">
+                        <RadioButton x:Name="ThemeDark" GroupName="ob_theme" Style="{StaticResource SegButton}" Padding="16,6" IsChecked="True" Content="🌙 Tungi" />
+                        <RadioButton x:Name="ThemeLight" GroupName="ob_theme" Style="{StaticResource SegButton}" Padding="16,6" Content="☀ Kunduzgi" />
+                    </StackPanel>
+                </Border>
+
+                <TextBlock Style="{StaticResource Label}" Text="Dizayn uslubi" Margin="0,0,0,8" />
+                <UniformGrid Columns="2">
+                    <RadioButton x:Name="StyleMono" GroupName="ob_style" Style="{StaticResource FontChip}" IsChecked="True" Margin="0,0,8,8" Padding="12,10">
+                        <StackPanel>
+                            <TextBlock Text="Monochrome UI" FontWeight="Bold" FontSize="13" />
+                            <TextBlock Text="Minimalistik oq-qora yuqori kontrast" FontSize="10.5" Foreground="{DynamicResource TextSecondary}" />
+                        </StackPanel>
+                    </RadioButton>
+                    <RadioButton x:Name="StyleLiquid" GroupName="ob_style" Style="{StaticResource FontChip}" Margin="0,0,0,8" Padding="12,10">
+                        <StackPanel>
+                            <TextBlock Text="Liquid Glass" FontWeight="Bold" FontSize="13" />
+                            <TextBlock Text="Shaffof shisha va mayin yorug'lik" FontSize="10.5" Foreground="{DynamicResource TextSecondary}" />
+                        </StackPanel>
+                    </RadioButton>
+                    <RadioButton x:Name="StyleWin11" GroupName="ob_style" Style="{StaticResource FontChip}" Margin="0,0,8,0" Padding="12,10">
+                        <StackPanel>
+                            <TextBlock Text="Windows 11" FontWeight="Bold" FontSize="13" />
+                            <TextBlock Text="Tez va yengil standart dizayn" FontSize="10.5" Foreground="{DynamicResource TextSecondary}" />
+                        </StackPanel>
+                    </RadioButton>
+                    <RadioButton x:Name="StyleNeu" GroupName="ob_style" Style="{StaticResource FontChip}" Padding="12,10">
+                        <StackPanel>
+                            <TextBlock Text="Neumorphism" FontWeight="Bold" FontSize="13" />
+                            <TextBlock Text="Yumshoq 3D bo'rtma kartalar" FontSize="10.5" Foreground="{DynamicResource TextSecondary}" />
+                        </StackPanel>
+                    </RadioButton>
+                </UniformGrid>
+            </StackPanel>
+        </Border>
+
+        <!-- 3-Qadam: Reklama Qalqoni darajasi -->
+        <Border x:Name="Step3Panel" Grid.Row="1" Style="{StaticResource CardPanel}" Padding="18" Visibility="Collapsed">
+            <StackPanel VerticalAlignment="Center">
+                <TextBlock Style="{StaticResource Label}" Text="DNS Qalqon va Reklama Himoyasi" Margin="0,0,0,8" />
+                <TextBlock Text="YouTube, Google va Telegram kabi rasmiy platformalar har doim himoyalangan — faqat reklamalar, qimor va zararli saytlar bloklanadi."
+                           FontSize="11.5" Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap" Margin="0,0,0,14" />
+                <UniformGrid Columns="2">
+                    <RadioButton x:Name="LvlBalanced" GroupName="ob_lvl" Style="{StaticResource FontChip}" IsChecked="True" Margin="0,0,8,8" Padding="12,10">
+                        <StackPanel>
+                            <TextBlock Text="🛡 Muvozanatli (Tavsiya)" FontWeight="Bold" FontSize="12.5" />
+                            <TextBlock Text="Reklama, treker, qimor va viruslarni bloklaydi" FontSize="10.5" Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap" />
+                        </StackPanel>
+                    </RadioButton>
+                    <RadioButton x:Name="LvlTerminator" GroupName="ob_lvl" Style="{StaticResource FontChip}" Margin="0,0,0,8" Padding="12,10">
+                        <StackPanel>
+                            <TextBlock Text="🔥 Terminator" FontWeight="Bold" FontSize="12.5" />
+                            <TextBlock Text="Maksimal reklama, banner va AI evristik blok" FontSize="10.5" Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap" />
+                        </StackPanel>
+                    </RadioButton>
+                    <RadioButton x:Name="LvlLight" GroupName="ob_lvl" Style="{StaticResource FontChip}" Margin="0,0,8,0" Padding="12,10">
+                        <StackPanel>
+                            <TextBlock Text="🍃 Yengil" FontWeight="Bold" FontSize="12.5" />
+                            <TextBlock Text="Faqat asosiy reklama va zararli saytlar" FontSize="10.5" Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap" />
+                        </StackPanel>
+                    </RadioButton>
+                    <RadioButton x:Name="LvlFamily" GroupName="ob_lvl" Style="{StaticResource FontChip}" Padding="12,10">
+                        <StackPanel>
+                            <TextBlock Text="👨‍👩‍👧 Oila (Anti-Porn)" FontWeight="Bold" FontSize="12.5" />
+                            <TextBlock Text="Terminator + 18+ saytlar va majburiy SafeSearch" FontSize="10.5" Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap" />
+                        </StackPanel>
+                    </RadioButton>
+                </UniformGrid>
+            </StackPanel>
+        </Border>
+
+        <!-- Pastki tugmalar -->
+        <DockPanel Grid.Row="2" Margin="0,16,0,0">
+            <Button x:Name="SkipBtn" DockPanel.Dock="Left" Style="{StaticResource PillButton}" Padding="14,7" FontSize="12"
+                    Click="OnSkipClick" Content="O'tkazib yuborish" />
+            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" HorizontalAlignment="Right">
+                <Button x:Name="BackBtn" Style="{StaticResource PillButton}" Padding="14,7" FontSize="12" Margin="0,0,8,0"
+                        Click="OnBackClick" Visibility="Collapsed" Content="← Orqaga" />
+                <Button x:Name="NextBtn" Style="{StaticResource PillButton}" Padding="18,7" FontSize="12.5" FontWeight="Bold"
+                        Click="OnNextClick" Content="Keyingi →" />
+            </StackPanel>
+        </DockPanel>
+    </Grid>
+</Window>

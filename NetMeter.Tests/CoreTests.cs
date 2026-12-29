@@ -1599,4 +1599,87 @@ public sealed class CoreTests : IDisposable
         Assert.Contains("NM_MAIN_ACTIVE = false;", File.ReadAllText(Path.Combine(extDir2, "main_hunter.js")));
         Assert.Contains("NM_ANTI_BANNER = false;", File.ReadAllText(Path.Combine(extDir2, "hunter.js")));
     }
+
+    [Fact]
+    public void BackendHardening_BackupRestore_PerAppVpn_And_IspThrottling_Work()
+    {
+        // 1. Atomic SQLite Backup/Restore (.nmbackup) + SHA-256 tamper rejection
+        using var srcDb = NewDb("backup_src.db");
+        var u1 = new UsageStore(srcDb);
+        u1.AddAt(new DateTime(2026, 12, 28, 12, 0, 0), 50_000_000, 10_000_000);
+        u1.Save();
+        srcDb.OptimizeAndCheckpoint();
+
+        string srcSettings = Path.Combine(_tempDir, "src_settings.json");
+        File.WriteAllText(srcSettings, """{"PricePerGb":1500,"CurrencySymbol":"UZS","VpnBoundAppsCsv":"qbittorrent,Telegram"}""");
+
+        string backupZip = Path.Combine(_tempDir, "test_export.nmbackup");
+        var expRes = BackupRestoreService.ExportBackup(backupZip, srcDb, srcSettings);
+        Assert.True(expRes.Ok, expRes.Message);
+        Assert.True(File.Exists(backupZip));
+
+        string dstDbPath = Path.Combine(_tempDir, "restored.db");
+        string dstSettings = Path.Combine(_tempDir, "restored_settings.json");
+        var restRes = BackupRestoreService.RestoreBackup(backupZip, dstDbPath, dstSettings);
+        Assert.True(restRes.Ok, restRes.Message);
+
+        using var restoredDb = new NetMeterDb(dstDbPath);
+        restoredDb.Initialize();
+        var u2 = new UsageStore(restoredDb);
+        u2.Load();
+        var (rd, ru) = u2.Range(new DateTime(2026, 12, 28), new DateTime(2026, 12, 28));
+        Assert.Equal(50_000_000, rd);
+        Assert.Equal(10_000_000, ru);
+        Assert.Contains("qbittorrent,Telegram", File.ReadAllText(dstSettings));
+
+        // Tamper test: modify settings.json inside ZIP -> SHA-256 check MUST reject!
+        string tamperedZip = Path.Combine(_tempDir, "tampered.nmbackup");
+        File.Copy(backupZip, tamperedZip, overwrite: true);
+        using (var za = System.IO.Compression.ZipFile.Open(tamperedZip, System.IO.Compression.ZipArchiveMode.Update))
+        {
+            var e = za.GetEntry("settings.json");
+            e?.Delete();
+            var ne = za.CreateEntry("settings.json");
+            using var w = new StreamWriter(ne.Open());
+            w.Write("{\"tampered\":true}");
+        }
+        var badRes = BackupRestoreService.RestoreBackup(tamperedZip, Path.Combine(_tempDir, "bad.db"), Path.Combine(_tempDir, "bad_set.json"));
+        Assert.False(badRes.Ok);
+        Assert.Contains("SHA-256", badRes.Message);
+
+        // 2. Per-App VPN Kill Switch logic (blocks ONLY bound non-protected apps when VPN is down)
+        var blockedOff = LocalBackend.GetPerAppVpnBlockedApps("qbittorrent, Telegram; svchost, System", vpnConnected: false);
+        Assert.Contains("qbittorrent", blockedOff);
+        Assert.Contains("Telegram", blockedOff);
+        Assert.DoesNotContain("svchost", blockedOff);
+        Assert.DoesNotContain("System", blockedOff);
+        Assert.Empty(LocalBackend.GetPerAppVpnBlockedApps("qbittorrent,Telegram", vpnConnected: true));
+
+        // 3. Net.Booster Before/After delta & ISP Throttling verdict
+        var before = new QuickBenchSample(40.0, 45, DateTime.UtcNow.AddSeconds(-10));
+        var after = new QuickBenchSample(60.0, 30, DateTime.UtcNow);
+        var cmp = NetBoosterService.ComputeBeforeAfter(before, after);
+        Assert.Equal(50.0, cmp.SpeedDeltaPct);
+        Assert.Equal(-15, cmp.PingDeltaMs);
+        Assert.Contains("+50%", cmp.Summary);
+
+        var throttledRep = NetBoosterService.EvaluateThrottleReport(new()
+        {
+            ("Cloudflare", "speed.cloudflare.com", 95.0, 18),
+            ("YouTube CDN", "i.ytimg.com", 82.0, 28),
+            ("Telegram CDN", "telegram.org", 6.5, 420),
+            ("GitHub CDN", "raw.githubusercontent.com", 70.0, 45)
+        });
+        Assert.True(throttledRep.AnyThrottlingDetected);
+        Assert.True(throttledRep.Targets[2].Throttled);
+        Assert.False(throttledRep.Targets[1].Throttled);
+
+        var cleanRep = NetBoosterService.EvaluateThrottleReport(new()
+        {
+            ("Cloudflare", "speed.cloudflare.com", 80.0, 20),
+            ("YouTube CDN", "i.ytimg.com", 75.0, 25),
+            ("Telegram CDN", "telegram.org", 65.0, 40)
+        });
+        Assert.False(cleanRep.AnyThrottlingDetected);
+    }
 }

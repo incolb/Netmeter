@@ -47,7 +47,7 @@ public sealed class NetMeterDb : IDisposable
         var conn = new SqliteConnection(_connStr);
         conn.Open();
         using var cmd = conn.CreateCommand();
-        cmd.CommandText = "PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA busy_timeout=5000;";
+        cmd.CommandText = "PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA busy_timeout=5000; PRAGMA temp_store=MEMORY; PRAGMA cache_size=-8000;";
         cmd.ExecuteNonQuery();
         return conn;
     }
@@ -477,23 +477,79 @@ public sealed class NetMeterDb : IDisposable
 
     public void Execute(Action<SqliteConnection, SqliteTransaction> work)
     {
-        lock (_lock)
+        for (int attempt = 0; ; attempt++)
         {
-            Initialize();
-            using var conn = OpenConnection();
-            using var tx = conn.BeginTransaction();
-            work(conn, tx);
-            tx.Commit();
+            try
+            {
+                lock (_lock)
+                {
+                    Initialize();
+                    using var conn = OpenConnection();
+                    using var tx = conn.BeginTransaction();
+                    work(conn, tx);
+                    tx.Commit();
+                }
+                return;
+            }
+            catch (SqliteException ex) when ((ex.SqliteErrorCode == 5 || ex.SqliteErrorCode == 6) && attempt < 3)
+            {
+                Thread.Sleep(attempt == 0 ? 35 : attempt == 1 ? 90 : 200);
+            }
         }
     }
 
     public T Query<T>(Func<SqliteConnection, T> work)
     {
+        for (int attempt = 0; ; attempt++)
+        {
+            try
+            {
+                lock (_lock)
+                {
+                    Initialize();
+                    using var conn = OpenConnection();
+                    return work(conn);
+                }
+            }
+            catch (SqliteException ex) when ((ex.SqliteErrorCode == 5 || ex.SqliteErrorCode == 6) && attempt < 3)
+            {
+                Thread.Sleep(attempt == 0 ? 35 : attempt == 1 ? 90 : 200);
+            }
+        }
+    }
+
+    /// <summary>SQLite WAL ni ixchamlashtiradi va so'rovlar indeksini optimallashtiradi.</summary>
+    public void OptimizeAndCheckpoint()
+    {
+        try
+        {
+            lock (_lock)
+            {
+                if (!_initialized) return;
+                using var conn = OpenConnection();
+                using var cmd = conn.CreateCommand();
+                cmd.CommandText = "PRAGMA optimize; PRAGMA wal_checkpoint(TRUNCATE);";
+                cmd.ExecuteNonQuery();
+            }
+        }
+        catch { }
+    }
+
+    /// <summary>Jonli ishlayotgan WAL bazadan atomik, buzilmas SQLite nusxasini (online backup) yaratadi.</summary>
+    public void ExportSnapshotTo(string destDbPath)
+    {
+        string? dir = Path.GetDirectoryName(destDbPath);
+        if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
+        if (File.Exists(destDbPath)) File.Delete(destDbPath);
+
         lock (_lock)
         {
             Initialize();
-            using var conn = OpenConnection();
-            return work(conn);
+            using var src = OpenConnection();
+            var dstCs = new SqliteConnectionStringBuilder { DataSource = destDbPath, Pooling = false }.ToString();
+            using var dst = new SqliteConnection(dstCs);
+            dst.Open();
+            src.BackupDatabase(dst);
         }
     }
 

@@ -1,6 +1,6 @@
-# NetMeter 6.5.0 — Loyiha Holati
+# NetMeter 6.6.0 — Loyiha Holati
 
-- **Arxitektura:** `NetMeter.sln` (4 ta loyiha: `NetMeter.Core`, `NetMeter.Service`, `NetMeter`, `NetMeter.Tests`), `Version=6.5.0`.
+- **Arxitektura:** `NetMeter.sln` (4 ta loyiha: `NetMeter.Core`, `NetMeter.Service`, `NetMeter`, `NetMeter.Tests`), `Version=6.6.0`.
 - **Ma'lumotlar bazasi:** SQLite WAL (`NetMeterDb`) + `AppPaths.MigrateLegacyData()` (`%ProgramData%\NetMeter`, `AuthenticatedUserSid` Modify ACL) + `ImportLegacyJsonIfEmpty()` + `EnsureColumnNames()`.
 - **NetLimiter 2.1 (Ravon va Aniq):**
   - `WinDivertEngine`: 5-tuple bog'lanish, big-endian port konvertatsiyasi (`HostPort`), oldindan ochiq ulanishlarni ham `ActiveConnectionsService` orqali darhol tutish.
@@ -133,4 +133,10 @@
   - **Har qanday Windows 10/11 (kuchli/kuchsiz) qurilma barqarorligi (`NetMeter.iss`, `App.xaml.cs`, `LocalBackend`, `EtwNetworkMonitor`, `WinDivertNative`, `AppPaths`, `ThemeManager`, `AppWindow`):** o'rnatishda `icacls` + `sc config`/`sc failure` auto-restart; UI ochilganda sekin PC larda `NetMeter.Service` uyg'onishini kutish + fon orqali avtomatik `RemotePipeBackend` ga ulanish; ETW eski sessiyalarini tozalash + Sleep/Hibernate dan keyin ETW/WinDivert o'zini-tiklash; kuchsiz GPU/CPU da og'ir blur soyalarni avtomatik o'chirish + oyna yig'ilganda Zero-Idle taymer pauzasi.
   - **Yengil `Oddiy` rejim (`AppWindow`, `HomePage`):** chap menyuda faqat 5 ta asosiy bo'lim (`Boshqaruv Markazi`, `Statistika`, `Ilovalar`, `Tezlik testi`, `Sozlamalar`), `HomePage` da ixcham 3 kartali xulosa + `Tarmoq salomatligi` va `Jonli tezlik`.
   - **Ixcham panel indikatori (`WidgetWindow`):** Windows vazifalar panelidagi indikator bosilganda ortiqcha tugma va grafiklarsiz faqat **Bugungi sarf** (`Jami`, `▼ Yuklab olish`, `▲ Yuborish`) ko'rinadi.
-- **Testlar:** `dotnet test -c Release` — 28/28 o'tdi (0 xato, 0 ogohlantirish).
+- **NetMeter 6.6.0 — Maximal Backend Fortification, Net.Booster Pro (ISP Throttling + Before/After), StatsPage Top-5 Day Drill-Down, Per-App VPN Kill Switch, New-App/LAN Alerts, 1-Click `.nmbackup` & 3-Step Onboarding + Full Zero-Idle:**
+  - **Backend Fortification (`NetMeterDb`, `LocalBackend`, `RemotePipeBackend`, `AppSettings`, `IconService`):** `LoopAsync`/`ThrottleLoopAsync` exception CPU tight-spin tuzatildi + cheklangan `error.log`; SQLite `SQLITE_BUSY`/`LOCKED` 4-bosqichli retry + 8MB kesh + davriy `PRAGMA optimize`/`wal_checkpoint(TRUNCATE)`; atomik `AppSettings.Save` (temp+move); Named Pipe IPC retry; `_minuteAppBytes`/`_spikeCooldown`/`DecayLiveStates` (lock-safe) va ikonka xotira/disk kesh chegaralari.
+  - **`Net.Booster Pro` (`NetBoosterService`, `BoosterPage`):** Cloudflare/YouTube/Telegram/GitHub **ISP Throttling Detektori** hamda `Oldin vs Keyin` real tezlik va ping farqi (`+X%`, `-Y ms`).
+  - **`StatsPage` Kunlik Drill-Down:** istalgan kun/hafta/oy/kalendar tanlanganda o'ng panelda jami trafik va taxminiy xarajat (`UZS`) bilan birga **Top-5 ilova va Top-3 sayt** ko'rinadi.
+  - **Pro Nazorat & 1-Klik `.nmbackup` (`BackupRestoreService`, `AlertPopupWindow`, `SettingsPage`, `App.xaml.cs`):** `NewApp` (`Ruxsat / 1 MB/s / Bloklash`) va `NewLanDevice` jonli ogohlantirish kartalari; **Per-App VPN Kill Switch** (`VpnBoundAppsCsv`); SHA-256 tekshirilgan atomik `.nmbackup` zaxira/tiklash (`pre-restore-backup` himoyasi bilan).
+  - **3-Qadamli Onboarding & To'liq Zero-Idle (`OnboardingWindow`, `AppWindow`, `App.xaml.cs`):** yangi kompyuterda 10 soniyalik sozlash ustasi hamda oyna yig'ilganda faol sahifa taymerlarini to'liq to'xtatib, fon pollini 3s ga tushiruvchi Zero-Idle rejimi.
+- **Testlar:** `dotnet test -c Release` — 29/29 o'tdi (0 xato, 0 ogohlantirish).

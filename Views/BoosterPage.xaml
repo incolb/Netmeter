@@ -58,8 +58,52 @@
                                     Click="OnRefreshStackClick" Content="🔄 Holatni yangilash" />
                         </WrapPanel>
                         <TextBlock x:Name="TurboFeedbackText" FontSize="11.5" FontWeight="SemiBold" Foreground="#38BDF8" Margin="0,6,0,0" TextWrapping="Wrap" Visibility="Collapsed" />
+                        <Border x:Name="BeforeAfterBanner" Margin="0,8,0,0" Padding="10,7" CornerRadius="8" Background="{DynamicResource SegBg}"
+                                BorderBrush="{DynamicResource InsetBorder}" BorderThickness="1" Visibility="Collapsed">
+                            <TextBlock x:Name="BeforeAfterText" FontSize="11.5" FontWeight="SemiBold" Foreground="#10B981" TextWrapping="Wrap" />
+                        </Border>
                     </StackPanel>
                 </Grid>
+            </Border>
+
+            <!-- 1.5-qator: ISP Throttling Detektori & Oldin/Keyin Real Sinov -->
+            <Border Style="{StaticResource CardPanel}" Padding="16,14" Margin="0,0,0,14">
+                <StackPanel>
+                    <DockPanel Margin="0,0,0,8">
+                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                            <Button x:Name="CompareBeforeAfterBtn" Style="{StaticResource PillButton}" Padding="11,5" FontSize="11.5" Margin="0,0,8,0"
+                                    Click="OnMeasureBeforeAfterClick" Content="📊 Oldin/Keyin o'lchash" />
+                            <Button x:Name="IspThrottleBtn" Style="{StaticResource PillButton}" Padding="12,5" FontSize="11.5" FontWeight="Bold"
+                                    Click="OnRunIspThrottleClick" Content="🔍 Provayder (ISP) Tekshiruvi" />
+                        </StackPanel>
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <TextBlock Style="{StaticResource CardTitle}" Margin="0" Text="🔍 ISP Throttling Detektori (Provayder Cheklovini Aniqlash)" />
+                            <v:InfoTip Title="ISP Throttling Detektori"
+                                       Text="Cloudflare bazaviy tezligini YouTube, Telegram va GitHub bilan taqqoslab, internet provayderingiz aynan biror platformani sun'iy sekinlatayotganini aniqlaydi." />
+                        </StackPanel>
+                    </DockPanel>
+                    <TextBlock x:Name="IspThrottleVerdictText" FontSize="11.5" Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap" Margin="0,0,0,8"
+                               Text="Provayder Telegram, YouTube yoki GitHub tezligini cheklayaptimi — 1 klikda tekshiring." />
+                    <ItemsControl x:Name="IspThrottleList" Focusable="False">
+                        <ItemsControl.ItemsPanel>
+                            <ItemsPanelTemplate>
+                                <UniformGrid Columns="4" />
+                            </ItemsPanelTemplate>
+                        </ItemsControl.ItemsPanel>
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <Border Margin="0,0,8,0" Padding="10,7" CornerRadius="8" Background="{DynamicResource SegBg}"
+                                        BorderBrush="{DynamicResource InsetBorder}" BorderThickness="1">
+                                    <StackPanel>
+                                        <TextBlock Text="{Binding Platform}" FontSize="11.5" FontWeight="Bold" TextTrimming="CharacterEllipsis" />
+                                        <TextBlock Text="{Binding MetricLine}" FontSize="13.5" FontWeight="Bold" Foreground="{Binding AccentBrush}" Margin="0,2,0,2" Typography.NumeralAlignment="Tabular" />
+                                        <TextBlock Text="{Binding StatusText}" FontSize="10" Foreground="{DynamicResource TextSecondary}" TextTrimming="CharacterEllipsis" />
+                                    </StackPanel>
+                                </Border>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </StackPanel>
             </Border>
 
             <!-- 2-qator: Fokus Liniyasi (95% kanal bitta ilovaga) + Upload & Connection Stabilizer -->

@@ -38,6 +38,27 @@ public sealed record TurboDownloadProgress(
     bool Completed,
     string? SavedPath = null);
 
+public sealed record QuickBenchSample(double DownMbps, int PingMs, DateTime TakenUtc);
+
+public sealed record BoostComparisonResult(
+    double BeforeMbps, double AfterMbps, double SpeedDeltaPct,
+    int BeforePingMs, int AfterPingMs, int PingDeltaMs,
+    string Summary);
+
+public sealed record IspThrottleTargetResult(
+    string Platform,
+    string Host,
+    double SpeedMbps,
+    int TtfbMs,
+    bool Throttled,
+    string StatusText);
+
+public sealed record IspThrottleReport(
+    double BaselineMbps,
+    List<IspThrottleTargetResult> Targets,
+    bool AnyThrottlingDetected,
+    string Verdict);
+
 /// <summary>
 /// Net.Booster — Real Windows TCP/IP + NIC Turbo Dvigateli va Ko'p Oqimli Yuklab Oluvchi (Multi-Stream):
 /// - Windows TCP Receive Window Auto-Tuning, RSS, RSC, CUBIC/CTCP congestion control, Dynamic Port Range (55,535 port)
@@ -208,6 +229,142 @@ public static class NetBoosterService
     {
         var m = Regex.Match(text ?? "", pattern, RegexOptions.IgnoreCase);
         return m.Success ? m.Groups[1].Value.Trim() : fallback;
+    }
+
+    private static readonly HttpClient BenchHttp = new(new SocketsHttpHandler
+    {
+        PooledConnectionLifetime = TimeSpan.FromMinutes(2),
+        AutomaticDecompression = System.Net.DecompressionMethods.None
+    })
+    {
+        Timeout = TimeSpan.FromSeconds(10)
+    };
+
+    static NetBoosterService()
+    {
+        BenchHttp.DefaultRequestHeaders.UserAgent.ParseAdd("Mozilla/5.0 (Windows NT 10.0; Win64; x64) NetMeter-Booster/6.6");
+    }
+
+    /// <summary>Oldin/Keyin (Before/After) taqqoslash uchun 2 soniyalik tez Cloudflare yuklab olish + Ping o'lchovi.</summary>
+    public static async Task<QuickBenchSample> CaptureQuickBenchmarkAsync(CancellationToken ct = default)
+    {
+        int pingMs = 0;
+        try
+        {
+            using var p = new System.Net.NetworkInformation.Ping();
+            var r = await p.SendPingAsync("1.1.1.1", 1200).ConfigureAwait(false);
+            if (r.Status == System.Net.NetworkInformation.IPStatus.Success)
+                pingMs = (int)Math.Max(1, r.RoundtripTime);
+        }
+        catch { }
+
+        var (mbps, ttfb) = await MeasureHttpDownloadAsync("https://speed.cloudflare.com/__down?bytes=3000000", 2_500, ct).ConfigureAwait(false);
+        if (pingMs == 0 && ttfb > 0) pingMs = ttfb;
+        return new QuickBenchSample(Math.Round(mbps, 1), pingMs, DateTime.UtcNow);
+    }
+
+    public static BoostComparisonResult ComputeBeforeAfter(QuickBenchSample before, QuickBenchSample after)
+    {
+        double pct = before.DownMbps > 0.2
+            ? Math.Round((after.DownMbps - before.DownMbps) * 100.0 / before.DownMbps, 1)
+            : 0;
+        int pingDiff = after.PingMs - before.PingMs;
+        string spdPart = pct >= 1 ? $"+{pct:0.#}% tezroq" : pct <= -1 ? $"{pct:0.#}% o'zgarish" : "tezlik barqaror";
+        string pingPart = pingDiff < 0 ? $"{pingDiff} ms pastroq ping" : pingDiff > 0 ? $"+{pingDiff} ms ping" : "ping barqaror";
+        string summary = $"Oldin: {before.DownMbps:0.#} Mbps ({before.PingMs} ms) → Keyin: {after.DownMbps:0.#} Mbps ({after.PingMs} ms) · {spdPart}, {pingPart}";
+        return new BoostComparisonResult(before.DownMbps, after.DownMbps, pct, before.PingMs, after.PingMs, pingDiff, summary);
+    }
+
+    /// <summary>
+    /// ISP Throttling Detektori: Cloudflare bazaviy tezligini YouTube, Telegram va GitHub bilan taqqoslab,
+    /// provayder aynan biror platformani sun'iy sekinlatayotganini aniqlaydi.
+    /// </summary>
+    public static async Task<IspThrottleReport> RunIspThrottlingTestAsync(CancellationToken ct = default)
+    {
+        var probes = new (string Name, string Host, string Url, int MaxMs)[]
+        {
+            ("Cloudflare (Bazaviy)", "speed.cloudflare.com", "https://speed.cloudflare.com/__down?bytes=4000000", 2600),
+            ("YouTube CDN", "i.ytimg.com", "https://i.ytimg.com/vi/aqz-KE-bpKQ/maxresdefault.jpg", 2500),
+            ("Telegram CDN", "telegram.org", "https://telegram.org/img/t_logo_2x.png", 2500),
+            ("GitHub CDN", "raw.githubusercontent.com", "https://raw.githubusercontent.com/incolb/Netmeter/main/README.md", 2500)
+        };
+
+        var raw = new List<(string Name, string Host, double Mbps, int Ttfb)>();
+        foreach (var pr in probes)
+        {
+            var (mbps, ttfb) = await MeasureHttpDownloadAsync(pr.Url, pr.MaxMs, ct).ConfigureAwait(false);
+            raw.Add((pr.Name, pr.Host, mbps, ttfb));
+        }
+
+        return EvaluateThrottleReport(raw);
+    }
+
+    public static IspThrottleReport EvaluateThrottleReport(List<(string Name, string Host, double Mbps, int Ttfb)> samples)
+    {
+        double baseline = samples.Count > 0 ? samples[0].Mbps : 0;
+        var results = new List<IspThrottleTargetResult>(samples.Count);
+        int throttledCount = 0;
+
+        for (int i = 0; i < samples.Count; i++)
+        {
+            var s = samples[i];
+            bool unreachable = s.Ttfb <= 0 && s.Mbps <= 0;
+            bool slowLatency = i > 0 && s.Ttfb >= 650;
+            bool slowSpeed = i > 0 && baseline >= 10 && s.Mbps > 0 && s.Mbps < baseline * 0.25 && s.Ttfb >= 220;
+            bool throttled = i > 0 && (unreachable || slowLatency || slowSpeed);
+            if (throttled) throttledCount++;
+
+            string status = unreachable
+                ? "✕ Ulanmadi (Blok yoki kuchli cheklov)"
+                : i == 0
+                    ? $"✓ Bazaviy kanal ({s.Mbps:0.#} Mbps · {s.Ttfb} ms)"
+                    : throttled
+                        ? $"⚠ Sekinlatish ehtimoli ({s.Ttfb} ms · {s.Mbps:0.#} Mbps)"
+                        : $"✓ Toza ({s.Ttfb} ms · {s.Mbps:0.#} Mbps)";
+
+            results.Add(new IspThrottleTargetResult(s.Name, s.Host, Math.Round(s.Mbps, 1), s.Ttfb, throttled, status));
+        }
+
+        string verdict = baseline <= 0
+            ? "⚠ Bazaviy sinov o'tmadi — internet ulanishini tekshiring."
+            : throttledCount == 0
+                ? $"✓ Provayder cheklovi (ISP throttling) aniqlanmadi — barcha platformalar barqaror (Bazaviy: {baseline:0.#} Mbps)."
+                : $"⚠ {throttledCount} ta platformada sekinlashish/cheklov kuzatildi — 'Eng Tez DNS' yoki VPN bilan solishtirib ko'ring.";
+
+        return new IspThrottleReport(Math.Round(baseline, 1), results, throttledCount > 0, verdict);
+    }
+
+    private static async Task<(double Mbps, int TtfbMs)> MeasureHttpDownloadAsync(string url, int maxMs, CancellationToken ct)
+    {
+        try
+        {
+            using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            linked.CancelAfter(Math.Max(1500, maxMs + 2500));
+            var sw = Stopwatch.StartNew();
+            using var req = new HttpRequestMessage(HttpMethod.Get, url);
+            using var resp = await BenchHttp.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, linked.Token).ConfigureAwait(false);
+            int ttfb = (int)Math.Max(1, sw.ElapsedMilliseconds);
+            if (!resp.IsSuccessStatusCode) return (0, ttfb);
+
+            await using var stream = await resp.Content.ReadAsStreamAsync(linked.Token).ConfigureAwait(false);
+            byte[] buf = new byte[65536];
+            long totalBytes = 0;
+            var dlSw = Stopwatch.StartNew();
+            while (dlSw.ElapsedMilliseconds < maxMs)
+            {
+                int n = await stream.ReadAsync(buf, linked.Token).ConfigureAwait(false);
+                if (n <= 0) break;
+                totalBytes += n;
+            }
+            dlSw.Stop();
+            double sec = Math.Max(0.02, dlSw.Elapsed.TotalSeconds);
+            double mbps = totalBytes > 0 ? (totalBytes * 8.0) / (sec * 1_000_000.0) : 0;
+            return (mbps, ttfb);
+        }
+        catch
+        {
+            return (0, 0);
+        }
     }
 }
 

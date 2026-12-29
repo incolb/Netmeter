@@ -15,6 +15,7 @@ using TrafficMonitor.Services.Net;
 namespace TrafficMonitor.Views;
 
 public sealed record StatRow(DateTime Start, string Title, string Subtitle, string Down, string Up, string Total);
+public sealed record DayBreakdownItem(string Label, string VolText);
 
 public partial class StatsPage : UserControl
 {
@@ -263,9 +264,10 @@ public partial class StatsPage : UserControl
             double ratio = Math.Clamp((double)used / s.PlanLimitBytes, 0, 1);
             PlanBar.Value = ratio;
             PlanValueText.Text = $"{Format.Volume(used, StatsUnit.GB)} / {Format.Volume(s.PlanLimitBytes, StatsUnit.GB)} ({Math.Round(ratio * 100):0}%)";
-            // #59 Aqlli Kunlik Tarif Byudjeti
+            // #59 Aqlli Kunlik Tarif Byudjeti + Xarajat prognozi
             var budget = ProAnalyticsExtras.ComputeDailyBudget(s, store, DateTime.Now);
-            PlanDaysText.Text = $"{budget.Summary}";
+            string cost = TrafficCostCalculator.FormatCost(used, s.PricePerGb, s.CurrencySymbol);
+            PlanDaysText.Text = string.IsNullOrEmpty(cost) ? budget.Summary : $"{budget.Summary} · {cost}";
         }
         else
         {
@@ -308,6 +310,36 @@ public partial class StatsPage : UserControl
         InfoTotal.Text = Format.Volume(d + u, unit);
         InfoDown.Text = "▼ " + Format.Volume(d, unit);
         InfoUp.Text = "▲ " + Format.Volume(u, unit);
+        UpdateInfoCostAndTopBreakdown(day, day, d + u);
+    }
+
+    private void UpdateInfoCostAndTopBreakdown(DateTime from, DateTime to, long totalBytes)
+    {
+        var unit = _app.Settings.StatsUnit;
+        string cost = TrafficCostCalculator.FormatCost(totalBytes, _app.Settings.PricePerGb, _app.Settings.CurrencySymbol);
+        if (InfoCostText != null)
+        {
+            InfoCostText.Text = string.IsNullOrEmpty(cost) ? "" : $"💰 Taxminiy xarajat: {cost}";
+            InfoCostText.Visibility = string.IsNullOrEmpty(cost) ? Visibility.Collapsed : Visibility.Visible;
+        }
+        if (InfoTopAppsList == null) return;
+
+        try
+        {
+            var (apps, sites) = _app.Hub.Usage.Range(from.Date, to.Date);
+            var list = new List<DayBreakdownItem>();
+            foreach (var a in apps.Take(5))
+            {
+                string disp = AppInfoCache.Instance.Display(a.Name, _app.Hub.Usage.GetPath(a.Name));
+                list.Add(new DayBreakdownItem($"📦 {disp}", Format.Volume(a.Total, unit)));
+            }
+            foreach (var s in sites.Where(x => !GeoFirewallService.IsPrivateIp(x.Name)).Take(3))
+                list.Add(new DayBreakdownItem($"🌐 {s.Name}", Format.Volume(s.Total, unit)));
+            if (list.Count == 0)
+                list.Add(new DayBreakdownItem("Ilova ma'lumoti yo'q", "—"));
+            InfoTopAppsList.ItemsSource = list;
+        }
+        catch { }
     }
 
     private void UpdateChart(UsageStore store)
@@ -450,6 +482,13 @@ public partial class StatsPage : UserControl
         InfoTotal.Text = Format.Volume(c.Row.Total, unit);
         InfoDown.Text = "▼ " + Format.Volume(c.Row.Down, unit);
         InfoUp.Text = "▲ " + Format.Volume(c.Row.Up, unit);
+
+        DateTime from = _visualMode == VisualMode.Hourly ? _selectedDay : c.Row.Start.Date;
+        DateTime to = _visualMode == VisualMode.Hourly ? _selectedDay
+            : _period == Period.Weeks ? from.AddDays(6)
+            : _period == Period.Months ? from.AddMonths(1).AddDays(-1)
+            : from;
+        UpdateInfoCostAndTopBreakdown(from, to, c.Row.Total);
     }
 
     private void SetSummary(TextBlock total, TextBlock detail, TextBlock shareText, ProgressBar shareBar, (long Down, long Up) v, StatsUnit unit)
