@@ -32,8 +32,10 @@ public partial class App : Application
     public EtwNetworkMonitor Etw { get; private set; } = null!;
     public DownloadThrottler Throttler { get; private set; } = null!;
     public ITrafficBackend Backend { get; private set; } = null!;
+    public FocusBoostEngine FocusBooster { get; private set; } = null!;
     public HttpsAdFilterProxyService HttpsProxy { get; private set; } = null!;
     private DnsShieldEngine? _remoteProxyShield;
+    private int _sustainBusy;
     public BackendSnapshot? LatestSnapshot { get; private set; }
     public bool IsRemoteBackend => Backend is RemotePipeBackend;
     private int _snapBusy;
@@ -245,6 +247,11 @@ public partial class App : Application
         };
         Hub.Seed(DateTime.Now);
         Throttler = new DownloadThrottler(new WindowsProcessController(), app => Etw.Aggregator.TotalDown(app));
+        FocusBooster = new FocusBoostEngine(() => Backend);
+        FocusBooster.StateChanged += activeApp =>
+        {
+            Dispatcher.BeginInvoke(() => Hub?.SetBoostedApp(activeApp));
+        };
 
         // Yagona manba: oyna ochiq bo'lganda 1s, treyda yopiq/yig'ilgan bo'lganda 3s (Zero-Idle CPU tejamkorligi)
         _ = RefreshSnapshotAsync();
@@ -256,9 +263,72 @@ public partial class App : Application
             if (_hubTimer.Interval != targetInterval) _hubTimer.Interval = targetInterval;
 
             _ = RefreshSnapshotAsync();
-            if (!IsRemoteBackend && ++_hubTicks % 300 == 0) Task.Run(Minutes.Save);
+            ++_hubTicks;
+            if (FocusBooster.ActiveApp != null && _hubTicks % 2 == 0)
+                _ = RunFocusSustainTickAsync();
+            if (!IsRemoteBackend && _hubTicks % 300 == 0) Task.Run(Minutes.Save);
         };
         _hubTimer.Start();
+    }
+
+    private IReadOnlyList<FocusBoostSnapshot> CaptureFocusRowsOnUi() =>
+        Hub?.Rows.Select(r => new FocusBoostSnapshot(r.Name, r.Path, r.DownBps, r.UpBps)).ToList()
+        ?? new List<FocusBoostSnapshot>();
+
+    private IReadOnlyList<LimitRule> CaptureExistingRules() =>
+        LatestSnapshot?.Rules ?? Hub?.Limits.Rules ?? new List<LimitRule>();
+
+    public async Task<FocusBoostResult> ToggleAppBoostAsync(string appName)
+    {
+        var rows = CaptureFocusRowsOnUi();
+        var rules = CaptureExistingRules();
+        bool enabling = !FocusBooster.IsBoosted(appName);
+        if (enabling && !Settings.AntiBufferbloatEnabled)
+        {
+            Settings.AntiBufferbloatEnabled = true;
+            Settings.Commit();
+        }
+        var res = await Task.Run(() => FocusBooster.ToggleBoost(appName, rows, rules));
+        Hub?.SetBoostedApp(res.ActiveApp);
+        await RefreshSnapshotAsync();
+        return res;
+    }
+
+    public async Task<FocusBoostResult> StartAppBoostAsync(string appName)
+    {
+        var rows = CaptureFocusRowsOnUi();
+        var rules = CaptureExistingRules();
+        if (!Settings.AntiBufferbloatEnabled)
+        {
+            Settings.AntiBufferbloatEnabled = true;
+            Settings.Commit();
+        }
+        var res = await Task.Run(() => FocusBooster.StartBoost(appName, rows, rules));
+        Hub?.SetBoostedApp(res.ActiveApp);
+        await RefreshSnapshotAsync();
+        return res;
+    }
+
+    public async Task<FocusBoostResult> StopAppBoostAsync()
+    {
+        var res = await Task.Run(() => FocusBooster.StopBoost());
+        Hub?.SetBoostedApp(null);
+        await RefreshSnapshotAsync();
+        return res;
+    }
+
+    private async Task RunFocusSustainTickAsync()
+    {
+        if (Interlocked.Exchange(ref _sustainBusy, 1) != 0) return;
+        try
+        {
+            var rows = CaptureFocusRowsOnUi();
+            var rules = CaptureExistingRules();
+            int added = await Task.Run(() => FocusBooster.SustainTick(rows, rules)).ConfigureAwait(false);
+            if (added > 0) await RefreshSnapshotAsync().ConfigureAwait(false);
+        }
+        catch { }
+        finally { Volatile.Write(ref _sustainBusy, 0); }
     }
 
     public async Task RefreshSnapshotAsync()
@@ -553,6 +623,7 @@ public partial class App : Application
     public void ExitApp()
     {
         _hubTimer?.Stop();
+        try { FocusBooster?.StopBoost(); } catch { }
         Throttler?.ResumeAll();
         HttpsProxy?.Dispose();
         _widget?.Cleanup();

@@ -118,7 +118,7 @@ public partial class AppWindow : Window
         }
         finally { _syncingMode = false; }
 
-        // Oddiy rejimda faqat 5 ta eng kerakli sahifa: Boshqaruv Markazi, Statistika, Ilovalar, Tezlik testi, Sozlamalar
+        // Oddiy rejimda 6 ta asosiy sahifa: Boshqaruv Markazi, Statistika, Ilovalar, Tezlik testi, kengaytirilgan NetLimiter (grafik + Booster), Sozlamalar
         var proVis = adv ? Visibility.Visible : Visibility.Collapsed;
         NavLiveTable.Visibility = proVis;
         NavLive.Visibility = proVis;
@@ -128,13 +128,13 @@ public partial class AppWindow : Window
         NavSecurity.Visibility = proVis;
         NavDoctor.Visibility = proVis;
         NavBooster.Visibility = proVis;
-        NavLimiter.Visibility = proVis;
+        NavLimiter.Visibility = Visibility.Visible;
         SplitBtn.Visibility = proVis;
         LiveStatusCard.Visibility = (!_sidebarCollapsed && adv) ? Visibility.Visible : Visibility.Collapsed;
         CmdBtn.Visibility = (!_sidebarCollapsed && adv) ? Visibility.Visible : Visibility.Collapsed;
 
         if (!adv && _splitEnabled) OnToggleSplitView(this, new RoutedEventArgs());
-        if (!adv && _currentPage is not (DashboardPage.Home or DashboardPage.Stats or DashboardPage.Apps or DashboardPage.Speed or DashboardPage.Settings))
+        if (!adv && _currentPage is not (DashboardPage.Home or DashboardPage.Stats or DashboardPage.Apps or DashboardPage.Speed or DashboardPage.Limiter or DashboardPage.Settings))
             Navigate(DashboardPage.Home);
     }
 

@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Windows;
 using System.Windows.Input;
 using System.Windows.Media;
+using TrafficMonitor.Services.Net;
 
 namespace TrafficMonitor.Views;
 
@@ -36,6 +37,24 @@ public sealed class GraphControl : FrameworkElement
     public int SpanSeconds { get; set; } = 60;
     public string[]? XLabels { get; set; }
     public Func<double, string>? Formatter { get; set; }
+
+    /// <summary>NetLimiter qizil gorizontal cheklov chizig'i (bayt/soniya, 0 = o'chiq).</summary>
+    public double LimitLineBps { get; set; }
+    /// <summary>Ikkilamchi upload cheklov chizig'i (bayt/soniya, 0 = o'chiq).</summary>
+    public double SecondaryLimitLineBps { get; set; }
+    public string? LimitLabel { get; set; }
+    public bool IsBlocked { get; set; }
+    public bool IsBoosted { get; set; }
+
+    public void SetLimiterOverlay(double primaryCapBps, double secondaryCapBps, string? label, bool blocked, bool boosted)
+    {
+        LimitLineBps = primaryCapBps;
+        SecondaryLimitLineBps = secondaryCapBps;
+        LimitLabel = label;
+        IsBlocked = blocked;
+        IsBoosted = boosted;
+        InvalidateVisual();
+    }
 
     public event Action<int>? ZoomDelta;
 
@@ -137,24 +156,112 @@ public sealed class GraphControl : FrameworkElement
         if (ShowDown) foreach (double v in _down) if (v > max) max = v;
         if (ShowUp) foreach (double v in _up) if (v > max) max = v;
 
+        bool hasLimit = !IsBlocked && LimitLineBps > 0;
         bool labels = ShowGrid && XLabels is { Length: > 1 };
         double ph = labels ? h - 20 : h;
-        if (ShowGrid)
+        if (hasLimit)
+        {
+            max = LimiterGraphMath.ComputeGraphScale(max, LimitLineBps, SecondaryLimitLineBps, MinScale);
+        }
+        else if (ShowGrid)
         {
             max *= 1.18;
+        }
+
+        if (ShowGrid)
+        {
             DrawGrid(dc, w, ph, max);
             if (labels) DrawXLabels(dc, w, h);
+        }
+
+        if (IsBoosted && !IsBlocked)
+        {
+            var g = new LinearGradientBrush { StartPoint = new Point(0, 0), EndPoint = new Point(0, 1) };
+            g.GradientStops.Add(new GradientStop(Color.FromArgb(0x28, 0x10, 0xB9, 0x81), 0));
+            g.GradientStops.Add(new GradientStop(Color.FromArgb(0x04, 0x10, 0xB9, 0x81), 1));
+            g.Freeze();
+            dc.DrawRectangle(g, null, new Rect(0, 0, w, ph));
         }
 
         Point[]? downPts = ShowDown ? DrawSeries(dc, _down, _downPen, _downFill, w, ph, max, Capacity, Smooth) : null;
         Point[]? upPts = ShowUp ? DrawSeries(dc, _up, _upPen, _upFill, w, ph, max, Capacity, Smooth) : null;
 
+        if (hasLimit)
+            DrawLimiterThreshold(dc, w, ph, max);
+        else if (IsBlocked)
+            DrawBlockedOverlay(dc, w, ph);
+        else if (IsBoosted)
+            DrawBoostBadge(dc, w);
+
         if (ShowGrid)
         {
-            DrawPeakBadge(dc, downPts, _down, _downColor, w, ph);
+            if (!hasLimit) DrawPeakBadge(dc, downPts, _down, _downColor, w, ph);
             if (_hoverPos.HasValue && Interactive)
                 DrawHoverCrosshair(dc, _hoverPos.Value, downPts, upPts, w, ph);
         }
+    }
+
+    private void DrawLimiterThreshold(DrawingContext dc, double w, double ph, double max)
+    {
+        double limitY = LimiterGraphMath.ValueToY(LimitLineBps, max, 3, ph - 1);
+        var red = Color.FromRgb(0xF4, 0x3F, 0x5E);
+
+        // Cheklov chizig'idan tepada yengil qizil taqiqlangan hudud
+        if (limitY > 1)
+            dc.DrawRectangle(new SolidColorBrush(Color.FromArgb(0x22, red.R, red.G, red.B)), null, new Rect(0, 0, w, limitY));
+
+        if (SecondaryLimitLineBps > 0 && Math.Abs(SecondaryLimitLineBps - LimitLineBps) > Math.Max(LimitLineBps, SecondaryLimitLineBps) * 0.08)
+        {
+            double subY = LimiterGraphMath.ValueToY(SecondaryLimitLineBps, max, 3, ph - 1);
+            var subPen = new Pen(new SolidColorBrush(Color.FromArgb(0xB5, 0xFB, 0x71, 0x85)), 1.1)
+            {
+                DashStyle = new DashStyle(new[] { 3.0, 3.0 }, 0)
+            };
+            dc.DrawLine(subPen, new Point(0, subY), new Point(w, subY));
+        }
+
+        // Nurli qizil gorizontal limiter chizig'i
+        var glowPen = new Pen(new SolidColorBrush(Color.FromArgb(0x45, red.R, red.G, red.B)), 4.5);
+        var mainPen = new Pen(new SolidColorBrush(red), 1.9) { DashStyle = new DashStyle(new[] { 6.0, 3.0 }, 0) };
+        dc.DrawLine(glowPen, new Point(0, limitY), new Point(w, limitY));
+        dc.DrawLine(mainPen, new Point(0, limitY), new Point(w, limitY));
+        dc.DrawEllipse(new SolidColorBrush(red), new Pen(Brushes.White, 1), new Point(5, limitY), 3, 3);
+
+        string txt = !string.IsNullOrWhiteSpace(LimitLabel)
+            ? $"LIMIT {LimitLabel}"
+            : $"LIMIT {LimiterGraphMath.CompactRate(LimitLineBps)}";
+        double dpi = VisualTreeHelper.GetDpi(this).PixelsPerDip;
+        var ft = new FormattedText(txt, CultureInfo.CurrentUICulture, FlowDirection.LeftToRight,
+            new Typeface(new FontFamily("Segoe UI"), FontStyles.Normal, FontWeights.Bold, FontStretches.Normal),
+            9.5, Brushes.White, dpi);
+        double bw = ft.Width + 10, bh = ft.Height + 3;
+        double bx = Math.Max(4, w - bw - 4);
+        double by = Math.Clamp(limitY - bh / 2.0, 2, Math.Max(2, ph - bh - 2));
+        dc.DrawRoundedRectangle(new SolidColorBrush(Color.FromArgb(0xE8, 0xE1, 0x1D, 0x48)), null, new Rect(bx, by, bw, bh), 5, 5);
+        dc.DrawText(ft, new Point(bx + 5, by + 1.5));
+    }
+
+    private void DrawBlockedOverlay(DrawingContext dc, double w, double ph)
+    {
+        var red = Color.FromRgb(0xF4, 0x3F, 0x5E);
+        dc.DrawRectangle(new SolidColorBrush(Color.FromArgb(0x28, red.R, red.G, red.B)), null, new Rect(0, 0, w, ph));
+        double dpi = VisualTreeHelper.GetDpi(this).PixelsPerDip;
+        var ft = new FormattedText("⛔ BLOKLANGAN", CultureInfo.CurrentUICulture, FlowDirection.LeftToRight,
+            new Typeface(new FontFamily("Segoe UI"), FontStyles.Normal, FontWeights.Bold, FontStretches.Normal),
+            11, new SolidColorBrush(red), dpi);
+        dc.DrawText(ft, new Point((w - ft.Width) / 2.0, (ph - ft.Height) / 2.0));
+    }
+
+    private void DrawBoostBadge(DrawingContext dc, double w)
+    {
+        double dpi = VisualTreeHelper.GetDpi(this).PixelsPerDip;
+        var ft = new FormattedText("⚡ BOOST MAX", CultureInfo.CurrentUICulture, FlowDirection.LeftToRight,
+            new Typeface(new FontFamily("Segoe UI"), FontStyles.Normal, FontWeights.Bold, FontStretches.Normal),
+            9.5, Brushes.White, dpi);
+        double bw = ft.Width + 10, bh = ft.Height + 3;
+        double bx = Math.Max(4, w - bw - 4);
+        dc.DrawRoundedRectangle(new SolidColorBrush(Color.FromArgb(0xDC, 0x05, 0x96, 0x69)), null, new Rect(bx, 3, bw, bh), 5, 5);
+        dc.DrawText(ft, new Point(bx + 5, 4.5));
     }
 
     private void DrawPeakBadge(DrawingContext dc, Point[]? pts, List<double> series, Color color, double w, double ph)

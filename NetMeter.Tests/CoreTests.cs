@@ -1682,4 +1682,113 @@ public sealed class CoreTests : IDisposable
         });
         Assert.False(cleanRep.AnyThrottlingDetected);
     }
+
+    [Fact]
+    public void NetLimiter_InlineGraphMath_RollingHistory_And_ExclusiveFocusBooster_Work()
+    {
+        // 1. LimiterGraphMath: proportional red horizontal limiter line positioning & scale
+        double cap1Mb = 1024 * 1024;
+        double scaleIdle = LimiterGraphMath.ComputeGraphScale(0, cap1Mb);
+        Assert.True(scaleIdle >= cap1Mb * 1.31);
+        double yCap = LimiterGraphMath.ValueToY(cap1Mb, scaleIdle, topPad: 4, bottomY: 34);
+        Assert.InRange(yCap, 9.0, 14.0); // ~75% height from bottom (red ceiling zone visibly above)
+        Assert.Equal(34.0, LimiterGraphMath.ValueToY(0, scaleIdle, 4, 34), 3);
+        Assert.Equal(4.0, LimiterGraphMath.ValueToY(scaleIdle, scaleIdle, 4, 34), 3);
+        Assert.Equal(19.0, LimiterGraphMath.ValueToY(scaleIdle / 2.0, scaleIdle, 4, 34), 3);
+
+        // When traffic peak exceeds cap, red limiter line moves down proportionally below peak
+        double scalePeak = LimiterGraphMath.ComputeGraphScale(4 * cap1Mb, cap1Mb);
+        double yCapUnderPeak = LimiterGraphMath.ValueToY(cap1Mb, scalePeak, 4, 34);
+        Assert.True(yCapUnderPeak > 24.0 && yCapUnderPeak < 34.0);
+        Assert.Equal("≤ 1 MB/s", LimiterGraphMath.FormatCapTag(cap1Mb, 0));
+        Assert.Equal("▲ ≤ 512 KB/s", LimiterGraphMath.FormatCapTag(0, 512 * 1024));
+        Assert.Equal("", LimiterGraphMath.FormatCapTag(0, 0));
+
+        // 2. AppLiveRow 45-sample ring buffer wrap-around + TrafficHub Snapshot sync
+        var row = new AppLiveRow("Telegram", @"C:\Apps\Telegram.exe");
+        for (int i = 1; i <= 60; i++)
+            row.SetRatesDirect(i * 10_000, i * 2_000);
+        Assert.Equal(AppLiveRow.HistoryCapacity, row.HistoryCount);
+        var dBuf = new double[AppLiveRow.HistoryCapacity];
+        var uBuf = new double[AppLiveRow.HistoryCapacity];
+        int n = row.CopyHistory(dBuf, uBuf);
+        Assert.Equal(AppLiveRow.HistoryCapacity, n);
+        Assert.Equal(16 * 10_000, dBuf[0], 1);
+        Assert.Equal(60 * 10_000, dBuf[n - 1], 1);
+        Assert.Equal(60 * 2_000, uBuf[n - 1], 1);
+
+        using var db = NewDb("limiter_boost_test.db");
+        using var local = new LocalBackend(startLoops: false, db: db, settings: new AppSettings());
+
+        // Pre-existing user rules: Telegram capped at 512 KB/s, chrome capped at 2 MB/s, badapp manually blocked
+        local.UpsertRule(new LimitRule { App = "Telegram", DownloadCapBps = 512 * 1024, Enabled = true });
+        local.UpsertRule(new LimitRule { App = "chrome", DownloadCapBps = 2 * 1024 * 1024, Enabled = true });
+        local.UpsertRule(new LimitRule { App = "badapp", ManualBlock = true, Enabled = true });
+
+        string dscpApplied = "";
+        int dscpClearedCount = 0;
+        var booster = new FocusBoostEngine(
+            local,
+            app => { dscpApplied = app; return (true, "QoS OK " + app); },
+            () => { dscpApplied = ""; dscpClearedCount++; });
+
+        var liveRows = new List<FocusBoostSnapshot>
+        {
+            new("Telegram", @"C:\Apps\Telegram.exe", 500_000, 100_000),
+            new("chrome", @"C:\Apps\chrome.exe", 800_000, 50_000),
+            new("steam", @"C:\Apps\steam.exe", 300_000, 10_000),
+            new("badapp", @"C:\Apps\badapp.exe", 0, 0),
+            new("System", null, 200_000, 20_000)
+        };
+
+        // 3. Boost Telegram: removes Telegram cap, throttles chrome & steam to 12 KB/s, skips System & badapp
+        var r1 = booster.ToggleBoost("Telegram", liveRows, local.GetSnapshot().Rules);
+        Assert.True(r1.Active);
+        Assert.Equal("Telegram", booster.ActiveApp);
+        Assert.Equal("Telegram", dscpApplied);
+        var rulesAfter1 = local.GetSnapshot().Rules;
+        Assert.DoesNotContain(rulesAfter1, r => r.App.Equals("Telegram", StringComparison.OrdinalIgnoreCase));
+        Assert.Equal(FocusBoostEngine.BackgroundCapBps, rulesAfter1.Single(r => r.App == "chrome").DownloadCapBps);
+        Assert.Equal(FocusBoostEngine.BackgroundCapBps, rulesAfter1.Single(r => r.App == "steam").DownloadCapBps);
+        Assert.True(rulesAfter1.Single(r => r.App == "badapp").ManualBlock);
+        Assert.DoesNotContain(rulesAfter1, r => r.App.Equals("System", StringComparison.OrdinalIgnoreCase));
+
+        // 4. Sustain watchdog catches newly active background hog ("obs")
+        var withObs = new List<FocusBoostSnapshot>(liveRows) { new("obs", @"C:\obs.exe", 400_000, 200_000) };
+        Assert.Equal(1, booster.SustainTick(withObs, local.GetSnapshot().Rules));
+        Assert.Equal(FocusBoostEngine.BackgroundCapBps, local.GetSnapshot().Rules.Single(r => r.App == "obs").DownloadCapBps);
+
+        // 5. Exclusive switch directly to chrome: restores Telegram's original 512 KB/s, frees chrome, throttles Telegram to 12 KB/s
+        var r2 = booster.ToggleBoost("chrome", liveRows, local.GetSnapshot().Rules);
+        Assert.True(r2.Active);
+        Assert.Equal("chrome", booster.ActiveApp);
+        Assert.Equal("chrome", dscpApplied);
+        var rulesAfter2 = local.GetSnapshot().Rules;
+        Assert.DoesNotContain(rulesAfter2, r => r.App.Equals("chrome", StringComparison.OrdinalIgnoreCase));
+        Assert.Equal(FocusBoostEngine.BackgroundCapBps, rulesAfter2.Single(r => r.App == "Telegram").DownloadCapBps);
+
+        // 6. Toggle chrome OFF: restores EVERY original rule (chrome = 2 MB/s, Telegram = 512 KB/s, badapp = blocked; steam & obs removed!)
+        var r3 = booster.ToggleBoost("chrome", liveRows, local.GetSnapshot().Rules);
+        Assert.False(r3.Active);
+        Assert.Null(booster.ActiveApp);
+        Assert.Equal("", dscpApplied);
+        Assert.True(dscpClearedCount >= 2);
+        var rulesRestored = local.GetSnapshot().Rules;
+        Assert.Equal(2 * 1024 * 1024, rulesRestored.Single(r => r.App == "chrome").DownloadCapBps);
+        Assert.Equal(512 * 1024, rulesRestored.Single(r => r.App == "Telegram").DownloadCapBps);
+        Assert.True(rulesRestored.Single(r => r.App == "badapp").ManualBlock);
+        Assert.DoesNotContain(rulesRestored, r => r.App.Equals("steam", StringComparison.OrdinalIgnoreCase));
+        Assert.DoesNotContain(rulesRestored, r => r.App.Equals("obs", StringComparison.OrdinalIgnoreCase));
+
+        // 7. TrafficHub exclusivity & pinning boosted row to top
+        var hub = new TrafficHub(local.Etw.Aggregator, new AppUsageStore(db), local.Limits);
+        hub.SyncFromSnapshot(local.GetSnapshot());
+        hub.SetBoostedApp("Telegram");
+        Assert.Single(hub.Rows, x => x.IsBoosted);
+        Assert.Equal("Telegram", hub.Rows[0].Name);
+        Assert.Equal(512 * 1024, hub.Rows[0].DownloadCapBps);
+        hub.SetBoostedApp("chrome");
+        Assert.Single(hub.Rows, x => x.IsBoosted);
+        Assert.Equal("chrome", hub.Rows[0].Name);
+    }
 }

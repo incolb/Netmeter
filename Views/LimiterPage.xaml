@@ -4,28 +4,81 @@
              xmlns:v="clr-namespace:TrafficMonitor.Views"
              xmlns:svc="clr-namespace:TrafficMonitor.Services">
     <UserControl.Resources>
-        <!-- Bloklangan ilova: och qizil hoshiya va yengil qizil fon -->
+        <!-- Bloklangan ilova: och qizil hoshiya va yengil qizil fon; Boosted ilova: yashil fokus foni -->
         <Style x:Key="LimiterRow" TargetType="ListBoxItem" BasedOn="{StaticResource RowItem}">
             <Style.Triggers>
+                <DataTrigger Binding="{Binding IsBoosted}" Value="True">
+                    <Setter Property="BorderBrush" Value="#AA10B981" />
+                    <Setter Property="Background" Value="#1B10B981" />
+                </DataTrigger>
                 <DataTrigger Binding="{Binding Blocked}" Value="True">
                     <Setter Property="BorderBrush" Value="#99F87171" />
                     <Setter Property="Background" Value="#18F87171" />
                 </DataTrigger>
             </Style.Triggers>
         </Style>
+
+        <!-- Har bir ilova qatoridagi eksklyuziv yashil Booster tugmasi (bir vaqtda faqat 1 ilova faol) -->
+        <Style x:Key="BoostRowButton" TargetType="Button">
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="FontSize" Value="11" />
+            <Setter Property="FontWeight" Value="Bold" />
+            <Setter Property="Padding" Value="8,4" />
+            <Setter Property="MinWidth" Value="68" />
+            <Setter Property="Height" Value="26" />
+            <Setter Property="Foreground" Value="#10B981" />
+            <Setter Property="Background" Value="#1A10B981" />
+            <Setter Property="BorderBrush" Value="#7A10B981" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+            <Setter Property="HorizontalAlignment" Value="Right" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bd" CornerRadius="7"
+                                Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}">
+                            <ContentPresenter Margin="{TemplateBinding Padding}" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="#3410B981" />
+                                <Setter TargetName="Bd" Property="BorderBrush" Value="#10B981" />
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="#4810B981" />
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter Property="Opacity" Value="0.45" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding IsBoosted}" Value="True">
+                    <Setter Property="Background" Value="#10B981" />
+                    <Setter Property="BorderBrush" Value="#6EE7B7" />
+                    <Setter Property="Foreground" Value="#FFFFFF" />
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+
         <v:SpeedConverter x:Key="Speed" />
         <v:VolumeConverter x:Key="Volume" />
         <v:BoolToVisibilityConverter x:Key="BoolVis" />
     </UserControl.Resources>
     <Grid>
         <Grid.ColumnDefinitions>
-            <ColumnDefinition Width="*" MinWidth="420" />
-            <ColumnDefinition Width="346" MinWidth="320" />
+            <ColumnDefinition Width="*" MinWidth="440" />
+            <ColumnDefinition Width="316" MinWidth="296" />
         </Grid.ColumnDefinitions>
 
         <!-- Real vaqt jadvali -->
-        <Grid Grid.Column="0" Margin="0,0,16,0">
+        <Grid Grid.Column="0" Margin="0,0,14,0">
             <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="Auto" />
@@ -40,19 +93,19 @@
                     <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                         <TextBlock Style="{StaticResource PageTitle}"
                                    Text="{Binding [limiter_title], Source={x:Static svc:Loc.Instance}}" />
-                        <v:InfoTip Title="NetLimiter — Tezlik Cheklash va Bloklash"
-                                   Text="Har bir ilovaga alohida Download/Upload tezlik chegarasi, kunlik GB kvota yoki to'liq blok qo'ying. Kill Switch — butun internetni 1 klikda to'sadi. Avto-Balanser — kanal to'lganda fon yuklamalarini sekinlatib pingni saqlaydi." />
+                        <v:InfoTip Title="NetLimiter — Tezlik Cheklash, Jonli Grafik va Booster"
+                                   Text="Har bir ilova qatorida real vaqt trafik grafigi bor: cheklov qo'yilganda grafik ustida qiymatga mos balandlikda qizil gorizontal limiter chizig'i chiziladi. Yashil ⚡ Boost tugmasi esa aksincha — tanlangan bitta ilovaga maksimal bandwidth va QoS DSCP-46 ustuvorlik beradi (bir vaqtda faqat 1 ilova)." />
                     </StackPanel>
                 </DockPanel>
                 <TextBlock Style="{StaticResource Hint}" TextWrapping="Wrap"
                            Text="{Binding [limiter_hint], Source={x:Static svc:Loc.Instance}}" />
             </StackPanel>
 
-            <Border Grid.Row="1" Style="{StaticResource CardPanel}" Padding="14,10" Margin="0,0,0,12">
+            <Border Grid.Row="1" Style="{StaticResource CardPanel}" Padding="14,10" Margin="0,0,0,10">
                 <WrapPanel VerticalAlignment="Center">
                     <TextBlock Style="{StaticResource Label}" Margin="0,0,10,0" VerticalAlignment="Center"
                                Text="{Binding [limiter_profile], Source={x:Static svc:Loc.Instance}}" />
-                    <Border Style="{StaticResource SegContainer}" Margin="0,0,16,0" VerticalAlignment="Center">
+                    <Border Style="{StaticResource SegContainer}" Margin="0,0,14,0" VerticalAlignment="Center">
                         <StackPanel Orientation="Horizontal">
                             <RadioButton x:Name="ProfNormal" GroupName="lprof" Tag="Normal" Style="{StaticResource SegButton}"
                                          Content="Normal" Checked="OnProfileChecked" />
@@ -69,7 +122,7 @@
                                    Text="{Binding [limiter_kill_switch], Source={x:Static svc:Loc.Instance}}" />
                         <CheckBox x:Name="KillSwitchToggle" Style="{StaticResource Toggle}" Click="OnKillSwitchClick" />
                     </StackPanel>
-                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,14,0">
+                    <StackPanel x:Name="AskPanel" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,14,0">
                         <TextBlock Style="{StaticResource Label}" Margin="0,0,8,0" VerticalAlignment="Center"
                                    Text="{Binding [limiter_ask], Source={x:Static svc:Loc.Instance}}" />
                         <CheckBox x:Name="AskToggle" Style="{StaticResource Toggle}" Click="OnAskClick" />
@@ -79,7 +132,7 @@
                                    ToolTip="Anti-Bufferbloat: kanal 85%+ to'lganda fon yuklamalarini yumshoq pasaytiradi" />
                         <CheckBox x:Name="AntiBufferToggle" Style="{StaticResource Toggle}" Click="OnAntiBufferClick" />
                     </StackPanel>
-                    <Border Style="{StaticResource SegContainer}" Margin="0,0,10,0" VerticalAlignment="Center">
+                    <Border x:Name="ViewModeSeg" Style="{StaticResource SegContainer}" Margin="0,0,10,0" VerticalAlignment="Center">
                         <StackPanel Orientation="Horizontal">
                             <RadioButton x:Name="ModeListBtn" GroupName="lview" Style="{StaticResource SegButton}" Padding="9,4" FontSize="11"
                                          IsChecked="True" Checked="OnLimiterViewChanged" Content="Ro'yxat" />
@@ -87,16 +140,16 @@
                                          Checked="OnLimiterViewChanged" Content="QoS Kanban" />
                         </StackPanel>
                     </Border>
-                    <Button Style="{StaticResource PillButton}" Padding="9,4" FontSize="11.5" Margin="0,0,6,0" Click="OnAppGroupsClick"
+                    <Button x:Name="AppGroupsBtn" Style="{StaticResource PillButton}" Padding="9,4" FontSize="11.5" Margin="0,0,6,0" Click="OnAppGroupsClick"
                             Content="📦 Guruhlar" ToolTip="#53 Ilovalar guruhi uchun umumiy limit" />
-                    <Button Style="{StaticResource PillButton}" Padding="9,4" FontSize="11.5" Margin="0,0,6,0" Click="OnDomainThrottleClick"
+                    <Button x:Name="DomainLimitBtn" Style="{StaticResource PillButton}" Padding="9,4" FontSize="11.5" Margin="0,0,6,0" Click="OnDomainThrottleClick"
                             Content="🌐 Domen limiti" ToolTip="#54 Sayt/domen bo'yicha tezlik cheklovi" />
-                    <Button Style="{StaticResource PillButton}" Padding="10,4" FontSize="11.5" Click="OnOpenAutopilot"
+                    <Button x:Name="AutopilotBtn" Style="{StaticResource PillButton}" Padding="10,4" FontSize="11.5" Click="OnOpenAutopilot"
                             Content="⚡ Autopilot" />
                 </WrapPanel>
             </Border>
 
-            <Border x:Name="AdminBanner" Grid.Row="2" Style="{StaticResource CardPanel}" Margin="0,0,0,14" Padding="18" Visibility="Collapsed">
+            <Border x:Name="AdminBanner" Grid.Row="2" Style="{StaticResource CardPanel}" Margin="0,0,0,10" Padding="14" Visibility="Collapsed">
                 <DockPanel>
                     <Button DockPanel.Dock="Right" Style="{StaticResource PillButton}" VerticalAlignment="Center"
                             Click="OnRestartAdmin"
@@ -109,24 +162,42 @@
                 </DockPanel>
             </Border>
 
-            <Border Grid.Row="3" Style="{StaticResource CardPanel}" Padding="0">
+            <!-- Faol eksklyuziv Booster holat banneri (bir vaqtda faqat 1 ilova) -->
+            <Border x:Name="BoostActiveBanner" Grid.Row="3" Margin="0,0,0,10" Padding="12,8" CornerRadius="{DynamicResource CtlRadius}"
+                    Background="#1F10B981" BorderBrush="#9910B981" BorderThickness="1" Visibility="Collapsed">
                 <DockPanel>
-                    <Border DockPanel.Dock="Top" Padding="26,13,22,13" BorderBrush="{DynamicResource RowLine}" BorderThickness="0,0,0,1">
+                    <Button DockPanel.Dock="Right" Style="{StaticResource DangerPillButton}" Padding="10,4" FontSize="11"
+                            VerticalAlignment="Center" Click="OnStopBoostBannerClick" Content="To'xtatish" />
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,10,0">
+                        <TextBlock Text="⚡" FontSize="14" Foreground="#10B981" Margin="0,0,7,0" VerticalAlignment="Center" />
+                        <TextBlock x:Name="BoostActiveBannerText" FontSize="12" FontWeight="SemiBold" Foreground="#10B981"
+                                   TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                    </StackPanel>
+                </DockPanel>
+            </Border>
+
+            <Border Grid.Row="4" Style="{StaticResource CardPanel}" Padding="0">
+                <DockPanel>
+                    <Border DockPanel.Dock="Top" Padding="18,12,18,12" BorderBrush="{DynamicResource RowLine}" BorderThickness="0,0,0,1">
                         <Grid>
                             <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="104" />
-                                <ColumnDefinition Width="104" />
-                                <ColumnDefinition Width="96" />
+                                <ColumnDefinition Width="1.05*" MinWidth="112" />
+                                <ColumnDefinition Width="1.15*" MinWidth="92" />
+                                <ColumnDefinition Width="70" />
+                                <ColumnDefinition Width="70" />
+                                <ColumnDefinition Width="56" />
+                                <ColumnDefinition Width="76" />
                             </Grid.ColumnDefinitions>
                             <TextBlock Style="{StaticResource Label}" Margin="0" Text="{Binding [col_name], Source={x:Static svc:Loc.Instance}}" />
-                            <TextBlock Style="{StaticResource Label}" Margin="0" Grid.Column="1" Text="{Binding [col_down_speed], Source={x:Static svc:Loc.Instance}}" />
-                            <TextBlock Style="{StaticResource Label}" Margin="0" Grid.Column="2" Text="{Binding [col_up_speed], Source={x:Static svc:Loc.Instance}}" />
-                            <TextBlock Style="{StaticResource Label}" Margin="0" Grid.Column="3" Text="{Binding [today], Source={x:Static svc:Loc.Instance}}" />
+                            <TextBlock Style="{StaticResource Label}" Margin="8,0,0,0" Grid.Column="1" Text="Jonli grafik &amp; Limit" />
+                            <TextBlock Style="{StaticResource Label}" Margin="0" Grid.Column="2" Text="{Binding [col_down_speed], Source={x:Static svc:Loc.Instance}}" />
+                            <TextBlock Style="{StaticResource Label}" Margin="0" Grid.Column="3" Text="{Binding [col_up_speed], Source={x:Static svc:Loc.Instance}}" />
+                            <TextBlock Style="{StaticResource Label}" Margin="0" Grid.Column="4" Text="{Binding [today], Source={x:Static svc:Loc.Instance}}" />
+                            <TextBlock Style="{StaticResource Label}" Margin="0" Grid.Column="5" HorizontalAlignment="Right" Text="Booster" />
                         </Grid>
                     </Border>
                     <Grid>
-                        <ListBox x:Name="RowsList" Background="Transparent" BorderThickness="0" Padding="8,4"
+                        <ListBox x:Name="RowsList" Background="Transparent" BorderThickness="0" Padding="6,4"
                                  ItemContainerStyle="{StaticResource LimiterRow}" SelectionMode="Single"
                                  ScrollViewer.HorizontalScrollBarVisibility="Disabled"
                                  SelectionChanged="OnSelectionChanged">
@@ -134,44 +205,71 @@
                                 <DataTemplate>
                                     <Grid>
                                         <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="*" />
-                                            <ColumnDefinition Width="104" />
-                                            <ColumnDefinition Width="104" />
-                                            <ColumnDefinition Width="96" />
+                                            <ColumnDefinition Width="1.05*" MinWidth="112" />
+                                            <ColumnDefinition Width="1.15*" MinWidth="92" />
+                                            <ColumnDefinition Width="70" />
+                                            <ColumnDefinition Width="70" />
+                                            <ColumnDefinition Width="56" />
+                                            <ColumnDefinition Width="76" />
                                         </Grid.ColumnDefinitions>
-                                        <StackPanel Orientation="Horizontal">
-                                            <Grid Width="30" Height="30">
-                                                    <Border CornerRadius="8" Background="{Binding AvatarColor}"
-                                                            Visibility="{Binding NoIcon, Converter={StaticResource BoolVis}}">
-                                                        <TextBlock Text="{Binding Letter}" Foreground="White" FontWeight="Bold" FontSize="13"
-                                                                   HorizontalAlignment="Center" VerticalAlignment="Center" />
-                                                    </Border>
-                                                    <Image Source="{Binding Icon}" Width="{Binding IconSize, Mode=OneWay}" Height="{Binding IconSize, Mode=OneWay}" RenderOptions.BitmapScalingMode="Fant"
-                                                           HorizontalAlignment="Center" VerticalAlignment="Center" />
-                                                </Grid>
-                                            <StackPanel Margin="10,0,0,0" VerticalAlignment="Center">
-                                                <StackPanel Orientation="Horizontal">
-                                                    <TextBlock Text="&#xE72E;" FontFamily="{StaticResource IconFont}" Foreground="#F87171" FontSize="13" Margin="0,0,6,0"
-                                                               VerticalAlignment="Center" Visibility="{Binding Blocked, Converter={StaticResource BoolVis}}" />
-                                                    <TextBlock Text="{Binding Display}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" MaxWidth="170" />
-                                                    <Border Margin="8,0,0,0" Padding="6,1" CornerRadius="4" Background="#E5484D"
-                                                            Visibility="{Binding Blocked, Converter={StaticResource BoolVis}}">
-                                                        <TextBlock FontSize="10" FontWeight="Bold" Foreground="White"
+                                        <DockPanel Margin="0,0,4,0" VerticalAlignment="Center">
+                                            <Grid DockPanel.Dock="Left" Width="28" Height="28" VerticalAlignment="Center">
+                                                <Border CornerRadius="8" Background="{Binding AvatarColor}"
+                                                        Visibility="{Binding NoIcon, Converter={StaticResource BoolVis}}">
+                                                    <TextBlock Text="{Binding Letter}" Foreground="White" FontWeight="Bold" FontSize="12.5"
+                                                               HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                                </Border>
+                                                <Image Source="{Binding Icon}" Width="{Binding IconSize, Mode=OneWay}" Height="{Binding IconSize, Mode=OneWay}" RenderOptions.BitmapScalingMode="Fant"
+                                                       HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                            </Grid>
+                                            <StackPanel Margin="9,0,0,0" VerticalAlignment="Center">
+                                                <DockPanel>
+                                                    <Border DockPanel.Dock="Right" Margin="5,0,0,0" Padding="5,1" CornerRadius="4" Background="#E5484D"
+                                                            VerticalAlignment="Center" Visibility="{Binding Blocked, Converter={StaticResource BoolVis}}">
+                                                        <TextBlock FontSize="9.5" FontWeight="Bold" Foreground="White"
                                                                    Text="{Binding [limiter_blocked], Source={x:Static svc:Loc.Instance}}" />
                                                     </Border>
-                                                </StackPanel>
-                                                <TextBlock Text="{Binding LimitText}" FontSize="11" Margin="0,2,0,0"
-                                                           Foreground="{DynamicResource TextSecondary}" TextTrimming="CharacterEllipsis" MaxWidth="260" />
+                                                    <Border DockPanel.Dock="Right" Margin="5,0,0,0" Padding="5,1" CornerRadius="4" Background="#10B981"
+                                                            VerticalAlignment="Center" Visibility="{Binding IsBoosted, Converter={StaticResource BoolVis}}">
+                                                        <TextBlock FontSize="9.5" FontWeight="Bold" Foreground="White" Text="⚡ MAX" />
+                                                    </Border>
+                                                    <StackPanel Orientation="Horizontal">
+                                                        <TextBlock Text="&#xE72E;" FontFamily="{StaticResource IconFont}" Foreground="#F87171" FontSize="12" Margin="0,0,5,0"
+                                                                   VerticalAlignment="Center" Visibility="{Binding Blocked, Converter={StaticResource BoolVis}}" />
+                                                        <TextBlock Text="{Binding Display}" FontWeight="SemiBold" FontSize="12.5" TextTrimming="CharacterEllipsis" />
+                                                    </StackPanel>
+                                                </DockPanel>
+                                                <TextBlock Text="{Binding LimitText}" FontSize="10.5" Margin="0,1,0,0"
+                                                           Foreground="{DynamicResource TextSecondary}" TextTrimming="CharacterEllipsis" />
                                             </StackPanel>
-                                        </StackPanel>
-                                        <TextBlock Grid.Column="1" VerticalAlignment="Center" FontWeight="SemiBold"
+                                        </DockPanel>
+
+                                        <!-- Har bir ilova qatoridagi jonli trafik grafigi + qizil gorizontal limiter chizig'i -->
+                                        <v:AppLimitGraphControl Grid.Column="1" Height="34" Margin="6,0,8,0" VerticalAlignment="Center"
+                                                                Row="{Binding}"
+                                                                Tick="{Binding GraphTick}"
+                                                                DownloadCapBps="{Binding DownloadCapBps}"
+                                                                UploadCapBps="{Binding UploadCapBps}"
+                                                                IsBlocked="{Binding Blocked}"
+                                                                IsBoosted="{Binding IsBoosted}" />
+
+                                        <TextBlock Grid.Column="2" VerticalAlignment="Center" FontWeight="SemiBold" FontSize="11.5"
+                                                   Typography.NumeralAlignment="Tabular"
                                                    Foreground="{DynamicResource DownBrush}"
                                                    Text="{Binding DownBps, Converter={StaticResource Speed}}" />
-                                        <TextBlock Grid.Column="2" VerticalAlignment="Center" FontWeight="SemiBold"
+                                        <TextBlock Grid.Column="3" VerticalAlignment="Center" FontWeight="SemiBold" FontSize="11.5"
+                                                   Typography.NumeralAlignment="Tabular"
                                                    Foreground="{DynamicResource UpBrush}"
                                                    Text="{Binding UpBps, Converter={StaticResource Speed}}" />
-                                        <TextBlock Grid.Column="3" VerticalAlignment="Center" FontWeight="SemiBold"
+                                        <TextBlock Grid.Column="4" VerticalAlignment="Center" FontWeight="SemiBold" FontSize="11.5"
+                                                   Typography.NumeralAlignment="Tabular"
                                                    Text="{Binding TodayTotal, Converter={StaticResource Volume}}" />
+
+                                        <!-- Eksklyuziv yashil Booster tugmasi (bir vaqtda faqat 1 ilova) -->
+                                        <Button Grid.Column="5" Style="{StaticResource BoostRowButton}"
+                                                Content="{Binding BoostButtonLabel}"
+                                                Click="OnRowBoostClick"
+                                                ToolTip="Ushbu ilovaga maksimal internet tezligi va fokus berish (bir vaqtda faqat 1 ilova)" />
                                     </Grid>
                                 </DataTemplate>
                             </ListBox.ItemTemplate>
@@ -202,7 +300,7 @@
             </Border>
 
             <!-- Blocklist + Vaqtbay avtomatik profillar -->
-            <StackPanel Grid.Row="4" Margin="0,10,0,0">
+            <StackPanel Grid.Row="5" Margin="0,10,0,0">
                 <v:SectionExpander x:Name="BlocklistSection" HeaderKey="bl_title" Glyph="&#xE72E;" Margin="0,0,0,8">
                     <Grid>
                         <ItemsControl x:Name="BlockedList" Focusable="False">
@@ -287,18 +385,51 @@
                            Text="{Binding [limiter_none], Source={x:Static svc:Loc.Instance}}" />
 
                 <StackPanel x:Name="Fields" Visibility="Collapsed">
-                    <!-- Tanlangan ilovaning jonli kichik tezlik grafigi -->
+                    <!-- Tanlangan ilovaning jonli kichik tezlik grafigi + qizil limiter chizig'i -->
                     <Border Margin="0,12,0,4" Padding="10,8" CornerRadius="{DynamicResource CtlRadius}"
                             Background="{DynamicResource SegBg}" BorderBrush="{DynamicResource InsetBorder}" BorderThickness="1">
                         <StackPanel>
-                            <TextBlock Style="{StaticResource Label}" Margin="0,0,0,4" FontSize="11"
-                                       Text="{Binding [limiter_live_graph], Source={x:Static svc:Loc.Instance}}" />
-                            <v:GraphControl x:Name="AppMiniGraph" Height="64" Capacity="40" ShowGrid="True" />
+                            <DockPanel Margin="0,0,0,4">
+                                <TextBlock x:Name="MiniGraphCapLabel" DockPanel.Dock="Right" FontSize="10.5" FontWeight="Bold"
+                                           Foreground="#F43F5E" VerticalAlignment="Center" />
+                                <TextBlock Style="{StaticResource Label}" Margin="0" FontSize="11"
+                                           Text="{Binding [limiter_live_graph], Source={x:Static svc:Loc.Instance}}" />
+                            </DockPanel>
+                            <v:GraphControl x:Name="AppMiniGraph" Height="82" Capacity="45" ShowGrid="True" />
                         </StackPanel>
                     </Border>
 
+                    <!-- Tanlangan ilova uchun tezkor yashil Booster tugmasi -->
+                    <Button x:Name="SelectedBoostBtn" Margin="0,6,0,2" HorizontalAlignment="Stretch" Height="32"
+                            FontSize="12" FontWeight="Bold" Cursor="Hand" Click="OnSelectedBoostClick"
+                            Background="#1F10B981" BorderBrush="#9910B981" Foreground="#10B981"
+                            Content="⚡ Booster yoqish (Maksimal tezlik)">
+                        <Button.Template>
+                            <ControlTemplate TargetType="Button">
+                                <Border x:Name="Bd" CornerRadius="8"
+                                        Background="{TemplateBinding Background}"
+                                        BorderBrush="{TemplateBinding BorderBrush}"
+                                        BorderThickness="1">
+                                    <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" Margin="10,0" />
+                                </Border>
+                                <ControlTemplate.Triggers>
+                                    <Trigger Property="IsMouseOver" Value="True">
+                                        <Setter TargetName="Bd" Property="Opacity" Value="0.9" />
+                                        <Setter TargetName="Bd" Property="BorderBrush" Value="#6EE7B7" />
+                                    </Trigger>
+                                    <Trigger Property="IsPressed" Value="True">
+                                        <Setter TargetName="Bd" Property="Opacity" Value="0.78" />
+                                    </Trigger>
+                                    <Trigger Property="IsEnabled" Value="False">
+                                        <Setter Property="Opacity" Value="0.45" />
+                                    </Trigger>
+                                </ControlTemplate.Triggers>
+                            </ControlTemplate>
+                        </Button.Template>
+                    </Button>
+
                     <!-- Tezkor Ustuvorlik Yo'laklari (Priority Lanes) -->
-                    <TextBlock Style="{StaticResource Label}" Margin="0,12,0,6"
+                    <TextBlock Style="{StaticResource Label}" Margin="0,10,0,6"
                                Text="{Binding [limiter_priority], Source={x:Static svc:Loc.Instance}}" />
                     <UniformGrid Columns="4" Margin="0,0,0,4">
                         <Button Content="Kritik" Tag="0" Style="{StaticResource PillButton}" Padding="6,5" FontSize="11" Margin="0,0,4,0" Click="OnPriorityLaneClick" />
@@ -307,51 +438,55 @@
                         <Button Content="Fon" Tag="262144" Style="{StaticResource PillButton}" Padding="6,5" FontSize="11" Click="OnPriorityLaneClick" />
                     </UniformGrid>
 
-                    <!-- #24 Kunlik GB Kvota (Bandwidth Quota per App) -->
-                    <TextBlock Style="{StaticResource Label}" Margin="0,12,0,4" Text="Kunlik GB kvota (0 = o'chiq)" />
-                    <DockPanel Margin="0,0,0,4">
-                        <Button DockPanel.Dock="Right" Style="{StaticResource PillButton}" Padding="9,4" FontSize="11" Margin="6,0,0,0"
-                                Click="OnSaveDailyGbQuota" Content="Saqlash" />
-                        <ComboBox x:Name="DailyQuotaActionBox" DockPanel.Dock="Right" Width="92" Margin="6,0,0,0" SelectedIndex="0">
-                            <ComboBoxItem Content="Sekinlatish" Tag="Throttle" />
-                            <ComboBoxItem Content="Bloklash" Tag="Block" />
-                        </ComboBox>
-                        <TextBox x:Name="DailyGbQuotaBox" Padding="8,4" Text="0" />
-                    </DockPanel>
-                    <TextBlock x:Name="DailyQuotaStatusText" FontSize="10.5" Foreground="{DynamicResource TextSecondary}" Margin="0,0,0,4" />
+                    <!-- #24 Kunlik GB Kvota (Advanced) -->
+                    <StackPanel x:Name="DailyQuotaSection">
+                        <TextBlock Style="{StaticResource Label}" Margin="0,12,0,4" Text="Kunlik GB kvota (0 = o'chiq)" />
+                        <DockPanel Margin="0,0,0,4">
+                            <Button DockPanel.Dock="Right" Style="{StaticResource PillButton}" Padding="9,4" FontSize="11" Margin="6,0,0,0"
+                                    Click="OnSaveDailyGbQuota" Content="Saqlash" />
+                            <ComboBox x:Name="DailyQuotaActionBox" DockPanel.Dock="Right" Width="92" Margin="6,0,0,0" SelectedIndex="0">
+                                <ComboBoxItem Content="Sekinlatish" Tag="Throttle" />
+                                <ComboBoxItem Content="Bloklash" Tag="Block" />
+                            </ComboBox>
+                            <TextBox x:Name="DailyGbQuotaBox" Padding="8,4" Text="0" />
+                        </DockPanel>
+                        <TextBlock x:Name="DailyQuotaStatusText" FontSize="10.5" Foreground="{DynamicResource TextSecondary}" Margin="0,0,0,4" />
+                    </StackPanel>
 
-                    <TextBlock Style="{StaticResource Label}" Margin="0,10,0,8"
-                               Text="{Binding [col_period], Source={x:Static svc:Loc.Instance}}" />
-                    <Border Style="{StaticResource SegContainer}" HorizontalAlignment="Left">
-                        <StackPanel Orientation="Horizontal">
-                            <RadioButton x:Name="PDay" GroupName="lp" Tag="Day" Style="{StaticResource SegButton}"
-                                         Content="{Binding [period_day], Source={x:Static svc:Loc.Instance}}" />
-                            <RadioButton x:Name="PWeek" GroupName="lp" Tag="Week" Style="{StaticResource SegButton}"
-                                         Content="{Binding [period_week], Source={x:Static svc:Loc.Instance}}" />
-                            <RadioButton x:Name="PMonth" GroupName="lp" Tag="Month" Style="{StaticResource SegButton}"
-                                         Content="{Binding [period_month], Source={x:Static svc:Loc.Instance}}" />
-                        </StackPanel>
-                    </Border>
-
-                    <TextBlock Style="{StaticResource Label}" Margin="0,18,0,8"
-                               Text="{Binding [limiter_quota], Source={x:Static svc:Loc.Instance}}" />
-                    <StackPanel Orientation="Horizontal">
-                        <TextBox x:Name="QuotaBox" Width="100" MaxLength="9" />
-                        <Border Style="{StaticResource SegContainer}" Margin="10,0,0,0">
+                    <StackPanel x:Name="PeriodQuotaSection">
+                        <TextBlock Style="{StaticResource Label}" Margin="0,10,0,8"
+                                   Text="{Binding [col_period], Source={x:Static svc:Loc.Instance}}" />
+                        <Border Style="{StaticResource SegContainer}" HorizontalAlignment="Left">
                             <StackPanel Orientation="Horizontal">
-                                <RadioButton x:Name="UKb" GroupName="lu" Tag="KB" Content="KB" Style="{StaticResource SegButton}" />
-                                <RadioButton x:Name="UMb" GroupName="lu" Tag="MB" Content="MB" Style="{StaticResource SegButton}" />
-                                <RadioButton x:Name="UGb" GroupName="lu" Tag="GB" Content="GB" Style="{StaticResource SegButton}" />
+                                <RadioButton x:Name="PDay" GroupName="lp" Tag="Day" Style="{StaticResource SegButton}"
+                                             Content="{Binding [period_day], Source={x:Static svc:Loc.Instance}}" />
+                                <RadioButton x:Name="PWeek" GroupName="lp" Tag="Week" Style="{StaticResource SegButton}"
+                                             Content="{Binding [period_week], Source={x:Static svc:Loc.Instance}}" />
+                                <RadioButton x:Name="PMonth" GroupName="lp" Tag="Month" Style="{StaticResource SegButton}"
+                                             Content="{Binding [period_month], Source={x:Static svc:Loc.Instance}}" />
                             </StackPanel>
                         </Border>
-                    </StackPanel>
-                    <TextBlock Style="{StaticResource Hint}" Margin="0,4,0,0"
-                               Text="{Binding [limiter_empty_hint], Source={x:Static svc:Loc.Instance}}" />
 
-                    <TextBlock Style="{StaticResource Label}" Margin="0,16,0,8"
+                        <TextBlock Style="{StaticResource Label}" Margin="0,14,0,8"
+                                   Text="{Binding [limiter_quota], Source={x:Static svc:Loc.Instance}}" />
+                        <StackPanel Orientation="Horizontal">
+                            <TextBox x:Name="QuotaBox" Width="100" MaxLength="9" />
+                            <Border Style="{StaticResource SegContainer}" Margin="10,0,0,0">
+                                <StackPanel Orientation="Horizontal">
+                                    <RadioButton x:Name="UKb" GroupName="lu" Tag="KB" Content="KB" Style="{StaticResource SegButton}" />
+                                    <RadioButton x:Name="UMb" GroupName="lu" Tag="MB" Content="MB" Style="{StaticResource SegButton}" />
+                                    <RadioButton x:Name="UGb" GroupName="lu" Tag="GB" Content="GB" Style="{StaticResource SegButton}" />
+                                </StackPanel>
+                            </Border>
+                        </StackPanel>
+                        <TextBlock Style="{StaticResource Hint}" Margin="0,4,0,0"
+                                   Text="{Binding [limiter_empty_hint], Source={x:Static svc:Loc.Instance}}" />
+                    </StackPanel>
+
+                    <TextBlock Style="{StaticResource Label}" Margin="0,14,0,8"
                                Text="{Binding [limiter_down_cap], Source={x:Static svc:Loc.Instance}}" />
                     <StackPanel Orientation="Horizontal">
-                        <TextBox x:Name="DownCapBox" Width="100" MaxLength="9" />
+                        <TextBox x:Name="DownCapBox" Width="100" MaxLength="9" TextChanged="OnCapTextChanged" />
                         <Button x:Name="DownUnitBtn" Style="{StaticResource PillButton}" Margin="10,0,0,0" MinWidth="86" Click="OnDownUnitClick" />
                     </StackPanel>
                     <Slider x:Name="DownSlider" Minimum="0" Maximum="100" Value="0" Margin="0,8,0,4"
@@ -363,10 +498,10 @@
                         <Button Content="∞" Tag="0" Style="{StaticResource PillButton}" Padding="8,3" FontSize="11" Margin="0,0,0,4" Click="OnDownPresetClick" />
                     </WrapPanel>
 
-                    <TextBlock Style="{StaticResource Label}" Margin="0,14,0,8"
+                    <TextBlock Style="{StaticResource Label}" Margin="0,12,0,8"
                                Text="{Binding [limiter_up_cap], Source={x:Static svc:Loc.Instance}}" />
                     <StackPanel Orientation="Horizontal">
-                        <TextBox x:Name="UpCapBox" Width="100" MaxLength="9" />
+                        <TextBox x:Name="UpCapBox" Width="100" MaxLength="9" TextChanged="OnCapTextChanged" />
                         <Button x:Name="UpUnitBtn" Style="{StaticResource PillButton}" Margin="10,0,0,0" MinWidth="86" Click="OnUpUnitClick" />
                     </StackPanel>
                     <Slider x:Name="UpSlider" Minimum="0" Maximum="100" Value="0" Margin="0,8,0,0"

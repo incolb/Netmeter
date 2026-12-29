@@ -24,10 +24,20 @@ public sealed class AppLiveRow : INotifyPropertyChanged
     private double _iconSize = 28;
     public string AvatarColor { get => _avatarColor; set => Set(ref _avatarColor, value, nameof(AvatarColor)); }
 
+    public const int HistoryCapacity = 45;
+
     private double _downBps, _upBps;
     private long _todayDown, _todayUp;
     private string _limitText = "";
     private bool _blocked;
+    private double _downloadCapBps, _uploadCapBps;
+    private bool _isBoosted;
+    private int _graphTick;
+
+    private readonly double[] _downRing = new double[HistoryCapacity];
+    private readonly double[] _upRing = new double[HistoryCapacity];
+    private int _ringHead;
+    private int _ringCount;
 
     public AppLiveRow(string name, string? path)
     {
@@ -42,6 +52,50 @@ public sealed class AppLiveRow : INotifyPropertyChanged
     public long TodayTotal => _todayDown + _todayUp;
     public string LimitText { get => _limitText; set => Set(ref _limitText, value, nameof(LimitText)); }
     public bool Blocked { get => _blocked; set => Set(ref _blocked, value, nameof(Blocked)); }
+    public double DownloadCapBps
+    {
+        get => _downloadCapBps;
+        set
+        {
+            if (Math.Abs(_downloadCapBps - value) < 0.5) return;
+            _downloadCapBps = value;
+            Notify(nameof(DownloadCapBps), nameof(EffectiveCapBps), nameof(HasSpeedCap), nameof(CapBadgeText));
+            BumpGraphTick();
+        }
+    }
+    public double UploadCapBps
+    {
+        get => _uploadCapBps;
+        set
+        {
+            if (Math.Abs(_uploadCapBps - value) < 0.5) return;
+            _uploadCapBps = value;
+            Notify(nameof(UploadCapBps), nameof(EffectiveCapBps), nameof(HasSpeedCap), nameof(CapBadgeText));
+            BumpGraphTick();
+        }
+    }
+    public double EffectiveCapBps => _downloadCapBps > 0 ? _downloadCapBps : _uploadCapBps;
+    public bool HasSpeedCap => _downloadCapBps > 0 || _uploadCapBps > 0;
+    public string CapBadgeText => LimiterGraphMath.FormatCapTag(_downloadCapBps, _uploadCapBps);
+
+    /// <summary>Bir vaqtda faqat 1 ta ilova uchun faol bo'ladigan yashil NetLimiter Booster holati.</summary>
+    public bool IsBoosted
+    {
+        get => _isBoosted;
+        set
+        {
+            if (_isBoosted == value) return;
+            _isBoosted = value;
+            Notify(nameof(IsBoosted), nameof(BoostButtonLabel));
+            BumpGraphTick();
+        }
+    }
+    public string BoostButtonLabel => _isBoosted ? "⚡ FAOL" : "⚡ Boost";
+
+    /// <summary>Har soniyalik jonli grafik yangilanish signali (UI sparkline chizuvchisi uchun).</summary>
+    public int GraphTick { get => _graphTick; private set => Set(ref _graphTick, value, nameof(GraphTick)); }
+
+    public int HistoryCount => _ringCount;
 
     public double Rate => _downBps + _upBps;
 
@@ -52,21 +106,63 @@ public sealed class AppLiveRow : INotifyPropertyChanged
         // yengil silliqlash: raqamlar "titrab" ketmasligi uchun
         DownBps = (_downBps * 0.4 + d * 0.6) < 1 ? 0 : _downBps * 0.4 + d * 0.6;
         UpBps = (_upBps * 0.4 + u * 0.6) < 1 ? 0 : _upBps * 0.4 + u * 0.6;
+        AppendHistory(DownBps, UpBps);
     }
 
     public void SetRatesDirect(double downBps, double upBps)
     {
         DownBps = downBps < 1 ? 0 : downBps;
         UpBps = upBps < 1 ? 0 : upBps;
+        AppendHistory(DownBps, UpBps);
     }
 
+    private void AppendHistory(double downBps, double upBps)
+    {
+        _downRing[_ringHead] = downBps;
+        _upRing[_ringHead] = upBps;
+        _ringHead = (_ringHead + 1) % HistoryCapacity;
+        if (_ringCount < HistoryCapacity) _ringCount++;
+        BumpGraphTick();
+    }
+
+    /// <summary>So'nggi N ta nuqtani xronologik tartibda ajratilmasdan nusxalaydi (0 GC allocation).</summary>
+    public int CopyHistory(double[] downDest, double[] upDest)
+    {
+        int n = Math.Min(_ringCount, Math.Min(downDest.Length, upDest.Length));
+        if (n <= 0) return 0;
+        int start = (_ringHead - n + HistoryCapacity) % HistoryCapacity;
+        for (int i = 0; i < n; i++)
+        {
+            int idx = (start + i) % HistoryCapacity;
+            downDest[i] = _downRing[idx];
+            upDest[i] = _upRing[idx];
+        }
+        return n;
+    }
+
+    public (double[] Down, double[] Up) GetHistoryArrays()
+    {
+        int n = _ringCount;
+        var d = new double[n];
+        var u = new double[n];
+        CopyHistory(d, u);
+        return (d, u);
+    }
+
+    private void BumpGraphTick() => GraphTick = unchecked(_graphTick + 1);
+
     public event PropertyChangedEventHandler? PropertyChanged;
+
+    private void Notify(params string[] names)
+    {
+        foreach (string n in names) PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(n));
+    }
 
     private void Set<T>(ref T field, T value, params string[] names)
     {
         if (EqualityComparer<T>.Default.Equals(field, value)) return;
         field = value;
-        foreach (string n in names) PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(n));
+        Notify(names);
     }
 }
 
@@ -82,8 +178,21 @@ public sealed class TrafficHub
     private readonly Dictionary<string, AppLiveRow> _byName = new(StringComparer.OrdinalIgnoreCase);
     private DateTime _day = DateTime.MinValue;
     private int _tick;
+    private string? _boostedApp;
 
     public ObservableCollection<AppLiveRow> Rows { get; } = new();
+
+    /// <summary>Hozirgi eksklyuziv Boost qilingan ilova nomi (bir vaqtda ko'pi bilan bitta).</summary>
+    public string? BoostedApp => _boostedApp;
+
+    /// <summary>Eksklyuziv Boost holatini barcha qatorlarda darhol sinxronlaydi (faqat 1 ta qator IsBoosted = true).</summary>
+    public void SetBoostedApp(string? appName)
+    {
+        _boostedApp = string.IsNullOrWhiteSpace(appName) ? null : appName.Trim();
+        foreach (var row in Rows)
+            row.IsBoosted = _boostedApp != null && row.Name.Equals(_boostedApp, StringComparison.OrdinalIgnoreCase);
+        Resort();
+    }
 
     /// <summary>Yangi qator paydo bo'lganda yoki uning yo'li ma'lum bo'lganda (nom va ikonka to'ldirish uchun). UI oqimida chaqiriladi.</summary>
     public Action<AppLiveRow>? RowEnrich { get; set; }
@@ -182,8 +291,18 @@ public sealed class TrafficHub
         foreach (var row in Rows)
         {
             var rule = _limits.Find(row.Name);
-            if (rule == null) { row.LimitText = ""; row.Blocked = false; continue; }
-            row.Blocked = rule.BlockedPeriodKey != null;
+            row.IsBoosted = _boostedApp != null && row.Name.Equals(_boostedApp, StringComparison.OrdinalIgnoreCase);
+            if (rule == null)
+            {
+                row.LimitText = "";
+                row.Blocked = false;
+                row.DownloadCapBps = 0;
+                row.UploadCapBps = 0;
+                continue;
+            }
+            row.Blocked = rule.BlockedPeriodKey != null || (rule.Enabled && rule.ManualBlock);
+            row.DownloadCapBps = rule.Enabled ? rule.DownloadCapBps : 0;
+            row.UploadCapBps = rule.Enabled ? rule.UploadCapBps : 0;
             row.LimitText = DescribeLimit(rule, _limits.Used(rule, now), now);
         }
     }
@@ -205,10 +324,11 @@ public sealed class TrafficHub
         return v.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture) + " " + RateUnits.Label(u);
     }
 
-    /// <summary>Faol (tezligi bor) ilovalar yuqorida, keyin bugungi sarf bo'yicha.</summary>
+    /// <summary>Boosted ilova eng yuqorida, keyin faol (tezligi bor) ilovalar, keyin bugungi sarf bo'yicha.</summary>
     private void Resort()
     {
-        var desired = Rows.OrderByDescending(r => r.Rate > 0 ? 1 : 0)
+        var desired = Rows.OrderByDescending(r => r.IsBoosted ? 1 : 0)
+                          .ThenByDescending(r => r.Rate > 0 ? 1 : 0)
                           .ThenByDescending(r => r.Rate > 0 ? r.Rate : r.TodayTotal)
                           .ToList();
         for (int i = 0; i < desired.Count; i++)
@@ -229,6 +349,13 @@ public sealed class TrafficHub
     /// <summary>RemotePipeBackend (NetMeter.Service) dan olingan jonli holat bilan jadvalni sinxronlaydi (UI oqimida).</summary>
     public void SyncFromSnapshot(BackendSnapshot snap)
     {
+        var ruleMap = new Dictionary<string, LimitRule>(StringComparer.OrdinalIgnoreCase);
+        if (snap.Rules != null)
+        {
+            foreach (var r in snap.Rules)
+                if (!string.IsNullOrWhiteSpace(r.App)) ruleMap[r.App] = r;
+        }
+
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var a in snap.Apps)
         {
@@ -238,6 +365,17 @@ public sealed class TrafficHub
             row.TodayUp = a.TodayUp;
             row.LimitText = a.LimitText;
             row.Blocked = a.Blocked;
+            if (ruleMap.TryGetValue(a.Name, out var rule) && rule.Enabled)
+            {
+                row.DownloadCapBps = rule.DownloadCapBps;
+                row.UploadCapBps = rule.UploadCapBps;
+            }
+            else
+            {
+                row.DownloadCapBps = 0;
+                row.UploadCapBps = 0;
+            }
+            row.IsBoosted = _boostedApp != null && row.Name.Equals(_boostedApp, StringComparison.OrdinalIgnoreCase);
             seen.Add(a.Name);
         }
 
@@ -248,6 +386,9 @@ public sealed class TrafficHub
                 row.SetRatesDirect(0, 0);
                 row.LimitText = "";
                 row.Blocked = false;
+                row.DownloadCapBps = 0;
+                row.UploadCapBps = 0;
+                row.IsBoosted = _boostedApp != null && row.Name.Equals(_boostedApp, StringComparison.OrdinalIgnoreCase);
             }
         }
 

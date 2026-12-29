@@ -1,6 +1,6 @@
-# NetMeter 6.6.0 — Loyiha Holati
+# NetMeter 6.7.0 — Loyiha Holati
 
-- **Arxitektura:** `NetMeter.sln` (4 ta loyiha: `NetMeter.Core`, `NetMeter.Service`, `NetMeter`, `NetMeter.Tests`), `Version=6.6.0`.
+- **Arxitektura:** `NetMeter.sln` (4 ta loyiha: `NetMeter.Core`, `NetMeter.Service`, `NetMeter`, `NetMeter.Tests`), `Version=6.7.0`.
 - **Ma'lumotlar bazasi:** SQLite WAL (`NetMeterDb`) + `AppPaths.MigrateLegacyData()` (`%ProgramData%\NetMeter`, `AuthenticatedUserSid` Modify ACL) + `ImportLegacyJsonIfEmpty()` + `EnsureColumnNames()`.
 - **NetLimiter 2.1 (Ravon va Aniq):**
   - `WinDivertEngine`: 5-tuple bog'lanish, big-endian port konvertatsiyasi (`HostPort`), oldindan ochiq ulanishlarni ham `ActiveConnectionsService` orqali darhol tutish.
@@ -139,4 +139,8 @@
   - **`StatsPage` Kunlik Drill-Down:** istalgan kun/hafta/oy/kalendar tanlanganda o'ng panelda jami trafik va taxminiy xarajat (`UZS`) bilan birga **Top-5 ilova va Top-3 sayt** ko'rinadi.
   - **Pro Nazorat & 1-Klik `.nmbackup` (`BackupRestoreService`, `AlertPopupWindow`, `SettingsPage`, `App.xaml.cs`):** `NewApp` (`Ruxsat / 1 MB/s / Bloklash`) va `NewLanDevice` jonli ogohlantirish kartalari; **Per-App VPN Kill Switch** (`VpnBoundAppsCsv`); SHA-256 tekshirilgan atomik `.nmbackup` zaxira/tiklash (`pre-restore-backup` himoyasi bilan).
   - **3-Qadamli Onboarding & To'liq Zero-Idle (`OnboardingWindow`, `AppWindow`, `App.xaml.cs`):** yangi kompyuterda 10 soniyalik sozlash ustasi hamda oyna yig'ilganda faol sahifa taymerlarini to'liq to'xtatib, fon pollini 3s ga tushiruvchi Zero-Idle rejimi.
-- **Testlar:** `dotnet test -c Release` — 29/29 o'tdi (0 xato, 0 ogohlantirish).
+- **NetMeter 6.7.0 — Kengaytirilgan NetLimiter (Har bir ilovada jonli trafik grafigi + qizil limiter chizig'i + eksklyuziv yashil Booster) va `Oddiy` rejim integratsiyasi:**
+  - **Qator ichidagi real-time grafik & proporsional qizil limiter chizig'i (`AppLimitGraphControl`, `LimiterGraphMath`, `TrafficHub`, `GraphControl`):** har bir ilova qatorida 45 soniyalik 0-allocation jonli Download/Upload egri chizig'i; cheklov qo'yilganda uning qiymatiga aynan proporsional balandlikda nurli qizil gorizontal limiter chizig'i, tepasida qizil taqiqlangan hudud va `≤ ...` yorlig'i chiziladi; o'ng paneldagi `AppMiniGraph` da ham slayder harakatiga mos jonli qizil chiziq ko'rinadi.
+  - **Eksklyuziv yashil `⚡ Boost` tugmasi (`FocusBoostEngine`, `App.xaml.cs`, `LimiterPage`, `BoosterPage`):** har bir ilova qatorida mavjud, bir vaqtda faqat 1 ta ilova uchun ishlaydi — tanlangan ilovadan cheklovlarni olib tashlaydi, Windows QoS DSCP-46 va Anti-Bufferbloat ni yoqadi, fon ilovalarini 2 soniyalik Sustain Watchdog bilan `12 KB/s` ga jilovlaydi, to'xtatilganda yoki boshqa ilovaga o'tkazilganda avvalgi barcha foydalanuvchi qoidalarini toza tiklaydi.
+  - **`Oddiy` rejimda kengaytirilgan `NetLimiter` (`AppWindow`, `LimiterPage`, `OnboardingWindow`):** `NetLimiter` `Oddiy` rejimdagi 6 ta asosiy sahifa qatoriga qo'shildi va `Oddiy` rejimda faqat jonli grafiklar, qizil limiter chizig'i, yashil `⚡ Boost` tugmasi hamda tezlik slayderlari toza ko'rinishda qoladi.
+- **Testlar:** `dotnet test -c Release` — 30/30 o'tdi (0 xato, 0 ogohlantirish).

@@ -27,8 +27,6 @@ public partial class BoosterPage : UserControl
     private readonly DispatcherTimer _keepAliveTimer = new() { Interval = TimeSpan.FromSeconds(12) };
     private CancellationTokenSource? _dlCts;
     private string? _lastSavedPath;
-    private readonly HashSet<string> _focusThrottledApps = new(StringComparer.OrdinalIgnoreCase);
-    private string? _focusTargetApp;
     private double _focusPeakUpBps, _focusPeakDownBps;
     private int _sustainTick;
     private QuickBenchSample? _beforeSample;
@@ -66,7 +64,10 @@ public partial class BoosterPage : UserControl
         var unit = _app.Settings.SpeedUnit;
         LiveSpeedBadge.Text = $"↓ {Format.Speed(dn, unit)}   ↑ {Format.Speed(up, unit)}";
 
-        string? watchApp = _focusTargetApp ?? (FocusAppCombo?.SelectedItem as string);
+        string? activeFocus = _app.FocusBooster?.ActiveApp;
+        FocusStopBtn.Visibility = !string.IsNullOrEmpty(activeFocus) ? Visibility.Visible : Visibility.Collapsed;
+
+        string? watchApp = activeFocus ?? (FocusAppCombo?.SelectedItem as string);
         if (!string.IsNullOrEmpty(watchApp))
         {
             var row = _app.Hub.Rows.FirstOrDefault(r => r.Name.Equals(watchApp, StringComparison.OrdinalIgnoreCase));
@@ -74,47 +75,31 @@ public partial class BoosterPage : UserControl
             FocusLiveGraph.Push(ad, au);
             FocusTargetLiveText.Text = $"{watchApp}: ↓ {Format.Speed(ad, unit)} · ↑ {Format.Speed(au, unit)}";
 
-            if (_focusTargetApp != null)
+            if (!string.IsNullOrEmpty(activeFocus))
             {
                 if (au > _focusPeakUpBps) _focusPeakUpBps = au;
                 if (ad > _focusPeakDownBps) _focusPeakDownBps = ad;
 
-                // Uzluksiz 2-soniyalik Sustain Watchdog: yangi uyg'ongan fon ilovalarini ham darhol 12 KB/s ga jilovlaydi!
-                if (++_sustainTick % 2 == 0)
-                    _ = EnforceContinuousSustainTickAsync(_focusTargetApp);
-
-                // Agar pik tezlikka nisbatan 60%+ pasaysa, sababini ochiq ko'rsatamiz
+                int bgCount = _app.FocusBooster!.ThrottledBackgroundCount;
                 double peak = Math.Max(_focusPeakUpBps, _focusPeakDownBps);
                 double cur = Math.Max(au, ad);
-                if (peak > 1_000_000 && cur > 10_000 && cur < peak * 0.35 && _sustainTick > 15)
+                if (peak > 1_000_000 && cur > 10_000 && cur < peak * 0.35 && ++_sustainTick > 15)
                 {
-                    FocusStatusText.Text = $"🎯 SUSTAIN FAOL [{_focusTargetApp}] · Fon cheklangan: {_focusThrottledApps.Count} ta · ⚠ Pikdan ({Format.Speed(peak, unit)}) pasaydi — bu server tomonlama cheklov (masalan Telegram Free DC) yoki ISP shaping bo'lishi mumkin.";
+                    FocusStatusText.Text = $"🎯 SUSTAIN FAOL [{activeFocus}] · Fon cheklangan: {bgCount} ta · ⚠ Pikdan ({Format.Speed(peak, unit)}) pasaydi — bu server tomonlama cheklov (masalan Telegram Free DC) yoki ISP shaping bo'lishi mumkin.";
+                }
+                else
+                {
+                    FocusStatusText.Text = $"🎯 SUSTAIN FAOL [{activeFocus}] · {bgCount} ta fon ilova 12 KB/s ga jilovlangan · {_app.FocusBooster.LastQosMessage}";
+                    FocusStatusText.Foreground = new SolidColorBrush(Color.FromRgb(0x10, 0xB9, 0x81));
                 }
             }
-        }
-    }
-
-    private async Task EnforceContinuousSustainTickAsync(string target)
-    {
-        var newHogs = _app.Hub.Rows
-            .Where(r => !string.IsNullOrWhiteSpace(r.Name)
-                     && !r.Name.Equals(target, StringComparison.OrdinalIgnoreCase)
-                     && !PacketShaper.ProtectedProcesses.Contains(r.Name)
-                     && (r.DownBps + r.UpBps) > 16_384
-                     && !_focusThrottledApps.Contains(r.Name))
-            .Select(r => r.Name)
-            .Distinct(StringComparer.OrdinalIgnoreCase)
-            .ToList();
-
-        if (newHogs.Count == 0) return;
-        await Task.Run(() =>
-        {
-            foreach (string appName in newHogs)
+            else
             {
-                _app.Backend.UpsertRule(new LimitRule { App = appName, DownloadCapBps = 12_288, UploadCapBps = 12_288, Enabled = true });
-                lock (_focusThrottledApps) _focusThrottledApps.Add(appName);
+                _focusPeakUpBps = 0;
+                _focusPeakDownBps = 0;
+                _sustainTick = 0;
             }
-        });
+        }
     }
 
     private void RefreshFocusAppsList()
@@ -289,78 +274,26 @@ public partial class BoosterPage : UserControl
         FocusStartBtn.IsEnabled = false;
         try
         {
-            await ClearFocusLaneInternalAsync();
-            _focusTargetApp = target;
             _focusPeakUpBps = 0;
             _focusPeakDownBps = 0;
             _sustainTick = 0;
-
-            // 1. Tanlangan ilovadan cheklovni olib tashlaymiz + Windows QoS DSCP-46 ustuvorlik qo'yamiz
-            await Task.Run(() => _app.Backend.RemoveRule(target));
-            var qosRes = await Task.Run(() => NetBoosterService.ApplyAppDscpPriority(target));
-
-            // 2. Anti-Bufferbloat ni avtomatik yoqamiz (uzoq upload da TCP ACK lar bo'g'ilmasin!)
-            if (!_app.Settings.AntiBufferbloatEnabled)
-            {
-                _app.Settings.AntiBufferbloatEnabled = true;
-                _app.Settings.Commit();
-                AntiBloatToggle.IsChecked = true;
-            }
-
-            // 3. Barcha fon ilovalarini 12 KB/s ga vaqtincha tushiramiz (+ Watchdog yangi chiqqanlarini ham ushlab turadi)
-            var others = _app.Hub.Rows
-                .Select(r => r.Name)
-                .Where(n => !string.IsNullOrWhiteSpace(n)
-                         && !n.Equals(target, StringComparison.OrdinalIgnoreCase)
-                         && !PacketShaper.ProtectedProcesses.Contains(n))
-                .Distinct(StringComparer.OrdinalIgnoreCase)
-                .ToList();
-
-            await Task.Run(() =>
-            {
-                foreach (string appName in others)
-                {
-                    _app.Backend.UpsertRule(new LimitRule
-                    {
-                        App = appName,
-                        DownloadCapBps = 12_288,
-                        UploadCapBps = 12_288,
-                        Enabled = true
-                    });
-                    lock (_focusThrottledApps) _focusThrottledApps.Add(appName);
-                }
-            });
-
-            FocusStopBtn.Visibility = Visibility.Visible;
-            FocusStatusText.Text = $"🎯 SUSTAIN FAOL [{target}] · {_focusThrottledApps.Count} ta fon ilova 12 KB/s ga jilovlandi · {qosRes.Message}";
+            var res = await _app.StartAppBoostAsync(target);
+            AntiBloatToggle.IsChecked = _app.Settings.AntiBufferbloatEnabled;
+            FocusStopBtn.Visibility = res.Active ? Visibility.Visible : Visibility.Collapsed;
+            FocusStatusText.Text = res.Message;
             FocusStatusText.Foreground = new SolidColorBrush(Color.FromRgb(0x10, 0xB9, 0x81));
             await RefreshStackStatusAsync();
-            await _app.RefreshSnapshotAsync();
         }
         finally { FocusStartBtn.IsEnabled = true; }
     }
 
     private async void OnStopFocusLaneClick(object sender, RoutedEventArgs e)
     {
-        await ClearFocusLaneInternalAsync();
+        var res = await _app.StopAppBoostAsync();
         FocusStopBtn.Visibility = Visibility.Collapsed;
-        FocusStatusText.Text = "Sustain to'xtatildi — barcha fon ilovalari cheklovi va QoS DSCP olib tashlandi.";
+        FocusStatusText.Text = res.Message;
         FocusStatusText.SetResourceReference(TextBlock.ForegroundProperty, "TextSecondary");
         await RefreshStackStatusAsync();
-        await _app.RefreshSnapshotAsync();
-    }
-
-    private async Task ClearFocusLaneInternalAsync()
-    {
-        List<string> list;
-        lock (_focusThrottledApps) { list = _focusThrottledApps.ToList(); _focusThrottledApps.Clear(); }
-        _focusTargetApp = null;
-        await Task.Run(() =>
-        {
-            NetBoosterService.ClearAppDscpPriority();
-            foreach (string appName in list)
-                _app.Backend.RemoveRule(appName);
-        });
     }
 
     // ---- Upload Anti-Bufferbloat & Session Keep-Alive ----

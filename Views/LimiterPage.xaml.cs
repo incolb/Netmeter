@@ -79,6 +79,7 @@ public partial class LimiterPage : UserControl
     {
         var row = Selected;
         if (row == null || sender is not FrameworkElement { Tag: string s } || !long.TryParse(s, out long bps)) return;
+        _app.FocusBooster.ReleaseIfTargetModified(row.Name);
         var rule = FindRule(row.Name) ?? new LimitRule { App = row.Name };
         rule.ExePath = row.Path ?? rule.ExePath ?? "";
         rule.DownloadCapBps = bps;
@@ -88,6 +89,72 @@ public partial class LimiterPage : UserControl
         await _app.RefreshSnapshotAsync();
         OnSelectionChanged(RowsList, null!);
         Status(Loc.T("limiter_saved"));
+    }
+
+    private async void OnRowBoostClick(object sender, RoutedEventArgs e)
+    {
+        e.Handled = true;
+        if ((sender as FrameworkElement)?.DataContext is not AppLiveRow row) return;
+        if (sender is Button btn) btn.IsEnabled = false;
+        try
+        {
+            var res = await _app.ToggleAppBoostAsync(row.Name);
+            Status(res.Message);
+            RefreshState();
+            if (Selected != null && Selected.Name.Equals(row.Name, StringComparison.OrdinalIgnoreCase))
+                OnSelectionChanged(RowsList, null!);
+        }
+        finally
+        {
+            if (sender is Button btn2) btn2.IsEnabled = true;
+        }
+    }
+
+    private async void OnSelectedBoostClick(object sender, RoutedEventArgs e)
+    {
+        var row = Selected;
+        if (row == null) return;
+        SelectedBoostBtn.IsEnabled = false;
+        try
+        {
+            var res = await _app.ToggleAppBoostAsync(row.Name);
+            Status(res.Message);
+            RefreshState();
+            OnSelectionChanged(RowsList, null!);
+        }
+        finally
+        {
+            SelectedBoostBtn.IsEnabled = true;
+        }
+    }
+
+    private async void OnStopBoostBannerClick(object sender, RoutedEventArgs e)
+    {
+        var res = await _app.StopAppBoostAsync();
+        Status(res.Message);
+        RefreshState();
+        if (Selected != null) OnSelectionChanged(RowsList, null!);
+    }
+
+    private void ApplyExperienceMode()
+    {
+        bool adv = _app.Settings.IsAdvanced;
+        var proVis = adv ? Visibility.Visible : Visibility.Collapsed;
+        if (AskPanel != null) AskPanel.Visibility = proVis;
+        if (ViewModeSeg != null) ViewModeSeg.Visibility = proVis;
+        if (AppGroupsBtn != null) AppGroupsBtn.Visibility = proVis;
+        if (DomainLimitBtn != null) DomainLimitBtn.Visibility = proVis;
+        if (AutopilotBtn != null) AutopilotBtn.Visibility = proVis;
+        if (ScheduleSection != null) ScheduleSection.Visibility = proVis;
+        if (DailyQuotaSection != null) DailyQuotaSection.Visibility = proVis;
+        if (PeriodQuotaSection != null) PeriodQuotaSection.Visibility = proVis;
+
+        if (!adv && ModeKanbanBtn?.IsChecked == true)
+        {
+            ModeListBtn.IsChecked = true;
+            RowsList.Visibility = Visibility.Visible;
+            KanbanBoard.Visibility = Visibility.Collapsed;
+        }
     }
 
     private LimitRule? FindRule(string app)
@@ -100,12 +167,26 @@ public partial class LimiterPage : UserControl
 
     private void RefreshState()
     {
+        ApplyExperienceMode();
         var status = _app.MonitorStatus;
         AdminBanner.Visibility = status.Active ? Visibility.Collapsed : Visibility.Visible;
         BannerText.Text = status.Elevated && status.Error != null
             ? Loc.T("monitor_error") + ": " + status.Error
             : Loc.T("admin_needed_text");
         EmptyText.Visibility = _app.Hub.Rows.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+
+        // Eksklyuziv faol Booster banneri
+        string? boostedApp = _app.FocusBooster?.ActiveApp;
+        if (!string.IsNullOrEmpty(boostedApp))
+        {
+            int bgCount = _app.FocusBooster!.ThrottledBackgroundCount;
+            BoostActiveBanner.Visibility = Visibility.Visible;
+            BoostActiveBannerText.Text = $"BOOSTER FAOL: {boostedApp} — maksimal tezlik va QoS DSCP-46 ({bgCount} ta fon ilova 12 KB/s ga jilovlandi)";
+        }
+        else
+        {
+            BoostActiveBanner.Visibility = Visibility.Collapsed;
+        }
 
         var snap = _app.LatestSnapshot;
         bool wd = snap?.WinDivertActive == true;
@@ -121,6 +202,7 @@ public partial class LimiterPage : UserControl
             ProfStrict.IsChecked = prof == LimiterProfile.Strict;
             KillSwitchToggle.IsChecked = snap?.KillSwitch ?? _app.Settings.KillSwitch;
             AskToggle.IsChecked = snap?.AskToConnect ?? _app.Settings.AskToConnect;
+            if (AntiBufferToggle != null) AntiBufferToggle.IsChecked = _app.Settings.AntiBufferbloatEnabled;
         }
         finally
         {
@@ -132,16 +214,76 @@ public partial class LimiterPage : UserControl
         BlockBtn.Visibility = row is { Blocked: false } ? Visibility.Visible : Visibility.Collapsed;
         if (row != null)
         {
+            UpdateSelectedBoostButtonVisual(row);
             var (dh, uh) = ThemeManager.EffectiveSpeedColors(_app.Settings);
             AppMiniGraph.SetColors(
                 ColorUtil.Parse(dh, System.Windows.Media.Color.FromRgb(0x38, 0xBD, 0xF8)),
                 ColorUtil.Parse(uh, System.Windows.Media.Color.FromRgb(0xFB, 0x92, 0x3C)));
             AppMiniGraph.Smooth = _app.Settings.SmoothGraphs;
             AppMiniGraph.Formatter = v => Format.Speed(v, _app.Settings.SpeedUnit);
-            AppMiniGraph.Push(row.DownBps, row.UpBps);
+            var (hd, hu) = row.GetHistoryArrays();
+            AppMiniGraph.SetSeries(hd, hu, AppLiveRow.HistoryCapacity);
+            UpdateMiniGraphOverlayPreview();
         }
         SyncBlocklist();
         SyncSchedules(snap?.Schedules);
+    }
+
+    private void UpdateSelectedBoostButtonVisual(AppLiveRow row)
+    {
+        if (SelectedBoostBtn == null) return;
+        if (row.IsBoosted)
+        {
+            SelectedBoostBtn.Content = "⚡ BOOSTER FAOL — To'xtatish uchun bosing";
+            SelectedBoostBtn.Background = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(0x10, 0xB9, 0x81));
+            SelectedBoostBtn.BorderBrush = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(0x6E, 0xE7, 0xB7));
+            SelectedBoostBtn.Foreground = System.Windows.Media.Brushes.White;
+        }
+        else
+        {
+            SelectedBoostBtn.Content = "⚡ Booster yoqish (Maksimal tezlik va fokus)";
+            SelectedBoostBtn.Background = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromArgb(0x22, 0x10, 0xB9, 0x81));
+            SelectedBoostBtn.BorderBrush = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromArgb(0x99, 0x10, 0xB9, 0x81));
+            SelectedBoostBtn.Foreground = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(0x10, 0xB9, 0x81));
+        }
+    }
+
+    /// <summary>Tanlangan ilova grafigidagi qizil gorizontal cheklov chizig'ini slayder/kiritilgan qiymatga mos jonli yangilaydi.</summary>
+    private void UpdateMiniGraphOverlayPreview()
+    {
+        var row = Selected;
+        if (row == null || AppMiniGraph == null) return;
+
+        double downBps = TryNumber(DownCapBox?.Text ?? "", out double d) && d > 0 ? RateUnits.ToBytesPerSec(d, _downUnit) : 0;
+        double upBps = TryNumber(UpCapBox?.Text ?? "", out double u) && u > 0 ? RateUnits.ToBytesPerSec(u, _upUnit) : 0;
+        double primary = downBps > 0 ? downBps : upBps;
+        double secondary = downBps > 0 && upBps > 0 ? upBps : 0;
+        string tag = LimiterGraphMath.FormatCapTag(downBps, upBps);
+
+        AppMiniGraph.SetLimiterOverlay(primary, secondary, tag, row.Blocked, row.IsBoosted);
+
+        if (MiniGraphCapLabel != null)
+        {
+            if (row.Blocked)
+            {
+                MiniGraphCapLabel.Text = "⛔ BLOKLANGAN";
+                MiniGraphCapLabel.Foreground = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(0xF4, 0x3F, 0x5E));
+            }
+            else if (primary > 0)
+            {
+                MiniGraphCapLabel.Text = $"LIMIT {tag}";
+                MiniGraphCapLabel.Foreground = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(0xF4, 0x3F, 0x5E));
+            }
+            else if (row.IsBoosted)
+            {
+                MiniGraphCapLabel.Text = "⚡ BOOST MAX";
+                MiniGraphCapLabel.Foreground = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(0x10, 0xB9, 0x81));
+            }
+            else
+            {
+                MiniGraphCapLabel.Text = "";
+            }
+        }
     }
 
     private void SyncSchedules(List<ScheduleRule>? rules)
@@ -205,22 +347,30 @@ public partial class LimiterPage : UserControl
     {
         if (_syncingSliders || DownCapBox == null) return;
         double bps = SliderToBps(e.NewValue);
-        if (bps <= 0) { DownCapBox.Text = ""; return; }
+        if (bps <= 0) { DownCapBox.Text = ""; UpdateMiniGraphOverlayPreview(); return; }
         var (v, u) = RateUnits.Best(bps);
         _downUnit = u;
         DownCapBox.Text = v.ToString("0.#", CultureInfo.InvariantCulture);
         UpdateUnitButtons();
+        UpdateMiniGraphOverlayPreview();
     }
 
     private void OnUpSliderChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
     {
         if (_syncingSliders || UpCapBox == null) return;
         double bps = SliderToBps(e.NewValue);
-        if (bps <= 0) { UpCapBox.Text = ""; return; }
+        if (bps <= 0) { UpCapBox.Text = ""; UpdateMiniGraphOverlayPreview(); return; }
         var (v, u) = RateUnits.Best(bps);
         _upUnit = u;
         UpCapBox.Text = v.ToString("0.#", CultureInfo.InvariantCulture);
         UpdateUnitButtons();
+        UpdateMiniGraphOverlayPreview();
+    }
+
+    private void OnCapTextChanged(object sender, TextChangedEventArgs e)
+    {
+        if (_syncingSliders) return;
+        UpdateMiniGraphOverlayPreview();
     }
 
     private void OnDownPresetClick(object sender, RoutedEventArgs e)
@@ -240,6 +390,7 @@ public partial class LimiterPage : UserControl
             }
         }
         finally { _syncingSliders = false; }
+        UpdateMiniGraphOverlayPreview();
     }
 
     private async void OnProfileChecked(object sender, RoutedEventArgs e)
@@ -307,27 +458,28 @@ public partial class LimiterPage : UserControl
             UMb.IsChecked = true;
         }
 
-        AppMiniGraph.SetSeries([], [], 40);
-
-        if (rule != null && rule.DownloadCapBps > 0)
-        {
-            var (v, u) = RateUnits.Best(rule.DownloadCapBps);
-            DownCapBox.Text = v.ToString("0.##", CultureInfo.InvariantCulture);
-            _downUnit = u;
-        }
-        else DownCapBox.Text = "";
-
-        if (rule != null && rule.UploadCapBps > 0)
-        {
-            var (v, u) = RateUnits.Best(rule.UploadCapBps);
-            UpCapBox.Text = v.ToString("0.##", CultureInfo.InvariantCulture);
-            _upUnit = u;
-        }
-        else UpCapBox.Text = "";
+        var (histD, histU) = row.GetHistoryArrays();
+        AppMiniGraph.SetSeries(histD, histU, AppLiveRow.HistoryCapacity);
 
         _syncingSliders = true;
         try
         {
+            if (rule != null && rule.DownloadCapBps > 0)
+            {
+                var (v, u) = RateUnits.Best(rule.DownloadCapBps);
+                DownCapBox.Text = v.ToString("0.##", CultureInfo.InvariantCulture);
+                _downUnit = u;
+            }
+            else DownCapBox.Text = "";
+
+            if (rule != null && rule.UploadCapBps > 0)
+            {
+                var (v, u) = RateUnits.Best(rule.UploadCapBps);
+                UpCapBox.Text = v.ToString("0.##", CultureInfo.InvariantCulture);
+                _upUnit = u;
+            }
+            else UpCapBox.Text = "";
+
             DownSlider.Value = BpsToSlider(rule?.DownloadCapBps ?? 0);
             UpSlider.Value = BpsToSlider(rule?.UploadCapBps ?? 0);
         }
@@ -365,6 +517,7 @@ public partial class LimiterPage : UserControl
         bool wd = _app.LatestSnapshot?.WinDivertActive == true;
         if (!wd && string.IsNullOrEmpty(row.Path)) { Status(Loc.T("limiter_no_path")); return; }
 
+        _app.FocusBooster.ReleaseIfTargetModified(row.Name);
         var rule = FindRule(row.Name) ?? new LimitRule { App = row.Name };
         rule.ExePath = row.Path ?? rule.ExePath ?? "";
         rule.ManualBlock = true;
@@ -407,8 +560,8 @@ public partial class LimiterPage : UserControl
 
     private static RateUnit NextUnit(RateUnit u) => (RateUnit)(((int)u + 1) % Enum.GetValues<RateUnit>().Length);
 
-    private void OnDownUnitClick(object sender, RoutedEventArgs e) { _downUnit = NextUnit(_downUnit); UpdateUnitButtons(); }
-    private void OnUpUnitClick(object sender, RoutedEventArgs e) { _upUnit = NextUnit(_upUnit); UpdateUnitButtons(); }
+    private void OnDownUnitClick(object sender, RoutedEventArgs e) { _downUnit = NextUnit(_downUnit); UpdateUnitButtons(); UpdateMiniGraphOverlayPreview(); }
+    private void OnUpUnitClick(object sender, RoutedEventArgs e) { _upUnit = NextUnit(_upUnit); UpdateUnitButtons(); UpdateMiniGraphOverlayPreview(); }
     private void OnTimerUnitClick(object sender, RoutedEventArgs e)
     {
         _timerUnit = (TimerUnit)(((int)_timerUnit + 1) % Enum.GetValues<TimerUnit>().Length);
@@ -469,6 +622,8 @@ public partial class LimiterPage : UserControl
 
         var period = PWeek.IsChecked == true ? LimitPeriod.Week : PMonth.IsChecked == true ? LimitPeriod.Month : LimitPeriod.Day;
         DateTime now = DateTime.Now;
+        if (downBps > 0 || upBps > 0 || quota > 0)
+            _app.FocusBooster.ReleaseIfTargetModified(row.Name);
         var existing = FindRule(row.Name);
         var rule = new LimitRule
         {
@@ -503,9 +658,16 @@ public partial class LimiterPage : UserControl
     {
         await Task.Run(() => _app.Backend.RemoveRule(row.Name));
         await _app.RefreshSnapshotAsync();
-        QuotaBox.Text = "";
-        DownCapBox.Text = "";
-        UpCapBox.Text = "";
+        _syncingSliders = true;
+        try
+        {
+            QuotaBox.Text = "";
+            DownCapBox.Text = "";
+            UpCapBox.Text = "";
+            DownSlider.Value = 0;
+            UpSlider.Value = 0;
+        }
+        finally { _syncingSliders = false; }
         Status(Loc.T("limiter_saved"));
         RefreshState();
     }
@@ -607,6 +769,7 @@ public partial class LimiterPage : UserControl
     private async void OnKanbanDrop(object sender, DragEventArgs e)
     {
         if (sender is not Border { Tag: string lane } || e.Data.GetData(DataFormats.StringFormat) is not string appName) return;
+        _app.FocusBooster.ReleaseIfTargetModified(appName);
         var row = _app.Hub.Rows.FirstOrDefault(x => x.Name.Equals(appName, StringComparison.OrdinalIgnoreCase));
         var rule = FindRule(appName) ?? new LimitRule { App = appName, ExePath = row?.Path ?? "" };
         rule.Enabled = true;
