@@ -66,6 +66,7 @@ public sealed class LocalBackend : ITrafficBackend
     private readonly HashSet<string> _knownApps = new(StringComparer.OrdinalIgnoreCase);
     private readonly HashSet<string> _knownLanMacs = new(StringComparer.OrdinalIgnoreCase);
     private volatile bool _lastVpnConnected;
+    private readonly HashSet<string> _lastBlockedApps = new(StringComparer.OrdinalIgnoreCase);
     private bool _vpnEverObserved;
     private DateTime _lastLoopErrLogUtc = DateTime.MinValue;
     private LimiterProfile? _lastScheduledProfile;
@@ -322,6 +323,26 @@ public sealed class LocalBackend : ITrafficBackend
             blockedApps.Add(bound);
 
         _shaper.SetBlockedApps(blockedApps);
+        _winDivert.NotifyRulesChanged();
+
+        // Yangi bloklangan ilovalarning allaqachon ochiq TCP ulanishlarini darhol (DELETE_TCB) uzamiz
+        var newlyBlocked = new List<string>();
+        lock (_lastBlockedApps)
+        {
+            foreach (string app in blockedApps)
+                if (!_lastBlockedApps.Contains(app)) newlyBlocked.Add(app);
+            _lastBlockedApps.Clear();
+            foreach (string app in blockedApps) _lastBlockedApps.Add(app);
+        }
+        if (newlyBlocked.Count > 0 && EtwNetworkMonitor.IsElevated)
+        {
+            _ = Task.Run(() =>
+            {
+                foreach (string app in newlyBlocked)
+                    ActiveConnectionsService.CloseTcpConnectionsForApp(app);
+            });
+        }
+
         _throttler.SetCaps(_winDivert.IsRunning ? new Dictionary<string, double>() : _limits.DownloadCaps(now), DateTime.UtcNow);
     }
 
@@ -962,6 +983,8 @@ public sealed class LocalBackend : ITrafficBackend
 
     public void UpsertRule(LimitRule rule)
     {
+        if (string.IsNullOrWhiteSpace(rule.ExePath) && !string.IsNullOrWhiteSpace(rule.App))
+            rule.ExePath = _appUsage.GetPath(rule.App) ?? "";
         var now = DateTime.Now;
         _limits.SkipQosCaps = _winDivert.IsRunning;
         _limits.Upsert(rule, now);
@@ -997,17 +1020,33 @@ public sealed class LocalBackend : ITrafficBackend
     {
         _settings.KillSwitch = enabled;
         _shaper.KillSwitch = enabled;
+        _winDivert.NotifyRulesChanged();
     }
 
     public void SetAskToConnect(bool enabled)
     {
         _settings.AskToConnect = enabled;
         _shaper.AskToConnect = enabled;
+        _winDivert.NotifyRulesChanged();
     }
 
-    public void ResolveAsk(string app, bool allow, bool remember = true) => _shaper.ResolveAsk(app, allow, remember);
-    public void UpsertFilter(NetworkFilterRule rule) => _shaper.UpsertFilter(rule);
-    public void RemoveFilter(string id) => _shaper.RemoveFilter(id);
+    public void ResolveAsk(string app, bool allow, bool remember = true)
+    {
+        _shaper.ResolveAsk(app, allow, remember);
+        _winDivert.NotifyRulesChanged();
+    }
+
+    public void UpsertFilter(NetworkFilterRule rule)
+    {
+        _shaper.UpsertFilter(rule);
+        _winDivert.NotifyRulesChanged();
+    }
+
+    public void RemoveFilter(string id)
+    {
+        _shaper.RemoveFilter(id);
+        _winDivert.NotifyRulesChanged();
+    }
     public void UpsertSchedule(ScheduleRule rule)
     {
         _schedules.Upsert(rule);

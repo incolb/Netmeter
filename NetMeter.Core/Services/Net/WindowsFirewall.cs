@@ -69,8 +69,49 @@ public sealed class WindowsFirewall : IFirewall
     private static int Ps(string command) =>
         Run("powershell.exe", "-NoProfile -NonInteractive -ExecutionPolicy Bypass -Command \"" + command.Replace("\"", "\\\"") + "\"");
 
-    public bool Block(string app, string exePath) =>
-        Run("netsh.exe", BlockArgs(app, exePath, "out")) == 0 & Run("netsh.exe", BlockArgs(app, exePath, "in")) == 0;
+    public bool Block(string app, string exePath)
+    {
+        var paths = ResolveExePaths(app, exePath);
+        if (paths.Count == 0) return false;
+        // Dublikat qoidalar yig'ilib qolmasligi uchun avval eskisini tozalaymiz
+        Run("netsh.exe", UnblockArgs(app, "out"));
+        Run("netsh.exe", UnblockArgs(app, "in"));
+        bool ok = false;
+        foreach (string p in paths)
+        {
+            bool rOut = Run("netsh.exe", BlockArgs(app, p, "out")) == 0;
+            bool rIn = Run("netsh.exe", BlockArgs(app, p, "in")) == 0;
+            if (rOut && rIn) ok = true;
+        }
+        return ok;
+    }
+
+    private static List<string> ResolveExePaths(string app, string? knownPath)
+    {
+        var set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        if (!string.IsNullOrWhiteSpace(knownPath)) set.Add(knownPath.Trim());
+        try
+        {
+            string procName = PacketShaper.NormalizeAppKey(app);
+            if (!string.IsNullOrEmpty(procName))
+            {
+                foreach (var proc in Process.GetProcessesByName(procName))
+                {
+                    using (proc)
+                    {
+                        try
+                        {
+                            string? full = proc.MainModule?.FileName;
+                            if (!string.IsNullOrWhiteSpace(full)) set.Add(full);
+                        }
+                        catch { }
+                    }
+                }
+            }
+        }
+        catch { }
+        return set.ToList();
+    }
 
     public bool Unblock(string app)
     {

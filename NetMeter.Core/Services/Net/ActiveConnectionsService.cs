@@ -128,6 +128,26 @@ public static class ActiveConnectionsService
         return SetTcpEntry(ref row) == 0;
     }
 
+    /// <summary>Bloklangan ilovaning barcha ochiq IPv4 TCP ulanishlarini darhol (DELETE_TCB) uzadi.</summary>
+    public static int CloseTcpConnectionsForApp(string appName)
+    {
+        string target = PacketShaper.NormalizeAppKey(appName);
+        if (string.IsNullOrEmpty(target) || PacketShaper.ProtectedProcesses.Contains(target)) return 0;
+        int closed = 0;
+        try
+        {
+            foreach (var c in GetActiveConnections())
+            {
+                if (c.Protocol != "TCP") continue;
+                if (c.State is "LISTEN" or "CLOSED") continue;
+                if (!string.Equals(PacketShaper.NormalizeAppKey(c.ProcessName), target, StringComparison.OrdinalIgnoreCase)) continue;
+                if (CloseTcpConnection(c)) closed++;
+            }
+        }
+        catch { }
+        return closed;
+    }
+
     private static int PortFromNet(uint netPort) => ((int)(netPort & 0xFF) << 8) | ((int)(netPort >> 8) & 0xFF);
 
     private static string TcpStateName(uint s) => s switch

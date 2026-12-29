@@ -144,22 +144,56 @@ public sealed class CoreTests : IDisposable
         Assert.Equal(PacketVerdict.Drop, shaper.Evaluate("torrent", "5.5.5.5", 6881, "TCP", true, 100, 1.0));
         shaper.RemoveFilter("f1");
 
-        // Token-bucket cap + smooth pacing + blocklist
+        // Hard blocklist -> HardBlock=true bilan darhol Drop (hatto kichik TCP SYN/ACK ham o'tmaydi!)
         shaper.SetBlockedApps(["badapp"]);
-        Assert.Equal(PacketVerdict.Drop, shaper.Evaluate("badapp", "1.1.1.1", 443, "TCP", true, 500, 1.0));
+        var blkDec = shaper.EvaluateStrict("badapp", "1.1.1.1", 443, "TCP", true, 54, 0, 1.0);
+        Assert.Equal(PacketVerdict.Drop, blkDec.Verdict);
+        Assert.True(blkDec.HardBlock);
         shaper.SetBlockedApps([]);
 
-        shaper.UpdateCaps(new Dictionary<string, (double, double)> { ["curl"] = (100_000, 100_000) });
-        Assert.Equal(PacketVerdict.Allow, shaper.EvaluatePaced("curl", "1.1.1.1", 443, "TCP", false, 20_000, 1.0).Verdict);
-        // Kichik kamomad (<=20 ms): drop emas, silliq pacing (DelayMs > 0)
-        var paced = shaper.EvaluatePaced("curl", "1.1.1.1", 443, "TCP", false, 6_000, 1.0);
-        Assert.Equal(PacketVerdict.Allow, paced.Verdict);
-        Assert.InRange(paced.DelayMs, 1, 20);
-        // Juda katta paket -> Drop
-        Assert.Equal(PacketVerdict.Drop, shaper.EvaluatePaced("curl", "1.1.1.1", 443, "TCP", false, 50_000, 1.0).Verdict);
+        // Qat'iy 1.00x shift testi: 1 MB/s cheklovga 12 MB/s oqim urilganda hech bir soniyada 1 MB/s dan OSHMASLIGI shart!
+        const double cap1Mb = 1024 * 1024;
+        shaper.UpdateCaps(new Dictionary<string, (double, double)> { ["curl"] = (cap1Mb, cap1Mb) });
+        long totalAllowed = 0;
+        for (int sec = 0; sec < 5; sec++)
+        {
+            long secAllowed = 0;
+            for (int ms = 0; ms < 1000; ms += 2) // har 2ms da 16 x 1500B = 12 MB/s flood!
+            {
+                double t = sec + ms / 1000.0;
+                for (int p = 0; p < 16; p++)
+                {
+                    var d = shaper.EvaluateStrict("curl", "1.1.1.1", 443, "TCP", false, 1500, 1460, t);
+                    if (d.Verdict == PacketVerdict.Allow)
+                    {
+                        secAllowed += 1500;
+                        totalAllowed += 1500;
+                    }
+                }
+            }
+            Assert.True(secAllowed <= cap1Mb, $"Second {sec} overshot 1 MB/s cap: {secAllowed} B");
+            Assert.True(secAllowed >= cap1Mb * 0.85, $"Second {sec} starved below 85% of cap: {secAllowed} B");
+        }
+        Assert.True(totalAllowed <= 5 * cap1Mb);
 
-        // WinDivert 2.2 FLOW network-order port -> host-order port (443 = 0x01BB -> big-endian 0xBB01)
+        // Sof TCP ACK (payload=0) cheklangan (lekin bloklanmagan) ilovada o'tadi
+        Assert.Equal(PacketVerdict.Allow, shaper.EvaluateStrict("curl", "1.1.1.1", 443, "TCP", false, 54, 0, 5.01).Verdict);
+
+        // WinDivert 2.2 FLOW/SOCKET host-order IPv4, IPv4-mapped IPv6, native IPv6 va host-order port dekodlash!
+        Assert.Equal("142.250.74.46", WinDivertEngine.DecodeFlowIp(false, 0x8EFA4A2Eu, 0, 0, 0));
+        Assert.Equal("142.250.74.46", WinDivertEngine.DecodeFlowIp(true, 0x8EFA4A2Eu, 0x0000FFFFu, 0, 0));
+        Assert.Equal("2001:db8::1", WinDivertEngine.DecodeFlowIp(true, 0x00000001u, 0, 0, 0x20010DB8u));
         Assert.Equal((ushort)443, WinDivertEngine.HostPort(0xBB01));
+
+        var (fullKey, portKey) = WinDivertEngine.BuildFlowKeys(
+            TlsSniParser.ProtoTcp, false, 0x8EFA4A2Eu, 0, 0, 0, 54321, 443);
+        Assert.Equal("6:54321:142.250.74.46:443", fullKey);
+        Assert.Equal("6:54321", portKey);
+
+        var (fullKeyV6, portKeyV6) = WinDivertEngine.BuildFlowKeys(
+            TlsSniParser.ProtoUdp, true, 0x00000001u, 0, 0, 0x20010DB8u, 51820, 443);
+        Assert.Equal("17:51820:2001:db8::1:443", fullKeyV6);
+        Assert.Equal("17:51820", portKeyV6);
     }
 
     [Fact]

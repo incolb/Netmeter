@@ -58,6 +58,11 @@ public sealed class GraphControl : FrameworkElement
 
     public event Action<int>? ZoomDelta;
 
+    public GraphControl()
+    {
+        ClipToBounds = true;
+    }
+
     private static Pen MakePen(Color c, double width = 1.8)
     {
         var brush = new SolidColorBrush(c);
@@ -168,9 +173,10 @@ public sealed class GraphControl : FrameworkElement
             max *= 1.18;
         }
 
+        double? limitYForGrid = hasLimit ? LimiterGraphMath.ValueToY(LimitLineBps, max, 3, ph - 1) : null;
         if (ShowGrid)
         {
-            DrawGrid(dc, w, ph, max);
+            DrawGrid(dc, w, ph, max, limitYForGrid);
             if (labels) DrawXLabels(dc, w, h);
         }
 
@@ -365,7 +371,7 @@ public sealed class GraphControl : FrameworkElement
         }
     }
 
-    private void DrawGrid(DrawingContext dc, double w, double h, double max)
+    private void DrawGrid(DrawingContext dc, double w, double h, double max, double? avoidLabelY = null)
     {
         Brush lineBrush = TryFindResource("RowLine") as Brush ?? Brushes.Gray;
         Brush textBrush = TryFindResource("TextSecondary") as Brush ?? Brushes.Gray;
@@ -380,8 +386,15 @@ public sealed class GraphControl : FrameworkElement
             if (i > 0 && Formatter != null)
             {
                 var label = new FormattedText(Formatter(max * i / 4.0), CultureInfo.CurrentUICulture,
-                    FlowDirection.LeftToRight, new Typeface("Segoe UI"), 10.5, textBrush, pixelsPerDip);
-                dc.DrawText(label, new Point(4, y - label.Height - 1));
+                    FlowDirection.LeftToRight, new Typeface("Segoe UI"), 10, textBrush, pixelsPerDip);
+                // Eng yuqori (i == 4) yorliq grafik chegarasidan tashqariga chiqib sarlavhani yopmasligi uchun ichkariga (y + 2) joylanadi
+                double labelY = i == 4
+                    ? y + 2
+                    : Math.Clamp(y - label.Height - 1, 2, Math.Max(2, h - label.Height - 2));
+                // Qizil limiter chizig'i va nuqtasi bilan to'qnashadigan kulrang yorliqni chizmaymiz
+                if (avoidLabelY.HasValue && Math.Abs((labelY + label.Height / 2.0) - avoidLabelY.Value) < 13.5)
+                    continue;
+                dc.DrawText(label, new Point(4, labelY));
             }
         }
     }

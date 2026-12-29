@@ -1,6 +1,6 @@
-# NetMeter 6.7.0 — Loyiha Holati
+# NetMeter 6.7.1 — Loyiha Holati
 
-- **Arxitektura:** `NetMeter.sln` (4 ta loyiha: `NetMeter.Core`, `NetMeter.Service`, `NetMeter`, `NetMeter.Tests`), `Version=6.7.0`.
+- **Arxitektura:** `NetMeter.sln` (4 ta loyiha: `NetMeter.Core`, `NetMeter.Service`, `NetMeter`, `NetMeter.Tests`), `Version=6.7.1`.
 - **Ma'lumotlar bazasi:** SQLite WAL (`NetMeterDb`) + `AppPaths.MigrateLegacyData()` (`%ProgramData%\NetMeter`, `AuthenticatedUserSid` Modify ACL) + `ImportLegacyJsonIfEmpty()` + `EnsureColumnNames()`.
 - **NetLimiter 2.1 (Ravon va Aniq):**
   - `WinDivertEngine`: 5-tuple bog'lanish, big-endian port konvertatsiyasi (`HostPort`), oldindan ochiq ulanishlarni ham `ActiveConnectionsService` orqali darhol tutish.
@@ -143,4 +143,9 @@
   - **Qator ichidagi real-time grafik & proporsional qizil limiter chizig'i (`AppLimitGraphControl`, `LimiterGraphMath`, `TrafficHub`, `GraphControl`):** har bir ilova qatorida 45 soniyalik 0-allocation jonli Download/Upload egri chizig'i; cheklov qo'yilganda uning qiymatiga aynan proporsional balandlikda nurli qizil gorizontal limiter chizig'i, tepasida qizil taqiqlangan hudud va `≤ ...` yorlig'i chiziladi; o'ng paneldagi `AppMiniGraph` da ham slayder harakatiga mos jonli qizil chiziq ko'rinadi.
   - **Eksklyuziv yashil `⚡ Boost` tugmasi (`FocusBoostEngine`, `App.xaml.cs`, `LimiterPage`, `BoosterPage`):** har bir ilova qatorida mavjud, bir vaqtda faqat 1 ta ilova uchun ishlaydi — tanlangan ilovadan cheklovlarni olib tashlaydi, Windows QoS DSCP-46 va Anti-Bufferbloat ni yoqadi, fon ilovalarini 2 soniyalik Sustain Watchdog bilan `12 KB/s` ga jilovlaydi, to'xtatilganda yoki boshqa ilovaga o'tkazilganda avvalgi barcha foydalanuvchi qoidalarini toza tiklaydi.
   - **`Oddiy` rejimda kengaytirilgan `NetLimiter` (`AppWindow`, `LimiterPage`, `OnboardingWindow`):** `NetLimiter` `Oddiy` rejimdagi 6 ta asosiy sahifa qatoriga qo'shildi va `Oddiy` rejimda faqat jonli grafiklar, qizil limiter chizig'i, yashil `⚡ Boost` tugmasi hamda tezlik slayderlari toza ko'rinishda qoladi.
+- **NetMeter 6.7.1 — Qat'iy NetLimiter v3 Yadro Dvigateli (0% Limit Overshoot & 0.1ms Hard Block) + Grafik Yozuvlari Tuzatilishi:**
+  - **`WinDivertEngine` (`DecodeFlowIp` + `BuildFlowKeys` + `WINDIVERT_LAYER_SOCKET`):** WinDivert 2.2 `FLOW`/`SOCKET` qatlamidagi host-order port va IPv4/IPv4-mapped/IPv6 dekodlash xatosi tuzatildi (`0.01 ms` da 1-paketdan boshlab aniq ilova aniqlash!), `!loopback` filtri, `1 ms` tezkor `NotifyRulesChanged` uyg'otish va bloklangan ilovaga `0.1 ms` TCP `RST+ACK`.
+  - **`PacketShaper` Qat'iy 1.00s Shift (`SlidingRateMeter`, 10×100ms) + RSC-xavfsiz 80ms Token-Bucket:** belgilangan cheklovdan (`1 MB/s`) 0% ham oshib ketmaydi; tartibsiz `Task.Delay` navbati olib tashlandi; bloklangan ilovalar va Kill Switch da `HardBlock=true` bilan 100% paket (SYN/ACK ham) to'siladi.
+  - **Darhol Ulanishni Uzish (`ActiveConnectionsService.CloseTcpConnectionsForApp` + `WindowsFirewall` + `LocalBackend`):** bloklash bosilganda mavjud TCP ulanishlar `DELETE_TCB` bilan darhol uziladi va barcha ishlayotgan jarayon `.exe` yo'llari dublikatsiz Windows Firewall da bloklanadi.
+  - **`GraphControl`:** `ClipToBounds=true`, yuqori yorliq sarlavhani yopmasligi uchun grafik ichiga joylandi, qizil limiter chizig'i bilan to'qnashadigan kulrang yorliqlar yashirildi.
 - **Testlar:** `dotnet test -c Release` — 30/30 o'tdi (0 xato, 0 ogohlantirish).

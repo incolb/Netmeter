@@ -389,13 +389,13 @@
                     <Border Margin="0,12,0,4" Padding="10,8" CornerRadius="{DynamicResource CtlRadius}"
                             Background="{DynamicResource SegBg}" BorderBrush="{DynamicResource InsetBorder}" BorderThickness="1">
                         <StackPanel>
-                            <DockPanel Margin="0,0,0,4">
+                            <DockPanel Margin="0,0,0,6">
                                 <TextBlock x:Name="MiniGraphCapLabel" DockPanel.Dock="Right" FontSize="10.5" FontWeight="Bold"
                                            Foreground="#F43F5E" VerticalAlignment="Center" />
                                 <TextBlock Style="{StaticResource Label}" Margin="0" FontSize="11"
                                            Text="{Binding [limiter_live_graph], Source={x:Static svc:Loc.Instance}}" />
                             </DockPanel>
-                            <v:GraphControl x:Name="AppMiniGraph" Height="82" Capacity="45" ShowGrid="True" />
+                            <v:GraphControl x:Name="AppMiniGraph" Height="92" Capacity="45" ShowGrid="True" />
                         </StackPanel>
                     </Border>
 
