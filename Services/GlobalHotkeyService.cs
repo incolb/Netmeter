@@ -17,6 +17,7 @@ public sealed class GlobalHotkeyService : IDisposable
     private const int ID_KILLSWITCH = 9101;
     private const int ID_GAMING = 9102;
     private const int ID_HUD = 9103;
+    private const int ID_RADIAL = 9104;
 
     [DllImport("user32.dll", SetLastError = true)]
     private static extern bool RegisterHotKey(IntPtr hWnd, int id, uint fsModifiers, uint vk);
@@ -30,11 +31,12 @@ public sealed class GlobalHotkeyService : IDisposable
     public event Action? KillSwitchPressed;
     public event Action? GamingPressed;
     public event Action? HudPressed;
+    public event Action? RadialMenuPressed;
 
-    public void Register(bool enabled)
+    public void Register(bool enabled, bool radialEnabled = true)
     {
         Unregister();
-        if (!enabled) return;
+        if (!enabled && !radialEnabled) return;
         try
         {
             var p = new HwndSourceParameters("NetMeterHotkeySink")
@@ -44,10 +46,17 @@ public sealed class GlobalHotkeyService : IDisposable
             _source = new HwndSource(p);
             _source.AddHook(WndProc);
             IntPtr h = _source.Handle;
-            uint mods = MOD_CONTROL | MOD_ALT | MOD_NOREPEAT;
-            RegisterHotKey(h, ID_KILLSWITCH, mods, (uint)'K');
-            RegisterHotKey(h, ID_GAMING, mods, (uint)'G');
-            RegisterHotKey(h, ID_HUD, mods, (uint)'H');
+            if (enabled)
+            {
+                uint mods = MOD_CONTROL | MOD_ALT | MOD_NOREPEAT;
+                RegisterHotKey(h, ID_KILLSWITCH, mods, (uint)'K');
+                RegisterHotKey(h, ID_GAMING, mods, (uint)'G');
+                RegisterHotKey(h, ID_HUD, mods, (uint)'H');
+            }
+            if (radialEnabled)
+            {
+                RegisterHotKey(h, ID_RADIAL, MOD_ALT | MOD_NOREPEAT, (uint)'N');
+            }
             _registered = true;
         }
         catch { }
@@ -61,6 +70,7 @@ public sealed class GlobalHotkeyService : IDisposable
             if (id == ID_KILLSWITCH) { KillSwitchPressed?.Invoke(); handled = true; }
             else if (id == ID_GAMING) { GamingPressed?.Invoke(); handled = true; }
             else if (id == ID_HUD) { HudPressed?.Invoke(); handled = true; }
+            else if (id == ID_RADIAL) { RadialMenuPressed?.Invoke(); handled = true; }
         }
         return IntPtr.Zero;
     }
@@ -73,6 +83,7 @@ public sealed class GlobalHotkeyService : IDisposable
             try { UnregisterHotKey(h, ID_KILLSWITCH); } catch { }
             try { UnregisterHotKey(h, ID_GAMING); } catch { }
             try { UnregisterHotKey(h, ID_HUD); } catch { }
+            try { UnregisterHotKey(h, ID_RADIAL); } catch { }
         }
         _registered = false;
         if (_source != null)

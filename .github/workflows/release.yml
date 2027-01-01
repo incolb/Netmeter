@@ -59,6 +59,18 @@ jobs:
           $zipHash  NetMeter-Update.zip
           "@ | Set-Content .\dist\SHA256.txt -Encoding UTF8
 
+          # WinGet manifest template artifact for frictionless community packaging
+          $winget = @"
+          PackageIdentifier: incolb.NetMeter
+          PackageVersion: $ver
+          InstallerType: inno
+          InstallerUrl: https://github.com/incolb/Netmeter/releases/download/$tag/NetMeter-Installer.exe
+          InstallerSha256: $instHash
+          ManifestType: singleton
+          ManifestVersion: 1.6.0
+          "@
+          $winget | Set-Content .\dist\incolb.NetMeter.yaml -Encoding UTF8
+
       - name: Create or Update GitHub Release
         uses: softprops/action-gh-release@v2
         with:
@@ -69,5 +81,6 @@ jobs:
             dist/NetMeter-Installer.exe
             dist/NetMeter-Update.zip
             dist/SHA256.txt
+            dist/incolb.NetMeter.yaml
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

@@ -34,7 +34,7 @@
                 </Grid.ColumnDefinitions>
                 <Border Grid.Column="0" Style="{StaticResource CardPanel}" Padding="16,13" Margin="0,0,12,0">
                     <StackPanel>
-                        <TextBlock Style="{StaticResource Label}" Margin="0,0,0,4" FontSize="11" Text="Internet holati" />
+                        <TextBlock Style="{StaticResource Label}" Margin="0,0,0,4" FontSize="11" Text="{Binding [home_net_status], Source={x:Static svc:Loc.Instance}}" />
                         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                             <Ellipse x:Name="SimpleNetDot" Width="9" Height="9" Fill="#10B981" Margin="0,0,7,0" VerticalAlignment="Center" />
                             <TextBlock x:Name="SimpleNetText" Text="Faol" FontSize="17" FontWeight="Bold" />
@@ -43,14 +43,14 @@
                 </Border>
                 <Border Grid.Column="1" Style="{StaticResource CardPanel}" Padding="16,13" Margin="0,0,12,0" Cursor="Hand" MouseLeftButtonUp="OnGoStatsClick">
                     <StackPanel>
-                        <TextBlock Style="{StaticResource Label}" Margin="0,0,0,4" FontSize="11" Text="Bugungi sarf" />
+                        <TextBlock Style="{StaticResource Label}" Margin="0,0,0,4" FontSize="11" Text="{Binding [home_today_usage], Source={x:Static svc:Loc.Instance}}" />
                         <TextBlock x:Name="SimpleTodayTotalText" Text="0 MB" FontSize="17" FontWeight="Bold" Typography.NumeralAlignment="Tabular" />
                         <TextBlock x:Name="SimpleTodaySplitText" FontSize="11" Foreground="{DynamicResource TextSecondary}" Margin="0,2,0,0" Typography.NumeralAlignment="Tabular" />
                     </StackPanel>
                 </Border>
                 <Border Grid.Column="2" Style="{StaticResource CardPanel}" Padding="16,13" Cursor="Hand" MouseLeftButtonUp="OnGoAppsClick">
                     <StackPanel>
-                        <TextBlock Style="{StaticResource Label}" Margin="0,0,0,4" FontSize="11" Text="Bugun eng ko'p sarflayotgan" />
+                        <TextBlock Style="{StaticResource Label}" Margin="0,0,0,4" FontSize="11" Text="{Binding [home_top_today], Source={x:Static svc:Loc.Instance}}" />
                         <TextBlock x:Name="SimpleTopAppText" Text="Tinch" FontSize="16" FontWeight="Bold" TextTrimming="CharacterEllipsis" />
                         <TextBlock x:Name="SimpleTopAppSubText" FontSize="11" Foreground="{DynamicResource TextSecondary}" Margin="0,2,0,0" TextTrimming="CharacterEllipsis" />
                     </StackPanel>
@@ -67,7 +67,7 @@
                 </Grid.ColumnDefinitions>
                 <Border Grid.Column="0" Style="{StaticResource CardPanel}" Padding="14,11" Margin="0,0,10,0">
                     <StackPanel>
-                        <TextBlock Style="{StaticResource Label}" Margin="0,0,0,3" FontSize="11" Text="Internet holati" />
+                        <TextBlock Style="{StaticResource Label}" Margin="0,0,0,3" FontSize="11" Text="{Binding [home_net_status], Source={x:Static svc:Loc.Instance}}" />
                         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                             <Ellipse x:Name="QuickNetDot" Width="9" Height="9" Fill="#10B981" Margin="0,0,7,0" VerticalAlignment="Center" />
                             <TextBlock x:Name="QuickNetStatusText" Text="Tekshirilmoqda..." FontSize="15" FontWeight="Bold" />
@@ -77,7 +77,7 @@
                 </Border>
                 <Border Grid.Column="1" Style="{StaticResource CardPanel}" Padding="14,11" Margin="0,0,10,0">
                     <StackPanel>
-                        <TextBlock Style="{StaticResource Label}" Margin="0,0,0,3" FontSize="11" Text="Jonli trafik oqimi" />
+                        <TextBlock Style="{StaticResource Label}" Margin="0,0,0,3" FontSize="11" Text="{Binding [home_live_flow], Source={x:Static svc:Loc.Instance}}" />
                         <TextBlock x:Name="QuickTrafficStateText" Text="Trafik tinch" FontSize="15" FontWeight="Bold" />
                         <TextBlock x:Name="QuickTrafficSubText" FontSize="10.5" Foreground="{DynamicResource TextSecondary}" Margin="0,2,0,0" Typography.NumeralAlignment="Tabular" />
                     </StackPanel>
@@ -85,7 +85,7 @@
                 <Border Grid.Column="2" Style="{StaticResource CardPanel}" Padding="14,11" Margin="0,0,10,0" Cursor="Hand" MouseLeftButtonUp="OnGoDoctorClick">
                     <StackPanel>
                         <StackPanel Orientation="Horizontal" Margin="0,0,0,3">
-                            <TextBlock Style="{StaticResource Label}" Margin="0" FontSize="11" Text="Aloqa sifati va muammo" />
+                            <TextBlock Style="{StaticResource Label}" Margin="0" FontSize="11" Text="{Binding [home_quality_issue], Source={x:Static svc:Loc.Instance}}" />
                             <v:InfoTip Title="Haqiqiy Aloqa Sifati" Text="Real ping (1.1.1.1 / 8.8.8.8), paket yo'qotish %, jitter va DNS tezligi asosida hisoblanadi. Bosing — Net.Doctor ochiladi." />
                         </StackPanel>
                         <TextBlock x:Name="QuickQualityText" Text="O'lchanmoqda..." FontSize="14.5" FontWeight="Bold" TextTrimming="CharacterEllipsis" />
@@ -94,7 +94,7 @@
                 </Border>
                 <Border Grid.Column="3" Style="{StaticResource CardPanel}" Padding="14,11" Cursor="Hand" MouseLeftButtonUp="OnGoLiveTableClick">
                     <StackPanel>
-                        <TextBlock Style="{StaticResource Label}" Margin="0,0,0,3" FontSize="11" Text="Hozir kim internetni yeyapti?" />
+                        <TextBlock Style="{StaticResource Label}" Margin="0,0,0,3" FontSize="11" Text="{Binding [home_who_uses], Source={x:Static svc:Loc.Instance}}" />
                         <TextBlock x:Name="QuickTopAppText" Text="Tinch" FontSize="14.5" FontWeight="Bold" TextTrimming="CharacterEllipsis" />
                         <TextBlock x:Name="QuickTopAppSubText" FontSize="10.5" Foreground="{DynamicResource TextSecondary}" Margin="0,2,0,0" TextTrimming="CharacterEllipsis" />
                     </StackPanel>

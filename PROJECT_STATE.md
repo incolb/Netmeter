@@ -1,6 +1,6 @@
-# NetMeter 6.7.1 — Loyiha Holati
+# NetMeter 7.0.0 — Loyiha Holati
 
-- **Arxitektura:** `NetMeter.sln` (4 ta loyiha: `NetMeter.Core`, `NetMeter.Service`, `NetMeter`, `NetMeter.Tests`), `Version=6.7.1`.
+- **Arxitektura:** `NetMeter.sln` (4 ta loyiha: `NetMeter.Core`, `NetMeter.Service`, `NetMeter`, `NetMeter.Tests`), `Version=7.0.0`.
 - **Ma'lumotlar bazasi:** SQLite WAL (`NetMeterDb`) + `AppPaths.MigrateLegacyData()` (`%ProgramData%\NetMeter`, `AuthenticatedUserSid` Modify ACL) + `ImportLegacyJsonIfEmpty()` + `EnsureColumnNames()`.
 - **NetLimiter 2.1 (Ravon va Aniq):**
   - `WinDivertEngine`: 5-tuple bog'lanish, big-endian port konvertatsiyasi (`HostPort`), oldindan ochiq ulanishlarni ham `ActiveConnectionsService` orqali darhol tutish.
@@ -148,4 +148,13 @@
   - **`PacketShaper` Qat'iy 1.00s Shift (`SlidingRateMeter`, 10×100ms) + RSC-xavfsiz 80ms Token-Bucket:** belgilangan cheklovdan (`1 MB/s`) 0% ham oshib ketmaydi; tartibsiz `Task.Delay` navbati olib tashlandi; bloklangan ilovalar va Kill Switch da `HardBlock=true` bilan 100% paket (SYN/ACK ham) to'siladi.
   - **Darhol Ulanishni Uzish (`ActiveConnectionsService.CloseTcpConnectionsForApp` + `WindowsFirewall` + `LocalBackend`):** bloklash bosilganda mavjud TCP ulanishlar `DELETE_TCB` bilan darhol uziladi va barcha ishlayotgan jarayon `.exe` yo'llari dublikatsiz Windows Firewall da bloklanadi.
   - **`GraphControl`:** `ClipToBounds=true`, yuqori yorliq sarlavhani yopmasligi uchun grafik ichiga joylandi, qizil limiter chizig'i bilan to'qnashadigan kulrang yorliqlar yashirildi.
-- **Testlar:** `dotnet test -c Release` — 30/30 o'tdi (0 xato, 0 ogohlantirish).
+- **NetMeter 7.0.0 — Professional Sifat, 3D/Interaktiv Flagmanlar & Ekotizim:**
+  - **Interaktiv 3D Wireframe Kiber-Globus (`CyberGlobe3DControl` + `SecurityPage`):** 2D Miller xaritasi yonida `2D | 3D` almashgich — drag-to-rotate, wheel zoom, 3D geodezik yoylar va jonli puls bilan davlatlarni bosib tekshirish.
+  - **Global Radial Wheel Menu (`RadialMenuWindow` + `Alt+N` hotkey) & Dynamic Island (`DynamicIslandWindow`):** o‘yin/to‘liq ekran ustida kursor atrofida 6-tugmali tezkor doiraviy menyu hamda ekran tepa markazida kengayuvchi jonli tezlik/ogohlantirish kapsulasi.
+  - **Per-App Split-Tunnel & SOCKS5/HTTP Proxy (`SplitTunnelProxyService` + `proxy_routes`):** ilova kesimida `Direct / SOCKS5 / HTTP Proxy / Block` yo‘nalishlari, TCP ulanish testi va brauzer CLI flag eksporti.
+  - **1-Klik Tayyor Rejim Presetlari (`PresetPackService`):** `O‘yinchi`, `Ish & Fokus`, `Oila`, `Hotspot` paketlari — `preset_` prefiksi bilan foydalanuvchi qoidalariga tegmasdan qo‘llash/tozalash.
+  - **Disk & DB Parvarishi + Self-Check (`MaintenanceService` + `SettingsPage`):** eski `1.4.x` `error.log` (1.5+ GB) ni aniqlab tozalash, `VACUUM` + `wal_checkpoint(TRUNCATE)` + 180 kunlik retention, hamda WinDivert/AV/VPN konflikt Self-Check.
+  - **Tarmoq Sozlamalari Snapshot & 1-Klik Rollback (`NetworkSnapshotService` + `network_snapshots`):** DNS, `hosts` va `settings.json` nuqtalarini saqlash va 1 klikda tiklash.
+  - **Wi-Fi QR Ulashish & 24s Signal Tarixi (`WifiQrService`, `WifiSignalHistory`, `WifiSignalChartControl` + `RadarPage`):** mehmonlar uchun `WIFI:T:WPA;...` QR kartasi va uzilish nuqtali signal grafigi.
+  - **LAN Fleet Cross-PC Sync (`LanFleetSyncService`), Extension Version Check (`BrowserTerminatorService.CheckExtensionStatus`), `Uz/Ru/En` Lokalizatsiya (`OnboardingWindow`, `BoosterPage`, `DoctorPage`, `HomePage`) va WinGet CI manifest (`.github/workflows/release.yml`).**
+- **Testlar:** `dotnet test -c Release` — 40/40 o'tdi (0 xato, 0 ogohlantirish).

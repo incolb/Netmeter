@@ -75,7 +75,7 @@
                         <Border x:Name="ProblemsBox" Visibility="Collapsed" Padding="11,8" Margin="0,0,0,8" CornerRadius="9"
                                 Background="#1CF59E0B" BorderBrush="#66F59E0B" BorderThickness="1">
                             <StackPanel>
-                                <TextBlock Text="⚠ Kuzatilayotgan real muammolar:" FontSize="11.5" FontWeight="Bold" Foreground="#F59E0B" Margin="0,0,0,4" />
+                                <TextBlock Text="{Binding [doc_problems_title], Source={x:Static svc:Loc.Instance}}" FontSize="11.5" FontWeight="Bold" Foreground="#F59E0B" Margin="0,0,0,4" />
                                 <TextBlock x:Name="ProblemsListText" FontSize="11.5" Foreground="{DynamicResource TextPrimary}" TextWrapping="Wrap" LineHeight="18" />
                             </StackPanel>
                         </Border>

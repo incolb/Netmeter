@@ -19,6 +19,8 @@ public partial class App : Application
     private AppWindow? _dashboard;
     private SplashWindow? _splash;
     private GlobalHotkeyService? _hotkeys;
+    private DynamicIslandWindow? _island;
+    private RadialMenuWindow? _radial;
     private readonly Dictionary<DesktopGadgetKind, DesktopGadgetWindow> _gadgets = new();
     private DispatcherTimer? _hubTimer;
     private int _hubTicks;
@@ -129,6 +131,7 @@ public partial class App : Application
 
             CreateWidget(startTransparent: splash);
             SyncTaskbarPill();
+            SyncDynamicIsland();
             InitHotkeys();
 
             if (splash)
@@ -341,6 +344,7 @@ public partial class App : Application
             await Dispatcher.InvokeAsync(() =>
             {
                 Hub?.SyncFromSnapshot(snap);
+                _island?.UpdateSpeed(snap.DownBps, snap.UpBps, Settings.SpeedUnit, Settings.KillSwitch);
                 SurfaceLivePopups(snap);
             });
         }
@@ -497,9 +501,88 @@ public partial class App : Application
         {
             Settings.WidgetClickThroughHud = !Settings.WidgetClickThroughHud;
             Settings.Commit();
+            ShowIslandEvent(Settings.WidgetClickThroughHud ? "🎯 Gaming HUD: ON" : "🎯 Gaming HUD: OFF", System.Windows.Media.Color.FromRgb(0x38, 0xBD, 0xF8));
             SoundscapeService.Play(SoundCue.Info, Settings.SoundAlertsEnabled);
         };
-        _hotkeys.Register(Settings.GlobalHotkeysEnabled);
+        _hotkeys.RadialMenuPressed += ToggleRadialMenu;
+        _hotkeys.Register(Settings.GlobalHotkeysEnabled, Settings.RadialHotkeyEnabled);
+    }
+
+    public void ToggleRadialMenu()
+    {
+        if (_radial != null)
+        {
+            try { _radial.Close(); } catch { }
+            _radial = null;
+            return;
+        }
+        var win = new RadialMenuWindow();
+        win.Closed += (_, _) => _radial = null;
+        win.ActionChosen += tag =>
+        {
+            switch (tag)
+            {
+                case "ks":
+                    Settings.KillSwitch = !Settings.KillSwitch;
+                    Settings.Commit();
+                    Task.Run(() => Backend?.SetKillSwitch(Settings.KillSwitch));
+                    ShowIslandEvent(Settings.KillSwitch ? "⛔ Kill Switch ON" : "✓ Kill Switch OFF",
+                        Settings.KillSwitch ? System.Windows.Media.Color.FromRgb(0xEF, 0x44, 0x44) : System.Windows.Media.Color.FromRgb(0x10, 0xB9, 0x81));
+                    break;
+                case "gaming":
+                    Settings.ActiveProfile = LimiterProfile.Gaming;
+                    Settings.Commit();
+                    Task.Run(() => Backend?.ApplyProfile(LimiterProfile.Gaming));
+                    ShowIslandEvent("🎮 Gaming Mode Active", System.Windows.Media.Color.FromRgb(0x10, 0xB9, 0x81));
+                    break;
+                case "work":
+                    Settings.ActiveProfile = LimiterProfile.Work;
+                    Settings.Commit();
+                    Task.Run(() => Backend?.ApplyProfile(LimiterProfile.Work));
+                    ShowIslandEvent("💼 Work Mode Active", System.Windows.Media.Color.FromRgb(0x38, 0xBD, 0xF8));
+                    break;
+                case "shield":
+                    OpenDashboard(DashboardPage.Shield);
+                    break;
+                case "hud":
+                    Settings.WidgetClickThroughHud = !Settings.WidgetClickThroughHud;
+                    Settings.Commit();
+                    ShowIslandEvent(Settings.WidgetClickThroughHud ? "🎯 Gaming HUD: ON" : "🎯 Gaming HUD: OFF", System.Windows.Media.Color.FromRgb(0x38, 0xBD, 0xF8));
+                    break;
+                case "island":
+                    Settings.DynamicIslandEnabled = !Settings.DynamicIslandEnabled;
+                    Settings.Commit();
+                    break;
+                case "home":
+                    OpenDashboard(DashboardPage.Home);
+                    break;
+            }
+        };
+        _radial = win;
+        win.Show();
+    }
+
+    public void SyncDynamicIsland()
+    {
+        if (Settings.DynamicIslandEnabled)
+        {
+            if (_island == null)
+            {
+                _island = new DynamicIslandWindow();
+                _island.Clicked += () => OpenDashboard(DashboardPage.Home);
+                _island.Show();
+            }
+        }
+        else if (_island != null)
+        {
+            try { _island.Close(); } catch { }
+            _island = null;
+        }
+    }
+
+    public void ShowIslandEvent(string text, System.Windows.Media.Color color, int seconds = 4)
+    {
+        if (_island != null) _island.ShowEvent(text, color, seconds);
     }
 
     public void ToggleDesktopGadget(DesktopGadgetKind kind)
@@ -522,7 +605,8 @@ public partial class App : Application
             Loc.Instance.SetLanguage(Settings.Language);
         ApplyLook();
         SyncTaskbarPill();
-        _hotkeys?.Register(Settings.GlobalHotkeysEnabled);
+        SyncDynamicIsland();
+        _hotkeys?.Register(Settings.GlobalHotkeysEnabled, Settings.RadialHotkeyEnabled);
         Task.Run(() => Backend?.ApplySettings(Settings));
     }
 
@@ -628,6 +712,10 @@ public partial class App : Application
         HttpsProxy?.Dispose();
         _widget?.Cleanup();
         _taskbarPill?.Close();
+        try { _island?.Close(); } catch { }
+        _island = null;
+        try { _radial?.Close(); } catch { }
+        _radial = null;
         foreach (var g in _gadgets.Values.ToList()) try { g.Close(); } catch { }
         _gadgets.Clear();
         _hotkeys?.Dispose();

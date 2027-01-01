@@ -162,5 +162,28 @@ public sealed class RemotePipeBackend : ITrafficBackend
         Call("landns_run", running, fallback: new LanDnsServerStatus(false, LanDnsServerService.GetPrimaryLanIpv4() ?? "127.0.0.1", LanDnsServerService.DefaultPort, "1.1.1.1", 0, 0, 0, new(), "Servis ulanmadi"));
     public int SyncBrowserExtension() => Call("shield_sync_ext", fallback: BrowserTerminatorService.CountGeneratedRules());
 
+    public MaintenanceScanReport ScanMaintenance() =>
+        Call("maint_scan", fallback: MaintenanceService.Scan());
+    public MaintenanceCleanReport CleanLegacyLogs() =>
+        Call("maint_clean_logs", fallback: MaintenanceService.CleanLegacyFiles());
+    public MaintenanceCleanReport OptimizeAndPruneDb(int retentionDays = 180) =>
+        Call("maint_optimize_db", retentionDays, fallback: new MaintenanceCleanReport(false, 0, 0, "Service unavailable"));
+    public SelfCheckReport RunSelfCheck() =>
+        Call("maint_self_check", fallback: MaintenanceService.RunSelfCheck());
+    public PresetApplyResult ApplyPresetPack(string packId) =>
+        Call("preset_apply", packId, fallback: new PresetApplyResult(false, packId, 0, "Service unavailable"));
+    public int ClearPresetPacks() => Call("preset_clear", fallback: 0);
+    public List<NetworkSnapshotSummary> ListNetworkSnapshots() =>
+        Call("snap_list", fallback: new List<NetworkSnapshotSummary>());
+    public NetworkSnapshotOpResult CreateNetworkSnapshot(string label) =>
+        Call("snap_create", label, fallback: new NetworkSnapshotOpResult(false, "Service unavailable"));
+    public NetworkSnapshotOpResult RestoreNetworkSnapshot(string id) =>
+        Call("snap_restore", id, fallback: new NetworkSnapshotOpResult(false, "Service unavailable"));
+    public void DeleteNetworkSnapshot(string id) => CallVoid("snap_delete", id);
+    public List<ProxyRouteRule> GetProxyRoutes() =>
+        Call("proxy_list", fallback: new List<ProxyRouteRule>());
+    public void UpsertProxyRoute(ProxyRouteRule rule) => CallVoid("proxy_upsert", rule);
+    public void RemoveProxyRoute(string id) => CallVoid("proxy_remove", id);
+
     public void Dispose() { }
 }

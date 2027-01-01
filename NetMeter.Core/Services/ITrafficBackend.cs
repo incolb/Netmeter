@@ -74,4 +74,19 @@ public interface ITrafficBackend : IDisposable
     LanDnsServerStatus GetLanDnsStatus();
     LanDnsServerStatus SetLanDnsRunning(bool running);
     int SyncBrowserExtension();
+
+    // 7.0: Maintenance, Presets, Network Snapshots, Split-Tunnel Proxy & Self-Check
+    MaintenanceScanReport ScanMaintenance();
+    MaintenanceCleanReport CleanLegacyLogs();
+    MaintenanceCleanReport OptimizeAndPruneDb(int retentionDays = 180);
+    SelfCheckReport RunSelfCheck();
+    PresetApplyResult ApplyPresetPack(string packId);
+    int ClearPresetPacks();
+    List<NetworkSnapshotSummary> ListNetworkSnapshots();
+    NetworkSnapshotOpResult CreateNetworkSnapshot(string label);
+    NetworkSnapshotOpResult RestoreNetworkSnapshot(string id);
+    void DeleteNetworkSnapshot(string id);
+    List<ProxyRouteRule> GetProxyRoutes();
+    void UpsertProxyRoute(ProxyRouteRule rule);
+    void RemoveProxyRoute(string id);
 }

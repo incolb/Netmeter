@@ -67,6 +67,22 @@ public static class BrowserTerminatorService
         catch { return 0; }
     }
 
+    public static (bool Exists, string InstalledVersion, bool UpdateAvailable, string Path) CheckExtensionStatus(string? targetDir = null)
+    {
+        string dir = targetDir ?? ExtensionDir;
+        string manifest = Path.Combine(dir, "manifest.json");
+        if (!File.Exists(manifest)) return (false, "", true, dir);
+        try
+        {
+            string json = File.ReadAllText(manifest);
+            var m = System.Text.RegularExpressions.Regex.Match(json, "\"version\"\\s*:\\s*\"([^\"]+)\"");
+            string ver = m.Success ? m.Groups[1].Value : "0.0.0";
+            bool outdated = !string.Equals(ver, ExtensionVersion, StringComparison.OrdinalIgnoreCase);
+            return (true, ver, outdated, dir);
+        }
+        catch { return (true, "?", true, dir); }
+    }
+
     private static bool IsValidAsciiUrlFilter(string s)
     {
         if (string.IsNullOrWhiteSpace(s) || s.Length > 220) return false;

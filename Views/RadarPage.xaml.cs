@@ -43,6 +43,7 @@ public partial class RadarPage : UserControl
         if (!string.IsNullOrEmpty(savedCred.Pass) && RouterPassBox != null) RouterPassBox.Password = savedCred.Pass;
         await RefreshWebHubAsync();
         _ = LoadRouterInfoAsync();
+        RefreshWifiSignalChart();
     }
 
     // Router To'laqonli Boshqaruv Markazi (UPnP + Parol bilan kirish)
@@ -287,6 +288,7 @@ public partial class RadarPage : UserControl
         {
             var summary = await Task.Run(() => _app.Backend.ScanWifiChannels());
             WifiList.ItemsSource = summary.Networks;
+            RefreshWifiSignalChart(summary);
             WifiRecText.Text = string.IsNullOrEmpty(summary.CurrentSsid)
                 ? $"Recommended: {summary.RecommendedChannel} ({summary.Networks.Count} AP)"
                 : $"Current: {summary.CurrentSsid} (Ch {summary.CurrentChannel})  •  Recommended: {summary.RecommendedChannel}";
@@ -405,5 +407,36 @@ public partial class RadarPage : UserControl
                 : $"🔴 {p.PeerUrl}  |  Offline ({p.Error})"));
         }
         finally { PollFleetBtn.IsEnabled = true; }
+    }
+
+    // ---- 7.0: Wi-Fi QR Ulashish & Signal Tarixi ----
+    private readonly WifiSignalHistory _wifiHist = new(NetMeterDb.Default);
+
+    private void OnGenerateWifiQrClick(object sender, RoutedEventArgs e)
+    {
+        var (ssid, pass, err) = WifiQrService.ReadCurrentWifiCredentials();
+        if (!string.IsNullOrEmpty(err) || string.IsNullOrEmpty(ssid))
+        {
+            WifiQrInfoText.Text = string.IsNullOrEmpty(err) ? "Wi-Fi topilmadi." : err;
+            return;
+        }
+        string payload = WifiQrService.BuildWifiQrPayload(ssid, pass);
+        WifiQr.SetPayload(payload);
+        WifiQrInfoText.Text = $"SSID: {ssid}\n{(string.IsNullOrEmpty(pass) ? "(Ochiq)" : "WPA2/3 parol QR ga joylandi")}";
+    }
+
+    private void RefreshWifiSignalChart(WifiScanSummary? scan = null)
+    {
+        if (WifiSignalChart == null) return;
+        if (scan != null && !string.IsNullOrEmpty(scan.CurrentSsid))
+        {
+            var best = scan.Networks.FirstOrDefault(n => string.Equals(n.Ssid, scan.CurrentSsid, StringComparison.OrdinalIgnoreCase));
+            _wifiHist.Record(best?.SignalPercent ?? 70, scan.CurrentSsid, true);
+        }
+        else
+        {
+            _wifiHist.Load();
+        }
+        WifiSignalChart.SetPoints(_wifiHist.Recent(120));
     }
 }

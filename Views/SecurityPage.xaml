@@ -36,6 +36,12 @@
                         <StackPanel>
                             <DockPanel Margin="0,0,0,10">
                                 <StackPanel Orientation="Horizontal" DockPanel.Dock="Right">
+                                    <Border Style="{StaticResource SegContainer}" Padding="2" Margin="0,0,8,0">
+                                        <StackPanel Orientation="Horizontal">
+                                            <RadioButton x:Name="MapMode2D" GroupName="mapdim" Style="{StaticResource SegButton}" Padding="8,3" FontSize="11" IsChecked="True" Checked="OnMapDimChanged" Content="2D" />
+                                            <RadioButton x:Name="MapMode3D" GroupName="mapdim" Style="{StaticResource SegButton}" Padding="8,3" FontSize="11" Checked="OnMapDimChanged" Content="3D" />
+                                        </StackPanel>
+                                    </Border>
                                     <Button Style="{StaticResource PillButton}" Margin="0,0,4,0" Padding="9,5" FontSize="12" FontWeight="Bold"
                                             Click="OnZoomOutMapClick" Content="−" ToolTip="Kichraytirish" />
                                     <Button Style="{StaticResource PillButton}" Margin="0,0,4,0" Padding="9,5" FontSize="12" FontWeight="Bold"
@@ -53,7 +59,10 @@
                                 </StackPanel>
                             </DockPanel>
                             <Border CornerRadius="12" ClipToBounds="True" BorderBrush="{DynamicResource CardBorder}" BorderThickness="1">
-                                <v:WorldMapControl x:Name="WorldMap" Height="430" />
+                                <Grid>
+                                    <v:WorldMapControl x:Name="WorldMap" Height="430" />
+                                    <v:CyberGlobe3DControl x:Name="Globe3D" Height="430" Visibility="Collapsed" />
+                                </Grid>
                             </Border>
                             <TextBlock x:Name="GeoInfoText" Style="{StaticResource Hint}" Margin="0,8,0,0"
                                        Text="{Binding [sec_geo_hint], Source={x:Static svc:Loc.Instance}}" />
@@ -374,6 +383,52 @@
                         </ItemsControl>
                         <TextBlock x:Name="AutoEmpty" Style="{StaticResource Hint}" Margin="0"
                                    Text="{Binding [sec_auto_empty], Source={x:Static svc:Loc.Instance}}" />
+                    </StackPanel>
+                </Border>
+
+                <!-- 7.0: Per-App Split-Tunnel & SOCKS5/HTTP Proxy Routing -->
+                <Border Style="{StaticResource CardPanel}" Padding="18" Margin="0,14,0,0">
+                    <StackPanel>
+                        <DockPanel Margin="0,0,0,10">
+                            <Button DockPanel.Dock="Right" Style="{StaticResource PillButton}" Padding="10,4" FontSize="11"
+                                    Click="OnTestProxyClick" Content="⚡ Proxy sinash" />
+                            <TextBlock Style="{StaticResource CardTitle}" Margin="0"
+                                       Text="{Binding [proxy_title], Source={x:Static svc:Loc.Instance}}" />
+                        </DockPanel>
+                        <WrapPanel Margin="0,0,0,10" VerticalAlignment="Center">
+                            <TextBox x:Name="ProxyAppBox" Width="130" Padding="7,5" Margin="0,0,6,6" Text="chrome" ToolTip="Ilova nomi" />
+                            <ComboBox x:Name="ProxyModeCombo" Width="115" Margin="0,0,6,6" SelectedIndex="0">
+                                <ComboBoxItem Tag="Socks5" Content="SOCKS5" />
+                                <ComboBoxItem Tag="HttpProxy" Content="HTTP Proxy" />
+                                <ComboBoxItem Tag="Direct" Content="Direct" />
+                                <ComboBoxItem Tag="Block" Content="Block" />
+                            </ComboBox>
+                            <TextBox x:Name="ProxyHostBox" Width="120" Padding="7,5" Margin="0,0,6,6" Text="127.0.0.1" />
+                            <TextBox x:Name="ProxyPortBox" Width="64" Padding="7,5" Margin="0,0,6,6" Text="1080" />
+                            <Button Style="{StaticResource PillButton}" Padding="12,5" Margin="0,0,0,6" Click="OnAddProxyRouteClick" Content="+ Qo'shish" />
+                        </WrapPanel>
+                        <TextBlock x:Name="ProxyStatusText" FontSize="11" Foreground="#38BDF8" Margin="0,0,0,6" TextWrapping="Wrap" />
+                        <ItemsControl x:Name="ProxyRoutesList" Focusable="False">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Border Padding="10,7" Margin="0,0,0,5" CornerRadius="8" Background="{DynamicResource SegBg}">
+                                        <DockPanel>
+                                            <Button DockPanel.Dock="Right" Style="{StaticResource IconButton}" Width="24" Height="24"
+                                                    Tag="{Binding Id}" Click="OnRemoveProxyRouteClick" Content="&#xE711;" />
+                                            <Button DockPanel.Dock="Right" Style="{StaticResource PillButton}" Padding="8,3" FontSize="10.5" Margin="0,0,6,0"
+                                                    Tag="{Binding Id}" Click="OnCopyProxyFlagClick" Content="Flag nusxa" />
+                                            <TextBlock FontSize="12" FontWeight="SemiBold" VerticalAlignment="Center">
+                                                <Run Text="{Binding App, Mode=OneWay}" />
+                                                <Run Text="  →  " Foreground="#38BDF8" />
+                                                <Run Text="{Binding EndpointLabel, Mode=OneWay}" Foreground="{DynamicResource TextSecondary}" />
+                                            </TextBlock>
+                                        </DockPanel>
+                                    </Border>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                        <TextBlock x:Name="ProxyEmptyText" Style="{StaticResource Hint}" Margin="0"
+                                   Text="{Binding [proxy_empty], Source={x:Static svc:Loc.Instance}}" />
                     </StackPanel>
                 </Border>
             </StackPanel>

@@ -41,7 +41,7 @@ public partial class OnboardingWindow : Window
         Step2Panel.Visibility = _step == 2 ? Visibility.Visible : Visibility.Collapsed;
         Step3Panel.Visibility = _step == 3 ? Visibility.Visible : Visibility.Collapsed;
         BackBtn.Visibility = _step > 1 ? Visibility.Visible : Visibility.Collapsed;
-        NextBtn.Content = _step == 3 ? "✓ Tayyor — Boshlash" : "Keyingi →";
+        NextBtn.Content = Loc.T(_step == 3 ? "ob_done" : "ob_next");
     }
 
     private void OnBackClick(object sender, RoutedEventArgs e)

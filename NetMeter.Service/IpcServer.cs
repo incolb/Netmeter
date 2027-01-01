@@ -296,6 +296,38 @@ public sealed class IpcServer : IDisposable
                     return Ok(_backend.SetLanDnsRunning(Deserialize<bool>(req.Payload)));
                 case "shield_sync_ext":
                     return Ok(_backend.SyncBrowserExtension());
+                case "maint_scan":
+                    return Ok(_backend.ScanMaintenance());
+                case "maint_clean_logs":
+                    return Ok(_backend.CleanLegacyLogs());
+                case "maint_optimize_db":
+                    return Ok(_backend.OptimizeAndPruneDb(Deserialize<int>(req.Payload)));
+                case "maint_self_check":
+                    return Ok(_backend.RunSelfCheck());
+                case "preset_apply":
+                    return Ok(_backend.ApplyPresetPack(Deserialize<string>(req.Payload) ?? ""));
+                case "preset_clear":
+                    return Ok(_backend.ClearPresetPacks());
+                case "snap_list":
+                    return Ok(_backend.ListNetworkSnapshots());
+                case "snap_create":
+                    return Ok(_backend.CreateNetworkSnapshot(Deserialize<string>(req.Payload) ?? ""));
+                case "snap_restore":
+                    return Ok(_backend.RestoreNetworkSnapshot(Deserialize<string>(req.Payload) ?? ""));
+                case "snap_delete":
+                    var sdel = Deserialize<string>(req.Payload);
+                    if (sdel != null) _backend.DeleteNetworkSnapshot(sdel);
+                    return new IpcResponse(true);
+                case "proxy_list":
+                    return Ok(_backend.GetProxyRoutes());
+                case "proxy_upsert":
+                    var pr = Deserialize<ProxyRouteRule>(req.Payload);
+                    if (pr != null) _backend.UpsertProxyRoute(pr);
+                    return new IpcResponse(true);
+                case "proxy_remove":
+                    var prid = Deserialize<string>(req.Payload);
+                    if (prid != null) _backend.RemoveProxyRoute(prid);
+                    return new IpcResponse(true);
                 default:
                     return new IpcResponse(false, Error: $"Unknown method: {req.Method}");
             }

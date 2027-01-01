@@ -183,6 +183,32 @@
                                 </DataTemplate>
                             </ItemsControl.ItemTemplate>
                         </ItemsControl>
+
+                        <!-- 7.0: 24s Wi-Fi Signal Tarixi + Wi-Fi QR Ulashish -->
+                        <Grid Margin="0,12,0,0">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="1.4*" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <Border Grid.Column="0" Padding="10,8" Margin="0,0,10,0" CornerRadius="9" Background="{DynamicResource SegBg}">
+                                <StackPanel>
+                                    <TextBlock Text="📶 Wi-Fi Signal % Tarixi (24s)" FontSize="11" FontWeight="Bold" Margin="0,0,0,4" />
+                                    <v:WifiSignalChartControl x:Name="WifiSignalChart" Height="110" />
+                                </StackPanel>
+                            </Border>
+                            <Border Grid.Column="1" Padding="10,8" CornerRadius="9" Background="{DynamicResource SegBg}">
+                                <DockPanel>
+                                    <StackPanel DockPanel.Dock="Right" VerticalAlignment="Center" Margin="8,0,0,0">
+                                        <TextBlock Text="QR Ulashish" FontSize="12" FontWeight="Bold" />
+                                        <TextBlock x:Name="WifiQrInfoText" Text="Mehmonlar uchun 1-skan Wi-Fi" FontSize="10"
+                                                   Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap" MaxWidth="150" Margin="0,2,0,6" />
+                                        <Button Style="{StaticResource PillButton}" Padding="9,4" FontSize="10.5"
+                                                Click="OnGenerateWifiQrClick" Content="QR yaratish" />
+                                    </StackPanel>
+                                    <v:QrCodeControl x:Name="WifiQr" Width="96" Height="96" VerticalAlignment="Center" />
+                                </DockPanel>
+                            </Border>
+                        </Grid>
                     </StackPanel>
                 </Border>
                 <!-- Router / Modem To'laqonli Boshqaruv Markazi (Parol bilan ulanish + UPnP WAN trafik & Portlar) -->

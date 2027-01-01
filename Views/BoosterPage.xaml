@@ -9,9 +9,9 @@
             <DockPanel Margin="0,0,0,14">
                 <StackPanel Orientation="Horizontal" DockPanel.Dock="Right" VerticalAlignment="Center">
                     <Button x:Name="RestoreDefaultsBtn" Style="{StaticResource PillButton}" Padding="12,7" FontSize="12" Margin="0,0,8,0"
-                            Click="OnRestoreDefaultsClick" Content="↺ Standartga qaytarish" />
+                            Click="OnRestoreDefaultsClick" Content="{Binding [boost_restore_btn], Source={x:Static svc:Loc.Instance}}" />
                     <Button x:Name="MaxTurboBtn" Style="{StaticResource PillButton}" Padding="16,7" FontSize="12.5" FontWeight="Bold"
-                            Click="OnApplyMaxTurboClick" Content="🚀 Maksimal Turbo Yoqish" />
+                            Click="OnApplyMaxTurboClick" Content="{Binding [boost_max_turbo_btn], Source={x:Static svc:Loc.Instance}}" />
                 </StackPanel>
                 <StackPanel VerticalAlignment="Center">
                     <StackPanel Orientation="Horizontal">
@@ -53,9 +53,9 @@
                         <WrapPanel x:Name="StackBadgesPanel" Margin="0,0,0,8" />
                         <WrapPanel>
                             <Button x:Name="AutoFastDnsBtn" Style="{StaticResource PillButton}" Padding="11,5" FontSize="11.5" Margin="0,0,8,4"
-                                    Click="OnAutoFastestDnsClick" Content="⚡ Eng Tez DNS ga o'tish (Auto)" />
+                                    Click="OnAutoFastestDnsClick" Content="{Binding [boost_auto_dns_btn], Source={x:Static svc:Loc.Instance}}" />
                             <Button Style="{StaticResource PillButton}" Padding="11,5" FontSize="11.5" Margin="0,0,0,4"
-                                    Click="OnRefreshStackClick" Content="🔄 Holatni yangilash" />
+                                    Click="OnRefreshStackClick" Content="{Binding [boost_refresh_btn], Source={x:Static svc:Loc.Instance}}" />
                         </WrapPanel>
                         <TextBlock x:Name="TurboFeedbackText" FontSize="11.5" FontWeight="SemiBold" Foreground="#38BDF8" Margin="0,6,0,0" TextWrapping="Wrap" Visibility="Collapsed" />
                         <Border x:Name="BeforeAfterBanner" Margin="0,8,0,0" Padding="10,7" CornerRadius="8" Background="{DynamicResource SegBg}"
@@ -72,12 +72,12 @@
                     <DockPanel Margin="0,0,0,8">
                         <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
                             <Button x:Name="CompareBeforeAfterBtn" Style="{StaticResource PillButton}" Padding="11,5" FontSize="11.5" Margin="0,0,8,0"
-                                    Click="OnMeasureBeforeAfterClick" Content="📊 Oldin/Keyin o'lchash" />
+                                    Click="OnMeasureBeforeAfterClick" Content="{Binding [boost_before_after_btn], Source={x:Static svc:Loc.Instance}}" />
                             <Button x:Name="IspThrottleBtn" Style="{StaticResource PillButton}" Padding="12,5" FontSize="11.5" FontWeight="Bold"
-                                    Click="OnRunIspThrottleClick" Content="🔍 Provayder (ISP) Tekshiruvi" />
+                                    Click="OnRunIspThrottleClick" Content="{Binding [boost_isp_check_btn], Source={x:Static svc:Loc.Instance}}" />
                         </StackPanel>
                         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                            <TextBlock Style="{StaticResource CardTitle}" Margin="0" Text="🔍 ISP Throttling Detektori (Provayder Cheklovini Aniqlash)" />
+                            <TextBlock Style="{StaticResource CardTitle}" Margin="0" Text="{Binding [boost_isp_title], Source={x:Static svc:Loc.Instance}}" />
                             <v:InfoTip Title="ISP Throttling Detektori"
                                        Text="Cloudflare bazaviy tezligini YouTube, Telegram va GitHub bilan taqqoslab, internet provayderingiz aynan biror platformani sun'iy sekinlatayotganini aniqlaydi." />
                         </StackPanel>
@@ -117,7 +117,7 @@
                 <Border Grid.Column="0" Style="{StaticResource CardPanel}" Margin="0,0,12,0" Padding="18">
                     <StackPanel>
                         <StackPanel Orientation="Horizontal" Margin="0,0,0,6">
-                            <TextBlock Style="{StaticResource CardTitle}" Margin="0" Text="🎯 Jonli Fokus &amp; Uzoq Upload/Yuklash Barqarorlashtirgich" />
+                            <TextBlock Style="{StaticResource CardTitle}" Margin="0" Text="{Binding [boost_focus_title], Source={x:Static svc:Loc.Instance}}" />
                             <v:InfoTip Title="Telegram kabi uzoq upload da tezlik tushishini qanday ushlab turadi?"
                                        Text="1) Windows QoS DSCP-46 (Eng yuqori ustuvorlik) ni tanlangan ilovaga (.exe) biriktiradi.&#x0a;2) Har 2 soniyada yangi uyg'ongan fon ilovalarini avtomatik 12 KB/s ga tushirib turadi.&#x0a;3) Anti-Bufferbloat bilan TCP ACK larni himoya qiladi (upload navbati to'lib tezlik tushib ketmasligi uchun).&#x0a;Eslatma: agar masofaviy server (masalan Telegram Free DC) o'z tomonidan tezlikni cheklasa, Net.Booster buni pastdagi jonli grafik va tahlilda ochiq ko'rsatadi." />
                         </StackPanel>
@@ -148,7 +148,7 @@
                 <Border Grid.Column="1" Style="{StaticResource CardPanel}" Padding="18">
                     <StackPanel>
                         <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
-                            <TextBlock Style="{StaticResource CardTitle}" Margin="0" Text="🛡 Barqarorlik &amp; Upload Himoyasi" />
+                            <TextBlock Style="{StaticResource CardTitle}" Margin="0" Text="{Binding [boost_stability_title], Source={x:Static svc:Loc.Instance}}" />
                             <v:InfoTip Title="Anti-Bufferbloat &amp; Session Keep-Alive"
                                        Text="Katta fayl upload qilganda router buferi to'lib, butun internet va ping qotib qoladi (Bufferbloat). Avto-Balanser buni oldini oladi; Session Keep-Alive esa uzoq yuklash/upload sessiyalari NAT sababli uzilib qolmasligi uchun kanalni faol ushlab turadi." />
                         </StackPanel>

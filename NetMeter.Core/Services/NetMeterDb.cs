@@ -246,6 +246,27 @@ public sealed class NetMeterDb : IDisposable
                     cap_bps INTEGER NOT NULL DEFAULT 0,
                     enabled INTEGER NOT NULL DEFAULT 1
                 );
+                CREATE TABLE IF NOT EXISTS network_snapshots (
+                    id TEXT PRIMARY KEY,
+                    label TEXT NOT NULL,
+                    created_utc TEXT NOT NULL,
+                    payload_json TEXT NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS proxy_routes (
+                    id TEXT PRIMARY KEY,
+                    app TEXT NOT NULL,
+                    mode TEXT NOT NULL DEFAULT 'Socks5',
+                    host TEXT NOT NULL DEFAULT '127.0.0.1',
+                    port INTEGER NOT NULL DEFAULT 1080,
+                    enabled INTEGER NOT NULL DEFAULT 1
+                );
+                CREATE TABLE IF NOT EXISTS wifi_signal_history (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    ts_utc TEXT NOT NULL,
+                    signal_pct INTEGER NOT NULL,
+                    ssid TEXT NOT NULL DEFAULT '',
+                    connected INTEGER NOT NULL DEFAULT 1
+                );
                 """;
             cmd.ExecuteNonQuery();
             EnsureColumnNames(conn);

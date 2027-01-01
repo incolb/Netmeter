@@ -287,6 +287,8 @@ public partial class SettingsPage : UserControl
             SetModeAdvanced.IsChecked = S.IsAdvanced;
             if (ProGeneralPanel != null) ProGeneralPanel.Visibility = S.IsAdvanced ? Visibility.Visible : Visibility.Collapsed;
             GlobalHotkeysToggle.IsChecked = S.GlobalHotkeysEnabled;
+            if (IslandToggle != null) IslandToggle.IsChecked = S.DynamicIslandEnabled;
+            if (RadialToggle != null) RadialToggle.IsChecked = S.RadialHotkeyEnabled;
             LiveTrayMeterToggle.IsChecked = S.LiveTrayMeterEnabled;
             AutoMonthlyArchiveToggle.IsChecked = S.AutoMonthlyReportEnabled;
             if (AlertNewAppToggle != null) AlertNewAppToggle.IsChecked = S.AlertNewApp;
@@ -304,6 +306,7 @@ public partial class SettingsPage : UserControl
             if (!PricePerGbBox.IsKeyboardFocused) PricePerGbBox.Text = S.PricePerGb.ToString("0.##", CultureInfo.InvariantCulture);
             if (!CurrencyBox.IsKeyboardFocused) CurrencyBox.Text = S.CurrencySymbol;
             if (!_updateActionActive) RenderUpdateStatus(_app.LatestSnapshot?.Update);
+            _ = RefreshSnapshotsAsync();
         }
         finally
         {
@@ -586,6 +589,117 @@ public partial class SettingsPage : UserControl
         var wiz = new OnboardingWindow { Owner = Window.GetWindow(this) };
         wiz.ShowDialog();
         LoadState();
+    }
+
+    // ---- 7.0: Presets, Disk/DB Maintenance, Snapshots/Rollback, Dynamic Island & Radial ----
+
+    private async void OnApplyPresetClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button { Tag: string packId }) return;
+        PresetStatusText.Text = "⏳ Qo'llanmoqda...";
+        var res = await Task.Run(() => _app.Backend.ApplyPresetPack(packId));
+        PresetStatusText.Text = res.Message;
+        if (res.Ok)
+        {
+            S.ActivePresetPack = packId;
+            S.Commit();
+            _app.ShowIslandEvent($"Preset: {packId}", System.Windows.Media.Color.FromRgb(0x10, 0xB9, 0x81));
+        }
+    }
+
+    private async void OnClearPresetsClick(object sender, RoutedEventArgs e)
+    {
+        int n = await Task.Run(() => _app.Backend.ClearPresetPacks());
+        S.ActivePresetPack = "";
+        S.Commit();
+        PresetStatusText.Text = $"✓ {n} ta preset qoidasi olib tashlandi (shaxsiy qoidalaringiz saqlandi).";
+    }
+
+    private async void OnScanMaintClick(object sender, RoutedEventArgs e)
+    {
+        MaintStatusText.Text = "⏳ Tekshirilmoqda...";
+        var rep = await Task.Run(() => _app.Backend.ScanMaintenance());
+        MaintStatusText.Text = $"DB: {Format.Volume(rep.DbBytes, StatsUnit.MB)} · WAL: {Format.Volume(rep.WalBytes, StatsUnit.MB)} · Eski fayllar ({rep.Items.Count} ta): {Format.Volume(rep.LegacyBytes, StatsUnit.MB)}";
+    }
+
+    private async void OnCleanLegacyLogsClick(object sender, RoutedEventArgs e)
+    {
+        var scan = await Task.Run(() => _app.Backend.ScanMaintenance());
+        if (scan.Items.Count == 0) { MaintStatusText.Text = "✓ Eski log yoki keraksiz fayl topilmadi."; return; }
+        if (MessageBox.Show($"{scan.Items.Count} ta eski fayl ({Format.Volume(scan.LegacyBytes, StatsUnit.MB)}) o'chiriladi. Davom etasizmi?",
+            "NetMeter Maintenance", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
+        var res = await Task.Run(() => _app.Backend.CleanLegacyLogs());
+        MaintStatusText.Text = res.Summary;
+    }
+
+    private async void OnPruneVacuumDbClick(object sender, RoutedEventArgs e)
+    {
+        MaintStatusText.Text = "⏳ VACUUM & Retention bajarilmoqda...";
+        var res = await Task.Run(() => _app.Backend.OptimizeAndPruneDb(180));
+        MaintStatusText.Text = res.Summary;
+    }
+
+    private async void OnSelfCheckClick(object sender, RoutedEventArgs e)
+    {
+        MaintStatusText.Text = "⏳ Tizim self-check bajarilmoqda...";
+        var sc = await Task.Run(() => _app.Backend.RunSelfCheck());
+        if (sc.Findings.Count == 0)
+            MaintStatusText.Text = $"✓ Tizim sog'lom (WinDivert: {(sc.WinDivertPresent ? "OK" : "Yo'q")}, Xizmat: {(sc.ServiceRunning ? "Faol" : "O'chiq")}) — konflikt yo'q!";
+        else
+            MaintStatusText.Text = string.Join(" · ", sc.Findings.Select(f => $"[{f.Severity}] {f.Title}"));
+    }
+
+    private async void OnCreateSnapshotClick(object sender, RoutedEventArgs e)
+    {
+        string label = (SnapLabelBox?.Text ?? "").Trim();
+        var res = await Task.Run(() => _app.Backend.CreateNetworkSnapshot(label));
+        SnapStatusText.Text = res.Message;
+        await RefreshSnapshotsAsync();
+    }
+
+    private async void OnRefreshSnapshotsClick(object sender, RoutedEventArgs e) => await RefreshSnapshotsAsync();
+
+    private async Task RefreshSnapshotsAsync()
+    {
+        if (SnapshotsList == null) return;
+        SnapshotsList.ItemsSource = await Task.Run(() => _app.Backend.ListNetworkSnapshots());
+    }
+
+    private async void OnRestoreSnapshotClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button { Tag: string id }) return;
+        if (MessageBox.Show("Tanlangan tarmoq holati (DNS, hosts, settings.json) tiklansinmi?", "Rollback",
+            MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
+        var res = await Task.Run(() => _app.Backend.RestoreNetworkSnapshot(id));
+        SnapStatusText.Text = res.Message;
+    }
+
+    private async void OnDeleteSnapshotClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button { Tag: string id }) return;
+        await Task.Run(() => _app.Backend.DeleteNetworkSnapshot(id));
+        await RefreshSnapshotsAsync();
+    }
+
+    private void OnIslandToggleClick(object sender, RoutedEventArgs e)
+    {
+        S.DynamicIslandEnabled = IslandToggle.IsChecked == true;
+        S.Commit();
+    }
+
+    private void OnRadialToggleClick(object sender, RoutedEventArgs e)
+    {
+        S.RadialHotkeyEnabled = RadialToggle.IsChecked == true;
+        S.Commit();
+    }
+
+    private void OnTestRadialMenuClick(object sender, RoutedEventArgs e) => _app.ToggleRadialMenu();
+
+    private void OnToggleHudFromSettingsClick(object sender, RoutedEventArgs e)
+    {
+        S.WidgetClickThroughHud = !S.WidgetClickThroughHud;
+        S.Commit();
+        _app.ShowIslandEvent(S.WidgetClickThroughHud ? "🎯 Gaming HUD: ON" : "🎯 Gaming HUD: OFF", System.Windows.Media.Color.FromRgb(0x38, 0xBD, 0xF8));
     }
 
     private void RenderUpdateStatus(UpdateStatusDto? st)

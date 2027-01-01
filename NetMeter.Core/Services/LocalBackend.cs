@@ -1319,6 +1319,57 @@ public sealed class LocalBackend : ITrafficBackend
 
     public int SyncBrowserExtension() => _shield.SyncBrowserExtensionAndCount();
 
+    // ---- 7.0: Maintenance, Presets, Network Snapshots, Split-Tunnel Proxy & Self-Check ----
+    private NetworkSnapshotService? _snapshots;
+    private SplitTunnelProxyService? _proxyRoutes;
+
+    private NetworkSnapshotService Snapshots => _snapshots ??= new NetworkSnapshotService(_db);
+    private SplitTunnelProxyService ProxyRoutes
+    {
+        get
+        {
+            if (_proxyRoutes == null) { _proxyRoutes = new SplitTunnelProxyService(_db); _proxyRoutes.Load(); }
+            return _proxyRoutes;
+        }
+    }
+
+    public MaintenanceScanReport ScanMaintenance() => MaintenanceService.Scan(_db.DbPath);
+    public MaintenanceCleanReport CleanLegacyLogs() => MaintenanceService.CleanLegacyFiles();
+    public MaintenanceCleanReport OptimizeAndPruneDb(int retentionDays = 180) => MaintenanceService.OptimizeAndPruneDb(_db, retentionDays);
+    public SelfCheckReport RunSelfCheck() => MaintenanceService.RunSelfCheck();
+
+    public PresetApplyResult ApplyPresetPack(string packId)
+    {
+        var res = PresetPackService.Apply(packId, _db);
+        if (res.Ok)
+        {
+            _schedules.Load();
+            _automation.Load();
+            _appQuotas.Load();
+            var p = _schedules.ActiveProfileAt(DateTime.Now);
+            if (p.HasValue) ApplyProfile(p.Value);
+            _alerts.Raise("Preset", "NetMeter Preset", res.Message);
+        }
+        return res;
+    }
+
+    public int ClearPresetPacks()
+    {
+        int n = PresetPackService.ClearAllPresets(_db);
+        _schedules.Load();
+        _automation.Load();
+        return n;
+    }
+
+    public List<NetworkSnapshotSummary> ListNetworkSnapshots() => Snapshots.List();
+    public NetworkSnapshotOpResult CreateNetworkSnapshot(string label) => Snapshots.CreateSnapshot(label);
+    public NetworkSnapshotOpResult RestoreNetworkSnapshot(string id) => Snapshots.RestoreSnapshot(id);
+    public void DeleteNetworkSnapshot(string id) => Snapshots.Delete(id);
+
+    public List<ProxyRouteRule> GetProxyRoutes() => ProxyRoutes.Rules;
+    public void UpsertProxyRoute(ProxyRouteRule rule) => ProxyRoutes.Upsert(rule);
+    public void RemoveProxyRoute(string id) => ProxyRoutes.Remove(id);
+
     private void ExecuteAutomationAction(AutomationAction action, string message)
     {
         _alerts.Raise("Automation", "NetMeter Automation", message);

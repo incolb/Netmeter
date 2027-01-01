@@ -127,6 +127,13 @@ public sealed class AppSettings
     public bool LanFleetEnabled { get; set; }                // #70
     public string LanFleetPeers { get; set; } = "";
 
+    // ---- 7.0 Radial Wheel, Dynamic Island, Custom HUD Editor ----
+    public bool DynamicIslandEnabled { get; set; } = false;
+    public bool RadialHotkeyEnabled { get; set; } = true;
+    public string HudMetricsCsv { get; set; } = "Speed,Ping,Today";
+    public string HudCorner { get; set; } = "TopRight";
+    public string ActivePresetPack { get; set; } = "";
+
     public const double MinFontSize = 8, MaxFontSize = 32;
     public const double MinScale = 0.5, MaxScale = 3.0;
     public const double MinOpacity = 0.4, MaxOpacity = 1.0;
@@ -231,6 +238,9 @@ public sealed class AppSettings
         TelegramChatId ??= "";
         LanFleetPeers ??= "";
         VpnBoundAppsCsv ??= "";
+        if (string.IsNullOrWhiteSpace(HudMetricsCsv)) HudMetricsCsv = "Speed,Ping,Today";
+        if (string.IsNullOrWhiteSpace(HudCorner)) HudCorner = "TopRight";
+        ActivePresetPack ??= "";
     }
 
     public static AppSettings Load()

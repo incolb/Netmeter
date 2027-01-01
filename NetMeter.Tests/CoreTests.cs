@@ -1825,4 +1825,250 @@ public sealed class CoreTests : IDisposable
         Assert.Single(hub.Rows, x => x.IsBoosted);
         Assert.Equal("chrome", hub.Rows[0].Name);
     }
+
+    [Fact]
+    public void MaintenanceService_ScansCleansLegacyLogs_And_PrunesDbWithVacuum()
+    {
+        using var db = NewDb("maint70.db");
+        string fakeLocal = Path.Combine(_tempDir, "fake_local");
+        string fakeTm = Path.Combine(_tempDir, "fake_tm");
+        string fakeData = Path.Combine(_tempDir, "fake_data");
+        Directory.CreateDirectory(fakeLocal);
+        Directory.CreateDirectory(fakeTm);
+        Directory.CreateDirectory(fakeData);
+
+        string bigLog = Path.Combine(fakeLocal, "error.log");
+        File.WriteAllBytes(bigLog, new byte[4096]);
+        File.WriteAllText(Path.Combine(fakeTm, "settings.json"), "{}");
+
+        // Insert old alert & recent alert
+        db.Execute((conn, tx) =>
+        {
+            using var c = conn.CreateCommand();
+            c.Transaction = tx;
+            c.CommandText = """
+                INSERT INTO alerts (created_utc, kind, title, message, acknowledged) VALUES ($old, 'Info', 'Old', 'msg', 1);
+                INSERT INTO alerts (created_utc, kind, title, message, acknowledged) VALUES ($new, 'Info', 'New', 'msg', 0);
+                """;
+            c.Parameters.AddWithValue("$old", DateTime.UtcNow.AddDays(-250).ToString("O"));
+            c.Parameters.AddWithValue("$new", DateTime.UtcNow.ToString("O"));
+            c.ExecuteNonQuery();
+        });
+
+        var scan = MaintenanceService.Scan(db.DbPath, fakeLocal, fakeTm, fakeData);
+        Assert.True(scan.LegacyBytes >= 4096);
+        Assert.Equal(2, scan.Items.Count);
+
+        var cleaned = MaintenanceService.CleanLegacyFiles(scan);
+        Assert.True(cleaned.Ok);
+        Assert.False(File.Exists(bigLog));
+
+        var pruned = MaintenanceService.OptimizeAndPruneDb(db, retentionDays: 180);
+        Assert.True(pruned.Ok);
+        Assert.Equal(1, pruned.PrunedRows);
+
+        int remaining = db.Query(conn =>
+        {
+            using var c = conn.CreateCommand();
+            c.CommandText = "SELECT COUNT(*) FROM alerts;";
+            return Convert.ToInt32(c.ExecuteScalar());
+        });
+        Assert.Equal(1, remaining);
+    }
+
+    [Fact]
+    public void PresetPackService_AppliesAndRevertsWithoutTouchingUserRules()
+    {
+        using var db = NewDb("preset70.db");
+        // Add a custom user schedule rule
+        var sched = new ScheduleEngine(db);
+        sched.Upsert(new ScheduleRule { Id = "user_custom", StartHour = 8, StartMinute = 0, EndHour = 12, EndMinute = 0, Profile = LimiterProfile.Work });
+
+        var res = PresetPackService.Apply("gaming", db);
+        Assert.True(res.Ok);
+        Assert.True(res.AppliedCount >= 5);
+
+        sched.Load();
+        Assert.Contains(sched.Rules, r => r.Id == "user_custom");
+        Assert.Contains(sched.Rules, r => r.Id.StartsWith(PresetPackService.Prefix));
+
+        int cleared = PresetPackService.ClearAllPresets(db);
+        Assert.True(cleared >= 3);
+        sched.Load();
+        Assert.Single(sched.Rules);
+        Assert.Equal("user_custom", sched.Rules[0].Id);
+        Assert.False(PresetPackService.Apply("unknown_pack", db).Ok);
+    }
+
+    [Fact]
+    public void NetworkSnapshotService_CreatesRestoresAndDeletesSnapshot()
+    {
+        using var db = NewDb("snap70.db");
+        string settingsFile = Path.Combine(_tempDir, "snap_settings.json");
+        File.WriteAllText(settingsFile, "{\"Theme\":\"Dark\"}");
+
+        var svc = new NetworkSnapshotService(db, settingsFile);
+        var created = svc.CreateSnapshot("Before Tweak");
+        Assert.True(created.Ok);
+        Assert.NotNull(created.SnapshotId);
+
+        File.WriteAllText(settingsFile, "{\"Theme\":\"Light\"}");
+        var restored = svc.RestoreSnapshot(created.SnapshotId!, applySystemChanges: false);
+        Assert.True(restored.Ok);
+        Assert.Contains("Dark", File.ReadAllText(settingsFile));
+
+        Assert.Single(svc.List());
+        svc.Delete(created.SnapshotId!);
+        Assert.Empty(svc.List());
+    }
+
+    [Fact]
+    public void SplitTunnelProxyService_CrudExportAndLaunchArgWork()
+    {
+        using var db = NewDb("proxy70.db");
+        var svc = new SplitTunnelProxyService(db);
+        svc.Load();
+        svc.Upsert(new ProxyRouteRule { Id = "p1", App = "chrome", Mode = ProxyRouteMode.Socks5, Host = "127.0.0.1", Port = 10808, Enabled = true });
+        svc.Upsert(new ProxyRouteRule { Id = "p2", App = "edge", Mode = ProxyRouteMode.HttpProxy, Host = "10.0.0.2", Port = 8080, Enabled = true });
+
+        var reloaded = new SplitTunnelProxyService(db);
+        reloaded.Load();
+        Assert.Equal(2, reloaded.Rules.Count);
+        Assert.Equal("--proxy-server=\"socks5://127.0.0.1:10808\"", SplitTunnelProxyService.BuildLaunchArg(reloaded.Rules.Single(x => x.App == "chrome")));
+        Assert.Contains("edge = HTTPPROXY 10.0.0.2:8080", reloaded.ExportRulesText());
+
+        reloaded.Remove("p1");
+        Assert.Single(reloaded.Rules);
+    }
+
+    [Fact]
+    public void WifiQrService_EscapesSpecialChars_And_WifiSignalHistoryPersists()
+    {
+        string payload = WifiQrService.BuildWifiQrPayload("Home;WiFi:5G", "p@ss\\word,123", "WPA", hidden: true);
+        Assert.Equal(@"WIFI:T:WPA;S:Home\;WiFi\:5G;P:p@ss\\word\,123;H:true;;", payload);
+        Assert.Equal("WIFI:T:nopass;S:Guest;P:;H:false;;", WifiQrService.BuildWifiQrPayload("Guest", ""));
+
+        using var db = NewDb("wifi70.db");
+        var hist = new WifiSignalHistory(db);
+        hist.Record(82, "Office-5G", true, DateTime.UtcNow.AddMinutes(-10));
+        hist.Record(0, "Office-5G", false, DateTime.UtcNow.AddMinutes(-5));
+        hist.Record(90, "Office-5G", true, DateTime.UtcNow);
+
+        var hist2 = new WifiSignalHistory(db);
+        hist2.Load();
+        var pts = hist2.Recent(10);
+        Assert.Equal(3, pts.Count);
+        Assert.False(pts[1].Connected);
+        Assert.Equal(90, pts[2].SignalPercent);
+    }
+
+    [Fact]
+    public void LanFleetSyncService_MergesAndDeduplicatesPeers()
+    {
+        var t1 = new DateTime(2027, 1, 1, 8, 0, 0, DateTimeKind.Utc);
+        var t2 = t1.AddHours(2);
+        var agg = LanFleetSyncService.AggregatePeers(new[]
+        {
+            new FleetPeerSummary("PC-1", t1, 100, 50, 1000, 500, 10),
+            new FleetPeerSummary("PC-1", t2, 300, 100, 1200, 600, 25),
+            new FleetPeerSummary("LAPTOP-2", t2, 200, 50, 800, 200, 15),
+        });
+        Assert.Equal(2, agg.PeerCount);
+        Assert.Equal(650, agg.TotalToday);
+        Assert.Equal(2800, agg.TotalMonth);
+        Assert.Equal(40, agg.TotalBlocked);
+    }
+
+    [Fact]
+    public void BrowserTerminator_CheckExtensionStatus_DetectsMissingCurrentAndOutdated()
+    {
+        string dir = Path.Combine(_tempDir, "ext_ver_check");
+        Assert.False(BrowserTerminatorService.CheckExtensionStatus(dir).Exists);
+
+        BrowserTerminatorService.EnsureExtensionGenerated(dir);
+        var cur = BrowserTerminatorService.CheckExtensionStatus(dir);
+        Assert.True(cur.Exists);
+        Assert.Equal(BrowserTerminatorService.ExtensionVersion, cur.InstalledVersion);
+        Assert.False(cur.UpdateAvailable);
+
+        File.WriteAllText(Path.Combine(dir, "manifest.json"), "{\"version\":\"1.0.0\"}");
+        var old = BrowserTerminatorService.CheckExtensionStatus(dir);
+        Assert.True(old.UpdateAvailable);
+        Assert.Equal("1.0.0", old.InstalledVersion);
+    }
+
+    [Fact]
+    public void BackupRestoreService_RoundTripAndTamperDetection_Work()
+    {
+        using var db = NewDb("backup_src.db");
+        db.Execute((conn, tx) =>
+        {
+            using var c = conn.CreateCommand();
+            c.Transaction = tx;
+            c.CommandText = "INSERT INTO daily_usage (day, down_bytes, up_bytes) VALUES ('2027-01-01', 123456, 7890);";
+            c.ExecuteNonQuery();
+        });
+        string srcSet = Path.Combine(_tempDir, "src_settings.json");
+        File.WriteAllText(srcSet, "{\"CurrencySymbol\":\"USD\"}");
+        string zipPath = Path.Combine(_tempDir, "test.nmbackup");
+
+        var exp = BackupRestoreService.ExportBackup(zipPath, db, srcSet);
+        Assert.True(exp.Ok);
+        Assert.True(File.Exists(zipPath));
+
+        string dstDb = Path.Combine(_tempDir, "restored.db");
+        string dstSet = Path.Combine(_tempDir, "restored_settings.json");
+        var res = BackupRestoreService.RestoreBackup(zipPath, dstDb, dstSet);
+        Assert.True(res.Ok);
+        Assert.Contains("USD", File.ReadAllText(dstSet));
+
+        using var rdb = new NetMeterDb(dstDb);
+        rdb.Initialize();
+        long down = rdb.Query(conn =>
+        {
+            using var c = conn.CreateCommand();
+            c.CommandText = "SELECT down_bytes FROM daily_usage WHERE day = '2027-01-01';";
+            return Convert.ToInt64(c.ExecuteScalar());
+        });
+        Assert.Equal(123456, down);
+    }
+
+    [Fact]
+    public void DnsShield_ProtectsOfficialYouTubeAndGoogle_EvenUnderFamilyMode()
+    {
+        using var db = NewDb("yt_protect70.db");
+        var shield = new DnsShieldEngine(db, Path.Combine(_tempDir, "yt_lists"));
+        shield.Load();
+        var cfg = shield.GetSnapshot().Config.Clone();
+        cfg.ApplyLevel(ProtectionLevel.Family);
+        shield.UpdateConfig(cfg);
+
+        Assert.False(shield.CheckOnly("www.youtube.com").Blocked);
+        Assert.False(shield.CheckOnly("rr1---sn-test.googlevideo.com").Blocked);
+        Assert.False(shield.CheckOnly("i.ytimg.com").Blocked);
+        Assert.False(shield.CheckOnly("youtubei.googleapis.com").Blocked);
+        Assert.False(shield.CheckOnly("telegram.org").Blocked);
+        Assert.False(shield.CheckOnly("github.com").Blocked);
+    }
+
+    [Fact]
+    public void IpcProtocol_SerializesAndDeserializesNew70Contracts()
+    {
+        var route = new ProxyRouteRule { Id = "r1", App = "telegram", Mode = ProxyRouteMode.Socks5, Host = "127.0.0.1", Port = 9050, Enabled = true };
+        var req = new IpcRequest("proxy_upsert", System.Text.Json.JsonSerializer.Serialize(route, IpcProtocol.Json));
+        string wire = System.Text.Json.JsonSerializer.Serialize(req, IpcProtocol.Json);
+        var back = System.Text.Json.JsonSerializer.Deserialize<IpcRequest>(wire, IpcProtocol.Json);
+        Assert.NotNull(back);
+        Assert.Equal("proxy_upsert", back!.Method);
+        var backRoute = System.Text.Json.JsonSerializer.Deserialize<ProxyRouteRule>(back.Payload!, IpcProtocol.Json);
+        Assert.Equal("telegram", backRoute!.App);
+        Assert.Equal(ProxyRouteMode.Socks5, backRoute.Mode);
+        Assert.Equal(9050, backRoute.Port);
+
+        var snap = new NetworkSnapshotSummary("s1", "Before", DateTime.UtcNow, 2, true);
+        string snapJson = System.Text.Json.JsonSerializer.Serialize(snap, IpcProtocol.Json);
+        var backSnap = System.Text.Json.JsonSerializer.Deserialize<NetworkSnapshotSummary>(snapJson, IpcProtocol.Json);
+        Assert.Equal("Before", backSnap!.Label);
+        Assert.Equal(2, backSnap.DnsAdapterCount);
+    }
 }
