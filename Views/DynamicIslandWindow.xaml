@@ -1,20 +1,47 @@
 <Window x:Class="TrafficMonitor.Views.DynamicIslandWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="NetMeter Dynamic Island" Width="340" Height="56"
+        xmlns:svc="clr-namespace:TrafficMonitor.Services"
+        Title="NetMeter Dynamic Island" Width="360" Height="186"
         WindowStyle="None" AllowsTransparency="True" Background="Transparent"
-        Topmost="True" ShowInTaskbar="False" ResizeMode="NoResize"
-        MouseLeftButtonUp="OnIslandClick">
+        Topmost="True" ShowInTaskbar="False" ShowActivated="False" ResizeMode="NoResize">
     <Grid HorizontalAlignment="Center" VerticalAlignment="Top" Margin="0,8,0,0">
-        <Border x:Name="Pill" MinWidth="172" Height="36" CornerRadius="18" Padding="14,0"
-                Background="#EE05080F" BorderBrush="#4438BDF8" BorderThickness="1" Cursor="Hand">
+        <Border x:Name="Pill" MinWidth="182" CornerRadius="18" Padding="14,7"
+                Background="#F0060A13" BorderBrush="#4438BDF8" BorderThickness="1" Cursor="Hand"
+                MouseEnter="OnPillMouseEnter" MouseLeave="OnPillMouseLeave"
+                MouseLeftButtonUp="OnIslandClick">
             <Border.Effect>
-                <DropShadowEffect BlurRadius="16" ShadowDepth="2" Opacity="0.55" Color="#000000" />
+                <DropShadowEffect BlurRadius="18" ShadowDepth="3" Opacity="0.6" Color="#000000" />
             </Border.Effect>
-            <StackPanel Orientation="Horizontal" VerticalAlignment="Center" HorizontalAlignment="Center">
-                <Ellipse x:Name="StatusDot" Width="8" Height="8" Fill="#10B981" Margin="0,0,8,0" VerticalAlignment="Center" />
-                <TextBlock x:Name="MainText" Text="↓ 0  ·  ↑ 0" Foreground="White" FontSize="12" FontWeight="SemiBold"
-                           Typography.NumeralAlignment="Tabular" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" MaxWidth="270" />
+            <StackPanel>
+                <!-- Ixcham asosiy qator -->
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center" HorizontalAlignment="Center" Height="22">
+                    <Ellipse x:Name="StatusDot" Width="8" Height="8" Fill="#10B981" Margin="0,0,8,0" VerticalAlignment="Center" />
+                    <TextBlock x:Name="MainText" Text="↓ 0  ·  ↑ 0" Foreground="White" FontSize="12" FontWeight="SemiBold"
+                               Typography.NumeralAlignment="Tabular" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" MaxWidth="270" />
+                    <Border x:Name="BoostBadge" Visibility="Collapsed" Margin="7,0,0,0" Padding="5,1" CornerRadius="6" Background="#3310B981">
+                        <TextBlock x:Name="BoostBadgeText" Text="⚡" FontSize="10" FontWeight="Bold" Foreground="#34D399" />
+                    </Border>
+                </StackPanel>
+
+                <!-- Hover qilganda ochiladigan kengaytirilgan qism (Top-3 ilova + Tezkor tugmalar) -->
+                <StackPanel x:Name="ExpandedPanel" Visibility="Collapsed" Margin="0,8,0,2" Width="304">
+                    <Border Height="1" Background="#2238BDF8" Margin="0,0,0,7" />
+                    <DockPanel Margin="0,0,0,5">
+                        <TextBlock x:Name="ShieldBadgeText" DockPanel.Dock="Right" FontSize="10.5" FontWeight="Bold" Foreground="#38BDF8" Text="🛡 0" />
+                        <TextBlock Text="{Binding [island_top_apps], Source={x:Static svc:Loc.Instance}}" FontSize="10.5" FontWeight="SemiBold" Foreground="#94A3B8" />
+                    </DockPanel>
+                    <TextBlock x:Name="TopAppsText" FontSize="11" Foreground="#E2E8F0" Margin="0,0,0,8"
+                               Typography.NumeralAlignment="Tabular" TextWrapping="Wrap" Text="—" />
+                    <UniformGrid Columns="3">
+                        <Button x:Name="IslandKsBtn" Style="{StaticResource DangerPillButton}" Padding="6,4" FontSize="10.5" Margin="0,0,5,0"
+                                Click="OnQuickKillSwitchClick" Content="{Binding [radial_ks], Source={x:Static svc:Loc.Instance}}" />
+                        <Button Style="{StaticResource PillButton}" Padding="6,4" FontSize="10.5" Margin="0,0,5,0"
+                                Click="OnQuickShieldClick" Content="{Binding [radial_shield], Source={x:Static svc:Loc.Instance}}" />
+                        <Button Style="{StaticResource PillButton}" Padding="6,4" FontSize="10.5"
+                                Click="OnQuickDashboardClick" Content="{Binding [island_open], Source={x:Static svc:Loc.Instance}}" />
+                    </UniformGrid>
+                </StackPanel>
             </StackPanel>
         </Border>
     </Grid>

@@ -23,3 +23,4 @@ _backup_*/
 *.db
 *.db-wal
 *.db-shm
+NEXT_CHAT_HANDOFF.md

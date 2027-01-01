@@ -2071,4 +2071,190 @@ public sealed class CoreTests : IDisposable
         Assert.Equal("Before", backSnap!.Label);
         Assert.Equal(2, backSnap.DnsAdapterCount);
     }
+
+    [Fact]
+    public void PresetPackService_CleanlyRemovesQuotasAndDomainThrottles_PreservingUserRules()
+    {
+        using var db = NewDb("preset71_rollback.db");
+        var quotas = new AppQuotaStore(db);
+        var doms = new DomainThrottleStore(db);
+
+        // Foydalanuvchining shaxsiy qoidalari (hatto hotspot ichida ham uchraydigan 'chrome'!)
+        quotas.Upsert(new AppQuotaRule("customapp", 1024 * 1024 * 500, "Block", 0, true));
+        quotas.Upsert(new AppQuotaRule("chrome", 1024L * 1024 * 1024 * 5, "Throttle", 1024 * 1024, true));
+        doms.Upsert(new DomainThrottleRule("custom.org", 512 * 1024, true));
+
+        // Hotspot presetini qo'llash -> steampowered.com / windowsupdate.com qo'shiladi, chrome esa foydalanuvchiniki qoladi
+        var res = PresetPackService.Apply("hotspot", db);
+        Assert.True(res.Ok);
+        quotas.Load();
+        Assert.Contains(doms.GetAll(), d => d.Domain == "steampowered.com");
+        Assert.Contains(doms.GetAll(), d => d.Domain == "custom.org");
+        Assert.Equal(1024L * 1024 * 1024 * 5, quotas.GetAll().Single(q => q.App == "chrome").DailyLimitBytes);
+
+        // Presetni bekor qilish -> steampowered.com / windowsupdate.com o'chadi, foydalanuvchi qoidalari to'liq saqlanadi!
+        int cleared = PresetPackService.ClearAllPresets(db);
+        Assert.True(cleared >= 4);
+        quotas.Load();
+        Assert.DoesNotContain(doms.GetAll(), d => d.Domain == "steampowered.com");
+        Assert.DoesNotContain(doms.GetAll(), d => d.Domain == "windowsupdate.com");
+        Assert.Contains(doms.GetAll(), d => d.Domain == "custom.org");
+        Assert.Contains(quotas.GetAll(), q => q.App == "customapp");
+        Assert.Contains(quotas.GetAll(), q => q.App == "chrome");
+
+        // Family presetida qbittorrent kvotasi qo'shilib, Clear da toza o'chishi shart
+        Assert.True(PresetPackService.Apply("family", db).Ok);
+        quotas.Load();
+        Assert.Contains(quotas.GetAll(), q => q.App == "qbittorrent");
+        PresetPackService.ClearAllPresets(db);
+        quotas.Load();
+        Assert.DoesNotContain(quotas.GetAll(), q => q.App == "qbittorrent");
+    }
+
+    [Fact]
+    public async Task SplitTunnelProxy_BlockEnforcement_PacServer_And_Socks5Handshake_Work()
+    {
+        using var db = NewDb("proxy71.db");
+        using var svc = new SplitTunnelProxyService(db);
+        svc.Load();
+        svc.Upsert(new ProxyRouteRule { Id = "r_blk", App = "badapp", Mode = ProxyRouteMode.Block, Enabled = true });
+        svc.Upsert(new ProxyRouteRule { Id = "r_s5", App = "chrome", Mode = ProxyRouteMode.Socks5, Host = "127.0.0.1", Port = 10808, Enabled = true });
+
+        var blocked = svc.GetBlockedApps();
+        Assert.Single(blocked);
+        Assert.Equal("badapp", blocked[0]);
+
+        string pac = svc.BuildPacScript();
+        Assert.Contains("FindProxyForURL", pac);
+        Assert.Contains("SOCKS5 127.0.0.1:10808", pac);
+        Assert.Contains("192.168.0.0", pac);
+
+        // Haqiqiy lokal SOCKS5 RFC-1928 handshake testi
+        using var mockSocks = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
+        mockSocks.Start();
+        int socksPort = ((System.Net.IPEndPoint)mockSocks.LocalEndpoint).Port;
+        var acceptTask = Task.Run(async () =>
+        {
+            using var cli = await mockSocks.AcceptTcpClientAsync();
+            var ns = cli.GetStream();
+            byte[] buf = new byte[3];
+            int n = await ns.ReadAsync(buf);
+            if (n == 3 && buf[0] == 0x05)
+                await ns.WriteAsync(new byte[] { 0x05, 0x00 });
+        });
+        var testRes = await SplitTunnelProxyService.TestProxyAsync("127.0.0.1", socksPort, 2000, ProxyRouteMode.Socks5);
+        await acceptTask;
+        Assert.True(testRes.Ok);
+        Assert.Contains("SOCKS5", testRes.Message);
+        Assert.Contains("NoAuth", testRes.Message);
+
+        // Lokal HTTP PAC serveri roundtrip testi
+        int pacPort;
+        using (var probe = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0))
+        {
+            probe.Start();
+            pacPort = ((System.Net.IPEndPoint)probe.LocalEndpoint).Port;
+        }
+        var pacSt = svc.StartPacServer(pacPort);
+        Assert.True(pacSt.Running, pacSt.LastError);
+        using var http = new System.Net.Http.HttpClient();
+        string servedPac = await http.GetStringAsync(pacSt.PacUrl);
+        Assert.Contains("FindProxyForURL", servedPac);
+        Assert.False(svc.StopPacServer().Running);
+    }
+
+    [Fact]
+    public void LanDnsServer_DoHDoTConfig_MaintenanceLogRotation_And_WifiPruning_Work()
+    {
+        using var db = NewDb("maint71.db");
+        var shield = new DnsShieldEngine(db, Path.Combine(_tempDir, "lists71"));
+        using var lanDns = new LanDnsServerService(shield, port: 0) { SkipFirewallRule = true };
+
+        lanDns.ConfigureUpstream("DoH", LanDnsServerService.AdGuardDohUrl);
+        var st1 = lanDns.GetStatus();
+        Assert.Equal("DoH", st1.UpstreamMode);
+        Assert.Contains("adguard", st1.UpstreamDns, StringComparison.OrdinalIgnoreCase);
+
+        lanDns.ConfigureUpstream("DoT");
+        var st2 = lanDns.GetStatus();
+        Assert.Equal("DoT", st2.UpstreamMode);
+        Assert.Contains("853", st2.UpstreamDns);
+
+        // Log rotation (256 KB -> <= 128 KB)
+        string fakeData = Path.Combine(_tempDir, "rot_data");
+        Directory.CreateDirectory(fakeData);
+        string bigLog = Path.Combine(fakeData, "error.log");
+        File.WriteAllBytes(bigLog, new byte[256 * 1024]);
+        Assert.True(MaintenanceService.RotateErrorLogIfNeeded(fakeData, maxBytes: 150 * 1024));
+        Assert.True(new FileInfo(bigLog).Length <= 128 * 1024);
+
+        // Wi-Fi signal history 30-day retention inside OptimizeAndPruneDb
+        var wifi = new WifiSignalHistory(db);
+        wifi.Record(75, "OldWiFi", true, DateTime.UtcNow.AddDays(-45));
+        wifi.Record(92, "NowWiFi", true, DateTime.UtcNow);
+        var pruneRes = MaintenanceService.OptimizeAndPruneDb(db, retentionDays: 180);
+        Assert.True(pruneRes.Ok);
+        Assert.True(pruneRes.PrunedRows >= 1);
+        wifi.Load();
+        var rem = wifi.Recent(10);
+        Assert.Single(rem);
+        Assert.Equal("NowWiFi", rem[0].Ssid);
+    }
+
+    [Fact]
+    public void IpcServer_And_RemotePipeBackend_LivePipeRoundtrip_V70_And_V71_Work()
+    {
+        using var db = NewDb("ipc71.db");
+        using var local = new LocalBackend(startLoops: false, db: db, settings: new AppSettings { LanFleetAutoDiscovery = false });
+        string pipeName = "NetMeter.Test71.Pipe." + Guid.NewGuid().ToString("N");
+        using var server = new IpcServer(local, pipeName);
+        server.Start();
+
+        using var client = new RemotePipeBackend(pipeName, connectTimeoutMs: 2500);
+        Assert.True(client.TryPing());
+
+        // 1. Maintenance & Self-Check over live pipe
+        var scan = client.ScanMaintenance();
+        Assert.NotNull(scan);
+        var sc = client.RunSelfCheck();
+        Assert.NotNull(sc);
+        Assert.True(client.OptimizeAndPruneDb(180).Ok);
+
+        // 2. Preset Apply & Clear over live pipe
+        var presetRes = client.ApplyPresetPack("gaming");
+        Assert.True(presetRes.Ok);
+        Assert.True(client.ClearPresetPacks() >= 3);
+
+        // 3. Network Snapshot Create / List / Delete over live pipe
+        var created = client.CreateNetworkSnapshot("PipeTestSnap");
+        Assert.True(created.Ok);
+        Assert.Contains(client.ListNetworkSnapshots(), s => s.Id == created.SnapshotId);
+        client.DeleteNetworkSnapshot(created.SnapshotId!);
+        Assert.DoesNotContain(client.ListNetworkSnapshots(), s => s.Id == created.SnapshotId);
+
+        // 4. Split-Tunnel Proxy CRUD + PAC Status over live pipe
+        client.UpsertProxyRoute(new ProxyRouteRule { Id = "p_ipc", App = "telegram", Mode = ProxyRouteMode.Socks5, Host = "127.0.0.1", Port = 1080, Enabled = true });
+        Assert.Contains(client.GetProxyRoutes(), r => r.Id == "p_ipc" && r.App == "telegram");
+        var pacSt = client.GetProxyPacStatus();
+        Assert.Equal(1, pacSt.ActiveRuleCount);
+        client.RemoveProxyRoute("p_ipc");
+        Assert.DoesNotContain(client.GetProxyRoutes(), r => r.Id == "p_ipc");
+
+        // 5. DoH / DoT LAN DNS Upstream config over live pipe
+        var dnsSt = client.SetLanDnsUpstream("DoH", LanDnsServerService.Quad9DohUrl);
+        Assert.Equal("DoH", dnsSt.UpstreamMode);
+        Assert.Contains("quad9", dnsSt.UpstreamDns, StringComparison.OrdinalIgnoreCase);
+
+        // 6. Wi-Fi Signal History & LAN Fleet Export/Import over live pipe
+        Assert.NotNull(client.GetWifiSignalHistory());
+        string fleetDir = Path.Combine(_tempDir, "fleet_ipc");
+        string selfFile = Path.Combine(fleetDir, "self.nmfleet.json");
+        Assert.True(client.ExportLanFleetSummary(selfFile));
+        Assert.True(File.Exists(selfFile));
+        LanFleetSyncService.SaveSummaryToFile(Path.Combine(fleetDir, "peer2.nmfleet.json"),
+            new FleetPeerSummary("REMOTE-PC-71", DateTime.UtcNow, 5000, 1000, 9000, 2000, 42));
+        var fleet = client.ImportLanFleetDirectory(fleetDir);
+        Assert.True(fleet.PeerCount >= 2);
+        Assert.Contains(fleet.Peers, p => p.MachineName == "REMOTE-PC-71");
+    }
 }

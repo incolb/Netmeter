@@ -40,6 +40,9 @@ public static class PresetPackService
                 // Avval eski preset yozuvlarini tozalaymiz (foydalanuvchi qoidalariga tegilmaydi!)
                 ClearPresetsInternal(conn, tx);
 
+                var ownedQuotas = new List<string>();
+                var ownedDomains = new List<string>();
+
                 void AddGroup(string name, string csv, long capBps)
                 {
                     using var c = conn.CreateCommand();
@@ -54,25 +57,41 @@ public static class PresetPackService
 
                 void AddQuota(string app, long limitBytes, string action, long throttleBps)
                 {
+                    // Foydalanuvchining mavjud shaxsiy kvotasini ustidan yozmaymiz!
+                    using var chk = conn.CreateCommand();
+                    chk.Transaction = tx;
+                    chk.CommandText = "SELECT COUNT(*) FROM app_quotas WHERE LOWER(app) = LOWER($a);";
+                    chk.Parameters.AddWithValue("$a", app);
+                    if (Convert.ToInt32(chk.ExecuteScalar()) > 0) return;
+
                     using var c = conn.CreateCommand();
                     c.Transaction = tx;
-                    c.CommandText = "INSERT OR REPLACE INTO app_quotas (app, daily_limit_bytes, action, throttle_bps, enabled) VALUES ($a, $l, $ac, $t, 1);";
+                    c.CommandText = "INSERT INTO app_quotas (app, daily_limit_bytes, action, throttle_bps, enabled) VALUES ($a, $l, $ac, $t, 1);";
                     c.Parameters.AddWithValue("$a", app);
                     c.Parameters.AddWithValue("$l", limitBytes);
                     c.Parameters.AddWithValue("$ac", action);
                     c.Parameters.AddWithValue("$t", throttleBps);
                     c.ExecuteNonQuery();
+                    ownedQuotas.Add(app);
                     count++;
                 }
 
                 void AddDomainThrottle(string domain, long capBps)
                 {
+                    // Foydalanuvchining mavjud shaxsiy domen chekloviga tegmaymiz!
+                    using var chk = conn.CreateCommand();
+                    chk.Transaction = tx;
+                    chk.CommandText = "SELECT COUNT(*) FROM domain_throttles WHERE LOWER(domain) = LOWER($d);";
+                    chk.Parameters.AddWithValue("$d", domain);
+                    if (Convert.ToInt32(chk.ExecuteScalar()) > 0) return;
+
                     using var c = conn.CreateCommand();
                     c.Transaction = tx;
-                    c.CommandText = "INSERT OR REPLACE INTO domain_throttles (domain, cap_bps, enabled) VALUES ($d, $b, 1);";
+                    c.CommandText = "INSERT INTO domain_throttles (domain, cap_bps, enabled) VALUES ($d, $b, 1);";
                     c.Parameters.AddWithValue("$d", domain);
                     c.Parameters.AddWithValue("$b", capBps);
                     c.ExecuteNonQuery();
+                    ownedDomains.Add(domain);
                     count++;
                 }
 
@@ -141,6 +160,15 @@ public static class PresetPackService
                         AddDomainThrottle("steampowered.com", 256 * 1024);
                         break;
                 }
+
+                if (ownedQuotas.Count > 0 || ownedDomains.Count > 0)
+                {
+                    using var metaCmd = conn.CreateCommand();
+                    metaCmd.Transaction = tx;
+                    metaCmd.CommandText = "INSERT OR REPLACE INTO shield_meta (key, value) VALUES ('preset_owned_keys', $v);";
+                    metaCmd.Parameters.AddWithValue("$v", JsonSerializer.Serialize(new PresetOwnedKeys(ownedQuotas, ownedDomains)));
+                    metaCmd.ExecuteNonQuery();
+                }
             });
 
             return new PresetApplyResult(true, id, count, $"✓ '{id}' preseti qo'llandi ({count} ta tayyor qoida qo'shildi).");
@@ -150,6 +178,8 @@ public static class PresetPackService
             return new PresetApplyResult(false, id, 0, "Preset qo'llash xatosi: " + ex.Message);
         }
     }
+
+    private sealed record PresetOwnedKeys(List<string> Quotas, List<string> Domains);
 
     public static int ClearAllPresets(NetMeterDb? db = null)
     {
@@ -173,6 +203,47 @@ public static class PresetPackService
             c.CommandText = sql;
             n += c.ExecuteNonQuery();
         }
+
+        // Preset qo'shgan app_quotas va domain_throttles ni foydalanuvchi qoidalariga tegmasdan o'chiramiz
+        try
+        {
+            string? raw = null;
+            using (var q = conn.CreateCommand())
+            {
+                q.Transaction = tx;
+                q.CommandText = "SELECT value FROM shield_meta WHERE key = 'preset_owned_keys';";
+                raw = q.ExecuteScalar() as string;
+            }
+            if (!string.IsNullOrEmpty(raw))
+            {
+                var owned = JsonSerializer.Deserialize<PresetOwnedKeys>(raw);
+                if (owned != null)
+                {
+                    foreach (string app in owned.Quotas)
+                    {
+                        using var d = conn.CreateCommand();
+                        d.Transaction = tx;
+                        d.CommandText = "DELETE FROM app_quotas WHERE LOWER(app) = LOWER($a);";
+                        d.Parameters.AddWithValue("$a", app);
+                        n += d.ExecuteNonQuery();
+                    }
+                    foreach (string dom in owned.Domains)
+                    {
+                        using var d = conn.CreateCommand();
+                        d.Transaction = tx;
+                        d.CommandText = "DELETE FROM domain_throttles WHERE LOWER(domain) = LOWER($d);";
+                        d.Parameters.AddWithValue("$d", dom);
+                        n += d.ExecuteNonQuery();
+                    }
+                }
+                using var clr = conn.CreateCommand();
+                clr.Transaction = tx;
+                clr.CommandText = "DELETE FROM shield_meta WHERE key = 'preset_owned_keys';";
+                clr.ExecuteNonQuery();
+            }
+        }
+        catch { }
+
         return n;
     }
 }

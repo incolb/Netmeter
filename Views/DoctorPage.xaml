@@ -124,17 +124,17 @@
                                Text="{Binding [doc_repair_title], Source={x:Static svc:Loc.Instance}}" />
                     <WrapPanel>
                         <Button Style="{StaticResource PillButton}" Padding="12,7" FontSize="12" Margin="0,0,8,8"
-                                Tag="flush_dns" Click="OnToolkitActionClick" Content="🧹 DNS Kesh Tozalash" />
+                                Tag="flush_dns" Click="OnToolkitActionClick" Content="{Binding [doc_flush_dns], Source={x:Static svc:Loc.Instance}}" />
                         <Button Style="{StaticResource PillButton}" Padding="12,7" FontSize="12" Margin="0,0,8,8"
-                                Tag="renew_dhcp" Click="OnToolkitActionClick" Content="🔄 IP / DHCP Yangilash" />
+                                Tag="renew_dhcp" Click="OnToolkitActionClick" Content="{Binding [doc_renew_dhcp], Source={x:Static svc:Loc.Instance}}" />
                         <Button Style="{StaticResource PillButton}" Padding="12,7" FontSize="12" Margin="0,0,8,8"
-                                Tag="dns_cloudflare" Click="OnToolkitActionClick" Content="⚡ Cloudflare DNS (1.1.1.1)" />
+                                Tag="dns_cloudflare" Click="OnToolkitActionClick" Content="{Binding [doc_cf_dns], Source={x:Static svc:Loc.Instance}}" />
                         <Button Style="{StaticResource PillButton}" Padding="12,7" FontSize="12" Margin="0,0,8,8"
-                                Tag="dns_adguard" Click="OnToolkitActionClick" Content="🛡 AdGuard DNS (Reklamasiz)" />
+                                Tag="dns_adguard" Click="OnToolkitActionClick" Content="{Binding [doc_ag_dns], Source={x:Static svc:Loc.Instance}}" />
                         <Button Style="{StaticResource PillButton}" Padding="12,7" FontSize="12" Margin="0,0,8,8"
-                                Tag="ping_boost" Click="OnToolkitActionClick" Content="🚀 Ping Booster (TCP/NIC)" />
+                                Tag="ping_boost" Click="OnToolkitActionClick" Content="{Binding [doc_ping_boost], Source={x:Static svc:Loc.Instance}}" />
                         <Button Style="{StaticResource DangerPillButton}" Padding="12,7" FontSize="12" Margin="0,0,0,8"
-                                Tag="reset_winsock" Click="OnToolkitActionClick" Content="🔧 Winsock / TCP Tiklash" />
+                                Tag="reset_winsock" Click="OnToolkitActionClick" Content="{Binding [doc_reset_winsock], Source={x:Static svc:Loc.Instance}}" />
                     </WrapPanel>
                 </StackPanel>
             </Border>
@@ -149,7 +149,7 @@
                 <Border Grid.Column="0" Style="{StaticResource CardPanel}" Margin="0,0,10,0" Padding="16">
                     <StackPanel>
                         <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
-                            <TextBlock Style="{StaticResource CardTitle}" Margin="0" Text="🌐 DNS Serverlar Tezligi" />
+                            <TextBlock Style="{StaticResource CardTitle}" Margin="0" Text="{Binding [doc_dns_speed_title], Source={x:Static svc:Loc.Instance}}" />
                             <v:InfoTip Title="DNS (Domain Name System)" Text="Sayt nomini (masalan youtube.com) IP manzilga aylantiruvchi telefon kitobchasi. DNS qancha tez bo'lsa (ms past), saytlar shuncha tez ochiladi." />
                         </StackPanel>
                         <ItemsControl x:Name="DnsBenchList" Focusable="False" Margin="0,0,0,8">
@@ -172,7 +172,7 @@
                 <Border Grid.Column="1" Style="{StaticResource CardPanel}" Padding="16">
                     <StackPanel>
                         <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
-                            <TextBlock Style="{StaticResource CardTitle}" Margin="0" Text="📡 Jonli Multi-Ping &amp; Paket Yo'qotish" />
+                            <TextBlock Style="{StaticResource CardTitle}" Margin="0" Text="{Binding [doc_multiping_title], Source={x:Static svc:Loc.Instance}}" />
                             <v:InfoTip Title="Ping, Jitter va Packet Loss" Text="Ping — serverga borib qaytish vaqti (ms). Jitter — pingning tebranishi. Packet Loss — yo'lda yo'qolgan paketlar %. 0% dan yuqori loss qo'ng'iroq va o'yinlarda uzilish beradi." />
                         </StackPanel>
                         <v:MultiPingStripControl x:Name="DoctorPingStrip" Height="112" />
@@ -193,7 +193,7 @@
                         </StackPanel>
                         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                             <TextBlock Style="{StaticResource CardTitle}" Margin="0" VerticalAlignment="Center"
-                                       Text="🧭 Vizual Marshrut (Multi-Hop Traceroute)" />
+                                       Text="{Binding [doc_traceroute_title], Source={x:Static svc:Loc.Instance}}" />
                             <v:InfoTip Title="Traceroute (Marshrut izlash)" Text="Paketingiz kompyuteringizdan router, provayder va xalqaro tugunlar orqali yakuniy servergacha qaysi nuqtada kechikayotganini (qizil tugun) aniq ko'rsatadi." />
                         </StackPanel>
                     </DockPanel>

@@ -184,6 +184,24 @@ public sealed class RemotePipeBackend : ITrafficBackend
         Call("proxy_list", fallback: new List<ProxyRouteRule>());
     public void UpsertProxyRoute(ProxyRouteRule rule) => CallVoid("proxy_upsert", rule);
     public void RemoveProxyRoute(string id) => CallVoid("proxy_remove", id);
+    public ProxyPacStatus GetProxyPacStatus() =>
+        Call("proxy_pac_status", fallback: new ProxyPacStatus(false, $"http://127.0.0.1:{SplitTunnelProxyService.DefaultPacPort}/proxy.pac", 0, ""));
+    public ProxyPacStatus SetProxyPacRunning(bool running) =>
+        Call("proxy_pac_run", running, fallback: new ProxyPacStatus(false, $"http://127.0.0.1:{SplitTunnelProxyService.DefaultPacPort}/proxy.pac", 0, "Service unavailable"));
+    public ProxyLaunchResult LaunchProxyApp(string ruleId) =>
+        Call("proxy_launch", ruleId, fallback: new ProxyLaunchResult(false, "Service unavailable"));
+    public LanDnsServerStatus SetLanDnsUpstream(string mode, string dohUrl) =>
+        Call("landns_upstream", new SetLanDnsUpstreamCmd(mode, dohUrl), fallback: GetLanDnsStatus());
+    public List<WifiSignalPoint> GetWifiSignalHistory() =>
+        Call("wifi_signal_hist", fallback: new List<WifiSignalPoint>());
+    public FleetAggregateSnapshot GetLanFleetSnapshot() =>
+        Call("fleet_get", fallback: new FleetAggregateSnapshot(0, 0, 0, 0, false, new()));
+    public FleetAggregateSnapshot TriggerLanFleetScan() =>
+        Call("fleet_scan", fallback: new FleetAggregateSnapshot(0, 0, 0, 0, false, new()));
+    public bool ExportLanFleetSummary(string filePath) =>
+        Call("fleet_export", filePath, fallback: false);
+    public FleetAggregateSnapshot ImportLanFleetDirectory(string dirPath) =>
+        Call("fleet_import_dir", dirPath, fallback: new FleetAggregateSnapshot(0, 0, 0, 0, false, new()));
 
     public void Dispose() { }
 }

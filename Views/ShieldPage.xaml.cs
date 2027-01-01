@@ -260,11 +260,34 @@ public partial class ShieldPage : UserControl
     {
         _ = Task.Run(() =>
         {
+            var pre = BrowserTerminatorService.CheckExtensionStatus();
             int rulesCnt = _app.Backend.SyncBrowserExtension();
+            var post = BrowserTerminatorService.CheckExtensionStatus();
             Dispatcher.InvokeAsync(() =>
             {
                 if (ExtRulesCountText != null)
                     ExtRulesCountText.Text = $"{rulesCnt:N0} DNR qoida";
+                if (ExtVerText != null && ExtVerBadge != null)
+                {
+                    if (!post.Exists)
+                    {
+                        ExtVerText.Text = "⚠ O'rnatilmagan";
+                        ExtVerText.Foreground = CrimsonAccent;
+                        ExtVerBadge.Background = new SolidColorBrush(Color.FromArgb(0x28, 0xF4, 0x3F, 0x5E));
+                    }
+                    else if (pre.UpdateAvailable && pre.Exists)
+                    {
+                        ExtVerText.Text = $"↻ v{pre.InstalledVersion} → v{post.InstalledVersion}";
+                        ExtVerText.Foreground = CyanAccent;
+                        ExtVerBadge.Background = new SolidColorBrush(Color.FromArgb(0x28, 0x38, 0xBD, 0xF8));
+                    }
+                    else
+                    {
+                        ExtVerText.Text = $"✓ v{post.InstalledVersion}";
+                        ExtVerText.Foreground = GreenAccent;
+                        ExtVerBadge.Background = new SolidColorBrush(Color.FromArgb(0x24, 0x10, 0xB9, 0x81));
+                    }
+                }
             });
         });
 
@@ -519,7 +542,7 @@ public partial class ShieldPage : UserControl
         if (ld != null)
         {
             LanDnsDot.Fill = ld.Running ? GreenAccent : new SolidColorBrush(Color.FromRgb(0x94, 0xA3, 0xB8));
-            LanDnsStatusText.Text = ld.Running ? $"Faol • {ld.BindIp}:{ld.Port}" : "O'chiq";
+            LanDnsStatusText.Text = ld.Running ? $"Faol • {ld.BindIp}:{ld.Port} ({ld.UpstreamMode})" : "O'chiq";
             LanDnsToggleBtn.Content = ld.Running ? "⏹ LAN DNS O'chirish" : "▶ LAN DNS Yoqish";
             LanDnsHintText.Text = !string.IsNullOrEmpty(ld.LastError)
                 ? $"⚠ {ld.LastError}"
@@ -527,12 +550,56 @@ public partial class ShieldPage : UserControl
             LanDnsQueriesText.Text = ld.TotalQueries.ToString("N0");
             LanDnsBlockedText.Text = ld.BlockedQueries.ToString("N0");
             LanDnsCacheText.Text = ld.CachedHits.ToString("N0");
+            if (LanDnsEncText != null) LanDnsEncText.Text = ld.EncryptedQueries.ToString("N0");
+            SyncLanDnsUpstreamCombo();
             LanDnsClientsList.ItemsSource = ld.Clients.Select(c => new LanDnsClientRowView
             {
                 ClientIp = c.ClientIp,
                 StatsLine = $"{c.Queries:N0} so'rov • {c.Blocked:N0} blok"
             }).ToList();
         }
+    }
+
+    private void SyncLanDnsUpstreamCombo()
+    {
+        if (LanDnsUpstreamCombo == null || _syncingUi) return;
+        _syncingUi = true;
+        try
+        {
+            string mode = _app.Settings.LanDnsUpstreamMode ?? "UDP";
+            string url = _app.Settings.LanDnsDohUrl ?? LanDnsServerService.DefaultDohUrl;
+            int idx = 0;
+            for (int i = 0; i < LanDnsUpstreamCombo.Items.Count; i++)
+            {
+                if (LanDnsUpstreamCombo.Items[i] is ComboBoxItem { Tag: string tag })
+                {
+                    var parts = tag.Split('|');
+                    if (parts[0].Equals(mode, StringComparison.OrdinalIgnoreCase) &&
+                        (mode != "DoH" || (parts.Length > 1 && parts[1].Equals(url, StringComparison.OrdinalIgnoreCase))))
+                    {
+                        idx = i;
+                        break;
+                    }
+                }
+            }
+            if (LanDnsUpstreamCombo.SelectedIndex != idx)
+                LanDnsUpstreamCombo.SelectedIndex = idx;
+        }
+        finally { _syncingUi = false; }
+    }
+
+    private async void OnLanDnsUpstreamChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_syncingUi) return;
+        if (LanDnsUpstreamCombo?.SelectedItem is not ComboBoxItem { Tag: string tag }) return;
+        var parts = tag.Split('|');
+        string mode = parts[0];
+        string dohUrl = parts.Length > 1 && mode == "DoH" ? parts[1] : _app.Settings.LanDnsDohUrl;
+        _app.Settings.LanDnsUpstreamMode = mode;
+        _app.Settings.LanDnsDohUrl = dohUrl;
+        _app.Settings.Commit();
+        _lanDnsSnap = await Task.Run(() => _app.Backend.SetLanDnsUpstream(mode, dohUrl));
+        RenderProxyAndLanDns();
     }
 
     private async void OnInstallProxyCertClick(object sender, RoutedEventArgs e)

@@ -12,7 +12,8 @@ public sealed record NetworkSnapshotPayload(
     DateTime CreatedUtc,
     string SettingsJson,
     string HostsContent,
-    Dictionary<string, string[]> AdapterDns);
+    Dictionary<string, string[]> AdapterDns,
+    Dictionary<string, bool>? AdapterDnsIsDhcp = null);
 public sealed record NetworkSnapshotOpResult(bool Ok, string Message, string? SnapshotId = null);
 
 /// <summary>
@@ -73,9 +74,9 @@ public sealed class NetworkSnapshotService
             string cleanLabel = string.IsNullOrWhiteSpace(label) ? $"Snapshot {DateTime.Now:dd.MM HH:mm}" : label.Trim();
             string settingsJson = File.Exists(_settingsPath) ? File.ReadAllText(_settingsPath) : "{}";
             string hostsContent = File.Exists(_hostsPath) ? File.ReadAllText(_hostsPath) : "";
-            var dns = CaptureAdapterDns();
+            var (dns, dnsIsDhcp) = CaptureAdapterDns();
 
-            var payload = new NetworkSnapshotPayload(id, cleanLabel, DateTime.UtcNow, settingsJson, hostsContent, dns);
+            var payload = new NetworkSnapshotPayload(id, cleanLabel, DateTime.UtcNow, settingsJson, hostsContent, dns, dnsIsDhcp);
             string json = JsonSerializer.Serialize(payload);
 
             _db.Execute((conn, tx) =>
@@ -124,6 +125,7 @@ public sealed class NetworkSnapshotService
                 restored.Add("settings.json");
             }
 
+            var warnings = new List<string>();
             if (applySystemChanges)
             {
                 if (!string.IsNullOrEmpty(payload.HostsContent))
@@ -133,16 +135,18 @@ public sealed class NetworkSnapshotService
                         File.WriteAllText(_hostsPath, payload.HostsContent, new UTF8Encoding(false));
                         restored.Add("hosts");
                     }
-                    catch { /* Admin kerak */ }
+                    catch { warnings.Add("hosts (Admin kerak)"); }
                 }
-                if (payload.AdapterDns.Count > 0)
+                if (payload.AdapterDns.Count > 0 || (payload.AdapterDnsIsDhcp?.Count ?? 0) > 0)
                 {
-                    int ok = ApplyAdapterDns(payload.AdapterDns);
+                    var (ok, failed) = ApplyAdapterDns(payload.AdapterDns, payload.AdapterDnsIsDhcp);
                     if (ok > 0) restored.Add($"DNS ({ok} adapter)");
+                    if (failed > 0) warnings.Add($"DNS xato ({failed} adapter — Admin kerak bo'lishi mumkin)");
                 }
             }
 
-            return new NetworkSnapshotOpResult(true, $"✓ '{payload.Label}' tiklandi: {string.Join(", ", restored)}.", id);
+            string warnText = warnings.Count > 0 ? $" · ⚠ {string.Join(", ", warnings)}" : "";
+            return new NetworkSnapshotOpResult(true, $"✓ '{payload.Label}' tiklandi: {string.Join(", ", restored)}{warnText}.", id);
         }
         catch (Exception ex)
         {
@@ -166,45 +170,76 @@ public sealed class NetworkSnapshotService
         catch { }
     }
 
-    private static Dictionary<string, string[]> CaptureAdapterDns()
+    private static (Dictionary<string, string[]> Dns, Dictionary<string, bool> IsDhcp) CaptureAdapterDns()
     {
         var map = new Dictionary<string, string[]>(StringComparer.OrdinalIgnoreCase);
+        var dhcpMap = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
         try
         {
             foreach (var ni in NetworkInterface.GetAllNetworkInterfaces())
             {
                 if (ni.OperationalStatus != OperationalStatus.Up || ni.NetworkInterfaceType == NetworkInterfaceType.Loopback) continue;
+                bool isDhcp = IsAdapterDnsDhcp(ni.Id);
                 var addrs = ni.GetIPProperties().DnsAddresses
                     .Where(a => a.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork)
                     .Select(a => a.ToString())
                     .Distinct()
                     .ToArray();
-                if (addrs.Length > 0) map[ni.Name] = addrs;
+                if (addrs.Length > 0 || isDhcp)
+                {
+                    map[ni.Name] = addrs;
+                    dhcpMap[ni.Name] = isDhcp;
+                }
             }
         }
         catch { }
-        return map;
+        return (map, dhcpMap);
     }
 
-    private static int ApplyAdapterDns(Dictionary<string, string[]> dnsMap)
+    private static bool IsAdapterDnsDhcp(string interfaceGuid)
     {
-        int applied = 0;
-        foreach (var (name, servers) in dnsMap)
+        try
         {
-            if (servers.Length == 0) continue;
+            using var key = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(
+                $@"SYSTEM\CurrentControlSet\Services\Tcpip\Parameters\Interfaces\{interfaceGuid}");
+            string? staticNs = key?.GetValue("NameServer") as string;
+            return string.IsNullOrWhiteSpace(staticNs);
+        }
+        catch { return false; }
+    }
+
+    private static (int Applied, int Failed) ApplyAdapterDns(Dictionary<string, string[]> dnsMap, Dictionary<string, bool>? dhcpMap)
+    {
+        int applied = 0, failed = 0;
+        var allNames = dnsMap.Keys.Union(dhcpMap?.Keys ?? Enumerable.Empty<string>(), StringComparer.OrdinalIgnoreCase);
+        foreach (string rawName in allNames)
+        {
+            string name = rawName.Replace("\"", "");
+            bool isDhcp = dhcpMap != null && dhcpMap.TryGetValue(rawName, out bool d) && d;
             try
             {
-                RunNetsh($"interface ip set dns name=\"{name}\" static {servers[0]}");
-                for (int i = 1; i < Math.Min(servers.Length, 2); i++)
-                    RunNetsh($"interface ip add dns name=\"{name}\" {servers[i]} index={i + 1}");
-                applied++;
+                if (isDhcp)
+                {
+                    if (RunNetsh($"interface ip set dns name=\"{name}\" source=dhcp")) applied++;
+                    else failed++;
+                }
+                else if (dnsMap.TryGetValue(rawName, out var servers) && servers.Length > 0)
+                {
+                    if (RunNetsh($"interface ip set dns name=\"{name}\" static {servers[0]}"))
+                    {
+                        for (int i = 1; i < Math.Min(servers.Length, 2); i++)
+                            RunNetsh($"interface ip add dns name=\"{name}\" {servers[i]} index={i + 1}");
+                        applied++;
+                    }
+                    else failed++;
+                }
             }
-            catch { }
+            catch { failed++; }
         }
-        return applied;
+        return (applied, failed);
     }
 
-    private static void RunNetsh(string args)
+    private static bool RunNetsh(string args)
     {
         using var p = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("netsh", args)
         {
@@ -213,6 +248,8 @@ public sealed class NetworkSnapshotService
             RedirectStandardOutput = true,
             RedirectStandardError = true
         });
-        p?.WaitForExit(3500);
+        if (p == null) return false;
+        p.WaitForExit(3500);
+        return p.HasExited && p.ExitCode == 0;
     }
 }

@@ -36,6 +36,8 @@ public sealed class LocalBackend : ITrafficBackend
     private readonly AppQuotaStore _appQuotas;
     private readonly AppGroupStore _appGroups;
     private readonly DomainThrottleStore _domainThrottles;
+    private readonly WifiSignalHistory _wifiHistory;
+    private readonly LanFleetDiscoveryService _lanFleet;
     private readonly ArpGuardService _arpGuard = new();
     private ArpGuardStatus? _lastArpStatus;
     private readonly ConcurrentQueue<LivePacketEventDto> _recentPackets = new();
@@ -132,8 +134,15 @@ public sealed class LocalBackend : ITrafficBackend
         _shield = new DnsShieldEngine(_db);
         _shield.Load();
         _lanDns = new LanDnsServerService(_shield);
+        _lanDns.ConfigureUpstream(_settings.LanDnsUpstreamMode, _settings.LanDnsDohUrl);
         if (startLoops && _shield.GetSnapshot().Config.LanDnsServerEnabled)
             _lanDns.Start();
+
+        _wifiHistory = new WifiSignalHistory(_db);
+        _wifiHistory.Load();
+        _lanFleet = new LanFleetDiscoveryService(BuildSelfFleetSummary);
+        if (startLoops && _settings.LanFleetAutoDiscovery)
+            _lanFleet.Start();
 
         _lanRadar = new LanRadarService(_db);
         _lanRadar.Load();
@@ -254,18 +263,22 @@ public sealed class LocalBackend : ITrafficBackend
         Task.Run(() => LoopAsync(ct), ct);
         Task.Run(() => ThrottleLoopAsync(ct), ct);
 
-        // Davriy fon xizmatlari: onlayn filtrlarni avtomatik yuklash/yangilash va eski bazani tozalash
+        // Davriy fon xizmatlari: onlayn filtrlarni avtomatik yuklash/yangilash, log rotatsiyasi va eski bazani tozalash
         Task.Run(async () =>
         {
             try
             {
                 await Task.Delay(3000, ct).ConfigureAwait(false);
                 _shield.PruneOldStats(90);
+                _wifiHistory.PruneOlderThan(30);
+                MaintenanceService.RotateErrorLogIfNeeded();
                 try { MonthlyReportArchiver.EnsurePreviousMonthArchived(_usage, _appUsage, _settings, _db); } catch { }
                 while (!ct.IsCancellationRequested)
                 {
                     if (_shield.IsEnabled && _shield.NeedsAutoUpdate)
                         await _shield.UpdateOnlineListsAsync(ct).ConfigureAwait(false);
+                    _wifiHistory.PruneOlderThan(30);
+                    MaintenanceService.RotateErrorLogIfNeeded();
                     _db.OptimizeAndCheckpoint();
                     await Task.Delay(TimeSpan.FromHours(6), ct).ConfigureAwait(false);
                 }
@@ -321,6 +334,10 @@ public sealed class LocalBackend : ITrafficBackend
         // Ilova bo'yicha VPN Kill Switch: tanlangan ilovalar faqat VPN ulanganda ishlaydi!
         foreach (string bound in GetPerAppVpnBlockedApps(_settings.VpnBoundAppsCsv, _lastVpnConnected))
             blockedApps.Add(bound);
+
+        // Split-Tunnel Proxy "Block" rejimidagi ilovalarni yadro darajasida darhol to'sish
+        foreach (string pblk in ProxyRoutes.GetBlockedApps())
+            blockedApps.Add(pblk);
 
         _shaper.SetBlockedApps(blockedApps);
         _winDivert.NotifyRulesChanged();
@@ -642,6 +659,21 @@ public sealed class LocalBackend : ITrafficBackend
         {
             _limits.Evaluate(now);
             SyncShaperNow(now);
+        }
+
+        if (_ticks % 120 == 15)
+        {
+            // Har 2 daqiqada Wi-Fi signalini fonda o'lchab SQLite ga yozish (24s tarix doim to'la bo'lishi uchun)
+            _ = Task.Run(() =>
+            {
+                try
+                {
+                    var sig = WifiQrService.ReadCurrentWifiSignal();
+                    if (sig.Connected || !string.IsNullOrEmpty(sig.Ssid))
+                        _wifiHistory.Record(sig.SignalPercent, sig.Ssid, sig.Connected);
+                }
+                catch { }
+            });
         }
 
         if (_ticks % 30 == 0)
@@ -1065,6 +1097,12 @@ public sealed class LocalBackend : ITrafficBackend
         _shaper.KillSwitch = settings.KillSwitch;
         _shaper.AskToConnect = settings.AskToConnect;
         _geoFirewall.ConfigureWhitelist(settings.GeoWhitelistMode, settings.GeoAllowedCountries);
+        _lanDns.ConfigureUpstream(settings.LanDnsUpstreamMode, settings.LanDnsDohUrl);
+        if (_cts != null)
+        {
+            if (settings.LanFleetAutoDiscovery && !_lanFleet.IsRunning) _lanFleet.Start();
+            else if (!settings.LanFleetAutoDiscovery && _lanFleet.IsRunning) _lanFleet.Stop();
+        }
         if (settings.UseWinDivert && !_winDivert.IsRunning) _winDivert.Start();
         else if (!settings.UseWinDivert && _winDivert.IsRunning) _winDivert.Stop();
         SyncShaperNow(DateTime.Now);
@@ -1348,6 +1386,7 @@ public sealed class LocalBackend : ITrafficBackend
             _appQuotas.Load();
             var p = _schedules.ActiveProfileAt(DateTime.Now);
             if (p.HasValue) ApplyProfile(p.Value);
+            SyncShaperNow(DateTime.Now);
             _alerts.Raise("Preset", "NetMeter Preset", res.Message);
         }
         return res;
@@ -1358,6 +1397,8 @@ public sealed class LocalBackend : ITrafficBackend
         int n = PresetPackService.ClearAllPresets(_db);
         _schedules.Load();
         _automation.Load();
+        _appQuotas.Load();
+        SyncShaperNow(DateTime.Now);
         return n;
     }
 
@@ -1367,8 +1408,86 @@ public sealed class LocalBackend : ITrafficBackend
     public void DeleteNetworkSnapshot(string id) => Snapshots.Delete(id);
 
     public List<ProxyRouteRule> GetProxyRoutes() => ProxyRoutes.Rules;
-    public void UpsertProxyRoute(ProxyRouteRule rule) => ProxyRoutes.Upsert(rule);
-    public void RemoveProxyRoute(string id) => ProxyRoutes.Remove(id);
+    public void UpsertProxyRoute(ProxyRouteRule rule)
+    {
+        ProxyRoutes.Upsert(rule);
+        SyncShaperNow(DateTime.Now);
+    }
+    public void RemoveProxyRoute(string id)
+    {
+        ProxyRoutes.Remove(id);
+        SyncShaperNow(DateTime.Now);
+    }
+
+    public ProxyPacStatus GetProxyPacStatus() => ProxyRoutes.GetPacStatus();
+    public ProxyPacStatus SetProxyPacRunning(bool running) =>
+        running ? ProxyRoutes.StartPacServer() : ProxyRoutes.StopPacServer();
+
+    public ProxyLaunchResult LaunchProxyApp(string ruleId)
+    {
+        var rule = ProxyRoutes.Rules.FirstOrDefault(r => string.Equals(r.Id, ruleId, StringComparison.OrdinalIgnoreCase));
+        if (rule == null) return new ProxyLaunchResult(false, "Proksi qoidasi topilmadi.");
+        string? knownPath = _appUsage.GetPath(rule.App);
+        return SplitTunnelProxyService.LaunchAppWithProxy(rule, knownPath);
+    }
+
+    public LanDnsServerStatus SetLanDnsUpstream(string mode, string dohUrl)
+    {
+        _lanDns.ConfigureUpstream(mode, dohUrl);
+        return _lanDns.GetStatus();
+    }
+
+    public List<WifiSignalPoint> GetWifiSignalHistory()
+    {
+        _wifiHistory.Load();
+        return _wifiHistory.Recent(180);
+    }
+
+    private FleetPeerSummary BuildSelfFleetSummary()
+    {
+        var today = DateTime.Today;
+        var (td, tu) = _usage.Range(today, today);
+        var (mf, mt) = _settings.BillingPeriodRange(today);
+        var (md, mu) = _usage.Range(mf, mt);
+        var sh = _shield.GetSnapshot();
+        return new FleetPeerSummary(
+            Environment.MachineName,
+            DateTime.UtcNow,
+            td, tu, md, mu,
+            sh.BlockedToday,
+            LanDnsServerService.GetPrimaryLanIpv4() ?? "127.0.0.1",
+            _lastDownBps,
+            _lastUpBps,
+            _settings.ActiveProfile.ToString());
+    }
+
+    public FleetAggregateSnapshot GetLanFleetSnapshot() => _lanFleet.GetSnapshot();
+
+    public FleetAggregateSnapshot TriggerLanFleetScan()
+    {
+        if (!_lanFleet.IsRunning) _lanFleet.Start();
+        _lanFleet.SendDiscoveryProbe();
+        Thread.Sleep(250);
+        return _lanFleet.GetSnapshot();
+    }
+
+    public bool ExportLanFleetSummary(string filePath)
+    {
+        if (string.IsNullOrWhiteSpace(filePath)) return false;
+        try
+        {
+            LanFleetSyncService.SaveSummaryToFile(filePath, BuildSelfFleetSummary());
+            return true;
+        }
+        catch { return false; }
+    }
+
+    public FleetAggregateSnapshot ImportLanFleetDirectory(string dirPath)
+    {
+        if (!string.IsNullOrWhiteSpace(dirPath))
+            _lanFleet.IngestImportedPeers(LanFleetSyncService.LoadFromDirectory(dirPath));
+        return _lanFleet.GetSnapshot();
+    }
 
     private void ExecuteAutomationAction(AutomationAction action, string message)
     {
@@ -1392,6 +1511,8 @@ public sealed class LocalBackend : ITrafficBackend
         _cts?.Cancel();
         _cts?.Dispose();
         _lanDns.Dispose();
+        _lanFleet.Dispose();
+        _proxyRoutes?.Dispose();
         _webHub.Dispose();
         _usage.Save();
         _appUsage.Save();

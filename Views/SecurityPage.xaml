@@ -220,9 +220,9 @@
                         <StackPanel>
                             <DockPanel Margin="0,0,0,6">
                                 <Button DockPanel.Dock="Right" Style="{StaticResource PillButton}" Padding="9,4" FontSize="11"
-                                        Click="OnCheckArpGuardClick" Content="Tekshirish" />
+                                        Click="OnCheckArpGuardClick" Content="{Binding [sec_check_btn], Source={x:Static svc:Loc.Instance}}" />
                                 <TextBlock Style="{StaticResource CardTitle}" Margin="0" VerticalAlignment="Center"
-                                           Text="🛡️ ARP Spoofing &amp; Evil Twin" />
+                                           Text="{Binding [sec_arp_title], Source={x:Static svc:Loc.Instance}}" />
                             </DockPanel>
                             <TextBlock x:Name="ArpStatusText" FontSize="13.5" FontWeight="Bold" Foreground="#10B981" Text="Tekshirilmoqda..." />
                             <TextBlock x:Name="ArpDetailText" FontSize="11" Foreground="{DynamicResource TextSecondary}" Margin="0,4,0,0" TextWrapping="Wrap" />
@@ -236,7 +236,7 @@
                                 <TextBlock x:Name="TlsScoreText" DockPanel.Dock="Right" FontSize="16" FontWeight="ExtraBold"
                                            Foreground="#10B981" Text="100%" />
                                 <TextBlock Style="{StaticResource CardTitle}" Margin="0" VerticalAlignment="Center"
-                                           Text="🔐 Shifrlash &amp; HTTP:80 Auditi" />
+                                           Text="{Binding [sec_tls_title], Source={x:Static svc:Loc.Instance}}" />
                             </DockPanel>
                             <TextBlock x:Name="TlsSummaryText" FontSize="11.5" Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap" />
                             <TextBlock x:Name="TlsInsecureListText" FontSize="11" Foreground="#FB923C" Margin="0,4,0,0" TextWrapping="Wrap" />
@@ -252,13 +252,13 @@
                     </Grid.ColumnDefinitions>
                     <Border Grid.Column="0" Style="{StaticResource CardPanel}" Margin="0,0,10,0" Padding="16">
                         <StackPanel>
-                            <TextBlock Style="{StaticResource CardTitle}" Margin="0,0,0,6" Text="⛏️ Kripto-Mayner &amp; C2 Detektor" />
+                            <TextBlock Style="{StaticResource CardTitle}" Margin="0,0,0,6" Text="{Binding [sec_miner_title], Source={x:Static svc:Loc.Instance}}" />
                             <TextBlock x:Name="MinerStatusText" FontSize="12" FontWeight="SemiBold" Foreground="#10B981" Text="Skanerlanmoqda..." TextWrapping="Wrap" />
                         </StackPanel>
                     </Border>
                     <Border Grid.Column="1" Style="{StaticResource CardPanel}" Padding="16">
                         <StackPanel>
-                            <TextBlock Style="{StaticResource CardTitle}" Margin="0,0,0,6" Text="📡 Ochiq LISTENING Portlar Radari" />
+                            <TextBlock Style="{StaticResource CardTitle}" Margin="0,0,0,6" Text="{Binding [sec_ports_title], Source={x:Static svc:Loc.Instance}}" />
                             <TextBlock x:Name="ListeningPortsText" FontSize="11" Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap" />
                         </StackPanel>
                     </Border>
@@ -386,13 +386,19 @@
                     </StackPanel>
                 </Border>
 
-                <!-- 7.0: Per-App Split-Tunnel & SOCKS5/HTTP Proxy Routing -->
+                <!-- 7.0 / 7.1: Per-App Split-Tunnel, PAC Server & SOCKS5/HTTP Proxy Launcher -->
                 <Border Style="{StaticResource CardPanel}" Padding="18" Margin="0,14,0,0">
                     <StackPanel>
                         <DockPanel Margin="0,0,0,10">
-                            <Button DockPanel.Dock="Right" Style="{StaticResource PillButton}" Padding="10,4" FontSize="11"
-                                    Click="OnTestProxyClick" Content="⚡ Proxy sinash" />
-                            <TextBlock Style="{StaticResource CardTitle}" Margin="0"
+                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                                <Button x:Name="PacToggleBtn" Style="{StaticResource PillButton}" Padding="10,4" FontSize="11" Margin="0,0,6,0"
+                                        Click="OnTogglePacServerClick" Content="{Binding [sec_pac_server], Source={x:Static svc:Loc.Instance}}" />
+                                <Button Style="{StaticResource PillButton}" Padding="10,4" FontSize="11" Margin="0,0,6,0"
+                                        Click="OnCopyPacUrlClick" Content="📋 PAC URL" />
+                                <Button Style="{StaticResource PillButton}" Padding="10,4" FontSize="11"
+                                        Click="OnTestProxyClick" Content="{Binding [sec_proxy_test], Source={x:Static svc:Loc.Instance}}" />
+                            </StackPanel>
+                            <TextBlock Style="{StaticResource CardTitle}" Margin="0" VerticalAlignment="Center"
                                        Text="{Binding [proxy_title], Source={x:Static svc:Loc.Instance}}" />
                         </DockPanel>
                         <WrapPanel Margin="0,0,0,10" VerticalAlignment="Center">
@@ -401,12 +407,13 @@
                                 <ComboBoxItem Tag="Socks5" Content="SOCKS5" />
                                 <ComboBoxItem Tag="HttpProxy" Content="HTTP Proxy" />
                                 <ComboBoxItem Tag="Direct" Content="Direct" />
-                                <ComboBoxItem Tag="Block" Content="Block" />
+                                <ComboBoxItem Tag="Block" Content="Block (WinDivert)" />
                             </ComboBox>
                             <TextBox x:Name="ProxyHostBox" Width="120" Padding="7,5" Margin="0,0,6,6" Text="127.0.0.1" />
                             <TextBox x:Name="ProxyPortBox" Width="64" Padding="7,5" Margin="0,0,6,6" Text="1080" />
-                            <Button Style="{StaticResource PillButton}" Padding="12,5" Margin="0,0,0,6" Click="OnAddProxyRouteClick" Content="+ Qo'shish" />
+                            <Button Style="{StaticResource PillButton}" Padding="12,5" Margin="0,0,0,6" Click="OnAddProxyRouteClick" Content="{Binding [sec_proxy_add], Source={x:Static svc:Loc.Instance}}" />
                         </WrapPanel>
+                        <TextBlock x:Name="ProxyPacStatusText" FontSize="11" Foreground="{DynamicResource TextSecondary}" Margin="0,0,0,4" TextWrapping="Wrap" />
                         <TextBlock x:Name="ProxyStatusText" FontSize="11" Foreground="#38BDF8" Margin="0,0,0,6" TextWrapping="Wrap" />
                         <ItemsControl x:Name="ProxyRoutesList" Focusable="False">
                             <ItemsControl.ItemTemplate>
@@ -416,7 +423,9 @@
                                             <Button DockPanel.Dock="Right" Style="{StaticResource IconButton}" Width="24" Height="24"
                                                     Tag="{Binding Id}" Click="OnRemoveProxyRouteClick" Content="&#xE711;" />
                                             <Button DockPanel.Dock="Right" Style="{StaticResource PillButton}" Padding="8,3" FontSize="10.5" Margin="0,0,6,0"
-                                                    Tag="{Binding Id}" Click="OnCopyProxyFlagClick" Content="Flag nusxa" />
+                                                    Tag="{Binding Id}" Click="OnCopyProxyFlagClick" Content="{Binding [sec_proxy_copy], Source={x:Static svc:Loc.Instance}}" />
+                                            <Button DockPanel.Dock="Right" Style="{StaticResource PillButton}" Padding="8,3" FontSize="10.5" Margin="0,0,6,0"
+                                                    Tag="{Binding Id}" Click="OnLaunchProxyAppClick" Content="{Binding [sec_proxy_launch], Source={x:Static svc:Loc.Instance}}" />
                                             <TextBlock FontSize="12" FontWeight="SemiBold" VerticalAlignment="Center">
                                                 <Run Text="{Binding App, Mode=OneWay}" />
                                                 <Run Text="  →  " Foreground="#38BDF8" />

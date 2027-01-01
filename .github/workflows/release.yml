@@ -38,6 +38,9 @@ jobs:
 
       - name: Build Installer and In-Place Live Update ZIP
         shell: pwsh
+        env:
+          SIGN_CERT_BASE64: ${{ secrets.SIGN_CERT_BASE64 }}
+          SIGN_CERT_PASSWORD: ${{ secrets.SIGN_CERT_PASSWORD }}
         run: |
           .\build-installer.ps1
           [xml]$proj = Get-Content .\NetMeter.csproj
@@ -46,6 +49,22 @@ jobs:
           $tag = "v$ver"
           echo "APP_VERSION=$ver" >> $env:GITHUB_ENV
           echo "RELEASE_TAG=$tag" >> $env:GITHUB_ENV
+
+          # Optional Authenticode Code Signing (runs automatically when SIGN_CERT_BASE64 secret is configured)
+          if (-not [string]::IsNullOrWhiteSpace($env:SIGN_CERT_BASE64)) {
+            $pfxPath = Join-Path $env:RUNNER_TEMP "netmeter_sign.pfx"
+            [IO.File]::WriteAllBytes($pfxPath, [Convert]::FromBase64String($env:SIGN_CERT_BASE64))
+            $signtool = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin" -Recurse -Filter signtool.exe -ErrorAction SilentlyContinue |
+              Where-Object { $_.FullName -match '\\x64\\' } | Sort-Object FullName -Descending | Select-Object -First 1
+            if ($signtool) {
+              foreach ($bin in @(".\publish\NetMeter.exe", ".\publish\NetMeter.Service.exe", ".\dist\NetMeter-Installer.exe")) {
+                if (Test-Path $bin) {
+                  & $signtool.FullName sign /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 /f $pfxPath /p $env:SIGN_CERT_PASSWORD $bin
+                }
+              }
+            }
+            Remove-Item $pfxPath -Force -ErrorAction SilentlyContinue
+          }
 
           Add-Type -AssemblyName System.IO.Compression.FileSystem
           $updZip = Join-Path (Get-Location) "dist\NetMeter-Update.zip"
@@ -59,13 +78,22 @@ jobs:
           $zipHash  NetMeter-Update.zip
           "@ | Set-Content .\dist\SHA256.txt -Encoding UTF8
 
-          # WinGet manifest template artifact for frictionless community packaging
+          # Valid WinGet 1.6.0 singleton manifest (winget validate compliant)
           $winget = @"
           PackageIdentifier: incolb.NetMeter
           PackageVersion: $ver
-          InstallerType: inno
-          InstallerUrl: https://github.com/incolb/Netmeter/releases/download/$tag/NetMeter-Installer.exe
-          InstallerSha256: $instHash
+          PackageLocale: en-US
+          Publisher: incolb
+          PublisherUrl: https://github.com/incolb/Netmeter
+          PackageName: NetMeter
+          PackageUrl: https://github.com/incolb/Netmeter
+          License: MIT
+          ShortDescription: Windows real-time network traffic monitor, per-app NetLimiter, DNS Ad-Shield, LAN Radar, and network diagnostics suite.
+          Installers:
+            - Architecture: x64
+              InstallerType: inno
+              InstallerUrl: https://github.com/incolb/Netmeter/releases/download/$tag/NetMeter-Installer.exe
+              InstallerSha256: $instHash
           ManifestType: singleton
           ManifestVersion: 1.6.0
           "@

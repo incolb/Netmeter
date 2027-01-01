@@ -88,13 +88,50 @@ public static class MaintenanceService
             {
                 if (!File.Exists(item.Path)) continue;
                 long len = new FileInfo(item.Path).Length;
-                File.Delete(item.Path);
+                try
+                {
+                    File.Delete(item.Path);
+                }
+                catch (IOException)
+                {
+                    // Agar fayl aktiv xizmat tomonidan band bo'lsa, xavfsiz qisqartiramiz
+                    using var fs = new FileStream(item.Path, FileMode.Open, FileAccess.Write, FileShare.ReadWrite);
+                    fs.SetLength(0);
+                }
                 freed += len;
                 removed++;
             }
             catch { }
         }
         return new MaintenanceCleanReport(true, freed, removed, $"✓ {removed} ta eski fayl tozalandi ({Format.Volume(freed, StatsUnit.MB)})");
+    }
+
+    /// <summary>Katta error.log ni avtomatik rotatsiya qiladi (so'nggi 128 KB ni saqlab qoladi).</summary>
+    public static bool RotateErrorLogIfNeeded(string? dataDir = null, long maxBytes = 5L * 1024 * 1024)
+    {
+        try
+        {
+            string logPath = Path.Combine(dataDir ?? AppPaths.DataDir, "error.log");
+            if (!File.Exists(logPath)) return false;
+            var fi = new FileInfo(logPath);
+            if (fi.Length <= maxBytes) return false;
+
+            const int keep = 128 * 1024;
+            byte[] tail = new byte[Math.Min(keep, fi.Length)];
+            using (var fs = new FileStream(logPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
+            {
+                fs.Seek(-tail.Length, SeekOrigin.End);
+                int read = fs.Read(tail, 0, tail.Length);
+                if (read < tail.Length) Array.Resize(ref tail, read);
+            }
+            using (var fs = new FileStream(logPath, FileMode.Open, FileAccess.Write, FileShare.ReadWrite))
+            {
+                fs.SetLength(0);
+                fs.Write(tail, 0, tail.Length);
+            }
+            return true;
+        }
+        catch { return false; }
     }
 
     public static MaintenanceCleanReport OptimizeAndPruneDb(NetMeterDb? db = null, int retentionDays = 180)
@@ -106,6 +143,7 @@ public static class MaintenanceService
         {
             string cutoffDay = DateTime.Today.AddDays(-days).ToString("yyyy-MM-dd");
             string cutoffIso = DateTime.UtcNow.AddDays(-days).ToString("O");
+            string wifiCutoffIso = DateTime.UtcNow.AddDays(-Math.Min(days, 30)).ToString("O");
             long cutoffEpoch = DateTimeOffset.UtcNow.AddDays(-Math.Min(days, 30)).ToUnixTimeSeconds() / 60;
 
             target.Execute((conn, tx) =>
@@ -124,6 +162,7 @@ public static class MaintenanceService
                 pruned += Del("DELETE FROM app_site_daily_usage WHERE day < $c;", "$c", cutoffDay);
                 pruned += Del("DELETE FROM download_history WHERE finished_utc < $c;", "$c", cutoffIso);
                 pruned += Del("DELETE FROM outages WHERE started_utc < $c;", "$c", cutoffIso);
+                pruned += Del("DELETE FROM wifi_signal_history WHERE ts_utc < $c;", "$c", wifiCutoffIso);
             });
 
             using (var conn = target.OpenConnection())

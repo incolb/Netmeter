@@ -192,18 +192,18 @@
                             </Grid.ColumnDefinitions>
                             <Border Grid.Column="0" Padding="10,8" Margin="0,0,10,0" CornerRadius="9" Background="{DynamicResource SegBg}">
                                 <StackPanel>
-                                    <TextBlock Text="📶 Wi-Fi Signal % Tarixi (24s)" FontSize="11" FontWeight="Bold" Margin="0,0,0,4" />
+                                    <TextBlock Text="{Binding [radar_wifi_hist], Source={x:Static svc:Loc.Instance}}" FontSize="11" FontWeight="Bold" Margin="0,0,0,4" />
                                     <v:WifiSignalChartControl x:Name="WifiSignalChart" Height="110" />
                                 </StackPanel>
                             </Border>
                             <Border Grid.Column="1" Padding="10,8" CornerRadius="9" Background="{DynamicResource SegBg}">
                                 <DockPanel>
                                     <StackPanel DockPanel.Dock="Right" VerticalAlignment="Center" Margin="8,0,0,0">
-                                        <TextBlock Text="QR Ulashish" FontSize="12" FontWeight="Bold" />
-                                        <TextBlock x:Name="WifiQrInfoText" Text="Mehmonlar uchun 1-skan Wi-Fi" FontSize="10"
+                                        <TextBlock Text="{Binding [radar_wifi_qr_title], Source={x:Static svc:Loc.Instance}}" FontSize="12" FontWeight="Bold" />
+                                        <TextBlock x:Name="WifiQrInfoText" Text="{Binding [radar_wifi_qr_sub], Source={x:Static svc:Loc.Instance}}" FontSize="10"
                                                    Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap" MaxWidth="150" Margin="0,2,0,6" />
                                         <Button Style="{StaticResource PillButton}" Padding="9,4" FontSize="10.5"
-                                                Click="OnGenerateWifiQrClick" Content="QR yaratish" />
+                                                Click="OnGenerateWifiQrClick" Content="{Binding [radar_wifi_qr_btn], Source={x:Static svc:Loc.Instance}}" />
                                     </StackPanel>
                                     <v:QrCodeControl x:Name="WifiQr" Width="96" Height="96" VerticalAlignment="Center" />
                                 </DockPanel>
@@ -225,7 +225,7 @@
                             </StackPanel>
                             <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                                 <TextBlock Style="{StaticResource CardTitle}" Margin="0" VerticalAlignment="Center"
-                                           Text="🌐 Router Boshqaruv Markazi (UPnP + Parol bilan kirish)" />
+                                           Text="{Binding [radar_router_title], Source={x:Static svc:Loc.Instance}}" />
                                 <v:InfoTip Title="Routerni To'liq Boshqarish"
                                            Text="Routeringiz IP manzili, login va parolini kiriting (Windows DPAPI bilan shifrlab saqlanadi). UPnP orqali routerning jami WAN trafiki, tashqi IP, Port Forwarding qo'shish/o'chirish hamda Keenetic/MikroTik/TP-Link boshqaruvi ishlaydi." />
                             </StackPanel>
@@ -345,17 +345,41 @@
                     </Grid>
                 </Border>
 
-                <!-- #70 Ofis / Uy Ko'p Kompyuterli LAN Fleet Monitor -->
+                <!-- #70 Ofis / Uy Ko'p Kompyuterli LAN Fleet Monitor + 7.1 Avto UDP Discovery & JSON Sync -->
                 <Border Style="{StaticResource CardPanel}" Padding="20" Margin="0,14,0,0">
                     <StackPanel>
                         <DockPanel Margin="0,0,0,8">
-                            <Button x:Name="PollFleetBtn" DockPanel.Dock="Right" Style="{StaticResource PillButton}" Padding="10,5" FontSize="11.5"
-                                    Click="OnPollFleetClick" Content="🖥 PC larni tekshirish" />
+                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                                <Button x:Name="FleetDiscoverBtn" Style="{StaticResource PillButton}" Padding="10,5" FontSize="11" Margin="0,0,6,0"
+                                        Click="OnDiscoverFleetClick" Content="🔍 Avto-Topish (UDP)" />
+                                <Button Style="{StaticResource PillButton}" Padding="10,5" FontSize="11" Margin="0,0,6,0"
+                                        Click="OnExportFleetJsonClick" Content="📤 Eksport" />
+                                <Button Style="{StaticResource PillButton}" Padding="10,5" FontSize="11" Margin="0,0,6,0"
+                                        Click="OnImportFleetDirClick" Content="📥 Import" />
+                                <Button x:Name="PollFleetBtn" Style="{StaticResource PillButton}" Padding="10,5" FontSize="11"
+                                        Click="OnPollFleetClick" Content="🖥 HTTP Tekshir" />
+                            </StackPanel>
                             <TextBlock Style="{StaticResource CardTitle}" Margin="0" VerticalAlignment="Center"
-                                       Text="🖥 LAN Fleet — Ko'p Kompyuterli Monitor" />
+                                       Text="{Binding [fleet_title], Source={x:Static svc:Loc.Instance}}" />
                         </DockPanel>
+                        <TextBlock x:Name="FleetAggregateKpiText" FontSize="12" FontWeight="SemiBold" Foreground="#38BDF8" Margin="0,0,0,8" TextWrapping="Wrap" />
+                        <ItemsControl x:Name="FleetPeersList" Focusable="False" Margin="0,0,0,10">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Border Padding="10,7" Margin="0,0,0,5" CornerRadius="8" Background="{DynamicResource SegBg}">
+                                        <DockPanel>
+                                            <TextBlock DockPanel.Dock="Right" Text="{Binding StatsLine}" FontSize="11" FontWeight="SemiBold" Foreground="#10B981" VerticalAlignment="Center" />
+                                            <StackPanel>
+                                                <TextBlock Text="{Binding TitleLine}" FontSize="12" FontWeight="Bold" />
+                                                <TextBlock Text="{Binding SubLine}" FontSize="10.5" Foreground="{DynamicResource TextSecondary}" />
+                                            </StackPanel>
+                                        </DockPanel>
+                                    </Border>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
                         <TextBlock Style="{StaticResource Hint}" Margin="0,0,0,6"
-                                   Text="Tarmoqdagi boshqa NetMeter kompyuterlarning Remote URL manzillarini vergul bilan kiriting (masalan: 192.168.1.25:47821?t=TOKEN):" />
+                                   Text="{Binding [fleet_manual_hint], Source={x:Static svc:Loc.Instance}}" />
                         <TextBox x:Name="FleetPeersBox" Padding="8,5" Margin="0,0,0,8" />
                         <TextBlock x:Name="FleetSummaryText" FontSize="11.5" Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap" />
                     </StackPanel>

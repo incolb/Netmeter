@@ -385,7 +385,58 @@ public partial class RadarPage : UserControl
             try { Clipboard.SetText(_webStatus.RemoteUrl); } catch { }
     }
 
-    // #70 LAN Fleet — Ko'p kompyuterli monitor
+    // #70 / 7.1 LAN Fleet — Avtomatik UDP Discovery + JSON Cross-PC Sync + HTTP Poll
+    private sealed record FleetPeerRowVm(string TitleLine, string SubLine, string StatsLine);
+
+    private void RenderFleetSnapshot(FleetAggregateSnapshot snap)
+    {
+        if (FleetAggregateKpiText == null || FleetPeersList == null) return;
+        FleetAggregateKpiText.Text = $"🖥 {snap.PeerCount} PC  ·  Bugun jami: {Format.Volume(snap.TotalToday, _app.Settings.StatsUnit)}  ·  Oy jami: {Format.Volume(snap.TotalMonth, StatsUnit.GB)}  ·  🛡 Blok: {snap.TotalBlocked:N0}  ·  UDP Discovery: {(snap.DiscoveryRunning ? "Faol" : "O'chiq")}";
+        FleetPeersList.ItemsSource = snap.Peers.Select(p => new FleetPeerRowVm(
+            $"💻 {p.MachineName}  ({(string.IsNullOrEmpty(p.IpAddress) ? "Imported" : p.IpAddress)})",
+            $"Profil: {p.Profile}  ·  Yangilandi: {p.UpdatedUtc.ToLocalTime():HH:mm:ss}  ·  ↓ {Format.Speed(p.DownBps, _app.Settings.SpeedUnit)} ↑ {Format.Speed(p.UpBps, _app.Settings.SpeedUnit)}",
+            $"Bugun: {Format.Volume(p.TodayDownBytes + p.TodayUpBytes, _app.Settings.StatsUnit)}  |  Oy: {Format.Volume(p.MonthDownBytes + p.MonthUpBytes, StatsUnit.GB)}  |  🛡 {p.ShieldBlockedToday:N0}"
+        )).ToList();
+    }
+
+    private async void OnDiscoverFleetClick(object sender, RoutedEventArgs e)
+    {
+        FleetDiscoverBtn.IsEnabled = false;
+        try
+        {
+            var snap = await Task.Run(() => _app.Backend.TriggerLanFleetScan());
+            RenderFleetSnapshot(snap);
+        }
+        finally { FleetDiscoverBtn.IsEnabled = true; }
+    }
+
+    private async void OnExportFleetJsonClick(object sender, RoutedEventArgs e)
+    {
+        var dlg = new SaveFileDialog
+        {
+            Filter = "NetMeter Fleet Summary (*.nmfleet.json)|*.nmfleet.json",
+            FileName = $"{Environment.MachineName}.nmfleet.json"
+        };
+        if (dlg.ShowDialog() != true) return;
+        bool ok = await Task.Run(() => _app.Backend.ExportLanFleetSummary(dlg.FileName));
+        FleetSummaryText.Text = ok ? $"✓ Eksport qilindi: {dlg.FileName}" : "⚠ Eksport xatosi.";
+    }
+
+    private async void OnImportFleetDirClick(object sender, RoutedEventArgs e)
+    {
+        var dlg = new OpenFileDialog
+        {
+            Title = "Boshqa PC ning .nmfleet.json faylini tanlang (papkadagi barchasi import qilinadi)",
+            Filter = "NetMeter Fleet (*.nmfleet.json)|*.nmfleet.json"
+        };
+        if (dlg.ShowDialog() != true) return;
+        string? dir = Path.GetDirectoryName(dlg.FileName);
+        if (string.IsNullOrEmpty(dir)) return;
+        var snap = await Task.Run(() => _app.Backend.ImportLanFleetDirectory(dir));
+        RenderFleetSnapshot(snap);
+        FleetSummaryText.Text = $"✓ Papkadan import qilindi ({snap.PeerCount} PC jami).";
+    }
+
     private async void OnPollFleetClick(object sender, RoutedEventArgs e)
     {
         string peers = (FleetPeersBox?.Text ?? "").Trim();
@@ -394,7 +445,9 @@ public partial class RadarPage : UserControl
         _app.Settings.Commit();
         if (string.IsNullOrWhiteSpace(peers))
         {
-            FleetSummaryText.Text = "Hech qanday peer kiritilmagan.";
+            var snap = await Task.Run(() => _app.Backend.GetLanFleetSnapshot());
+            RenderFleetSnapshot(snap);
+            FleetSummaryText.Text = "UDP Discovery orqali joriy LAN Fleet yangilandi.";
             return;
         }
         PollFleetBtn.IsEnabled = false;
@@ -409,7 +462,7 @@ public partial class RadarPage : UserControl
         finally { PollFleetBtn.IsEnabled = true; }
     }
 
-    // ---- 7.0: Wi-Fi QR Ulashish & Signal Tarixi ----
+    // ---- 7.0 / 7.1: Wi-Fi QR Ulashish & Fon Signal Tarixi ----
     private readonly WifiSignalHistory _wifiHist = new(NetMeterDb.Default);
 
     private void OnGenerateWifiQrClick(object sender, RoutedEventArgs e)
@@ -425,18 +478,17 @@ public partial class RadarPage : UserControl
         WifiQrInfoText.Text = $"SSID: {ssid}\n{(string.IsNullOrEmpty(pass) ? "(Ochiq)" : "WPA2/3 parol QR ga joylandi")}";
     }
 
-    private void RefreshWifiSignalChart(WifiScanSummary? scan = null)
+    private async void RefreshWifiSignalChart(WifiScanSummary? scan = null)
     {
         if (WifiSignalChart == null) return;
         if (scan != null && !string.IsNullOrEmpty(scan.CurrentSsid))
         {
             var best = scan.Networks.FirstOrDefault(n => string.Equals(n.Ssid, scan.CurrentSsid, StringComparison.OrdinalIgnoreCase));
-            _wifiHist.Record(best?.SignalPercent ?? 70, scan.CurrentSsid, true);
+            await Task.Run(() => _wifiHist.Record(best?.SignalPercent ?? 70, scan.CurrentSsid, true));
         }
-        else
-        {
-            _wifiHist.Load();
-        }
-        WifiSignalChart.SetPoints(_wifiHist.Recent(120));
+        var pts = await Task.Run(() => _app.Backend.GetWifiSignalHistory());
+        WifiSignalChart.SetPoints(pts);
+        var fleet = await Task.Run(() => _app.Backend.GetLanFleetSnapshot());
+        RenderFleetSnapshot(fleet);
     }
 }

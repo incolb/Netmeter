@@ -127,12 +127,17 @@ public sealed class AppSettings
     public bool LanFleetEnabled { get; set; }                // #70
     public string LanFleetPeers { get; set; } = "";
 
-    // ---- 7.0 Radial Wheel, Dynamic Island, Custom HUD Editor ----
+    // ---- 7.0 / 7.1 Radial Wheel, Dynamic Island v2, DoH/DoT LAN DNS & Auto Fleet ----
     public bool DynamicIslandEnabled { get; set; } = false;
+    public bool DynamicIslandAutoHideFullscreen { get; set; } = true;
+    public int DynamicIslandMonitorIndex { get; set; } = 0;
     public bool RadialHotkeyEnabled { get; set; } = true;
     public string HudMetricsCsv { get; set; } = "Speed,Ping,Today";
     public string HudCorner { get; set; } = "TopRight";
     public string ActivePresetPack { get; set; } = "";
+    public string LanDnsUpstreamMode { get; set; } = "UDP";
+    public string LanDnsDohUrl { get; set; } = LanDnsServerService.DefaultDohUrl;
+    public bool LanFleetAutoDiscovery { get; set; } = true;
 
     public const double MinFontSize = 8, MaxFontSize = 32;
     public const double MinScale = 0.5, MaxScale = 3.0;
@@ -241,6 +246,9 @@ public sealed class AppSettings
         if (string.IsNullOrWhiteSpace(HudMetricsCsv)) HudMetricsCsv = "Speed,Ping,Today";
         if (string.IsNullOrWhiteSpace(HudCorner)) HudCorner = "TopRight";
         ActivePresetPack ??= "";
+        if (LanDnsUpstreamMode is not ("UDP" or "DoH" or "DoT")) LanDnsUpstreamMode = "UDP";
+        if (string.IsNullOrWhiteSpace(LanDnsDohUrl)) LanDnsDohUrl = LanDnsServerService.DefaultDohUrl;
+        DynamicIslandMonitorIndex = Math.Clamp(DynamicIslandMonitorIndex, 0, 8);
     }
 
     public static AppSettings Load()

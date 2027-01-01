@@ -75,7 +75,7 @@ public interface ITrafficBackend : IDisposable
     LanDnsServerStatus SetLanDnsRunning(bool running);
     int SyncBrowserExtension();
 
-    // 7.0: Maintenance, Presets, Network Snapshots, Split-Tunnel Proxy & Self-Check
+    // 7.0 / 7.1: Maintenance, Presets, Network Snapshots, Split-Tunnel Proxy, DoH/DoT, Wi-Fi History & LAN Fleet
     MaintenanceScanReport ScanMaintenance();
     MaintenanceCleanReport CleanLegacyLogs();
     MaintenanceCleanReport OptimizeAndPruneDb(int retentionDays = 180);
@@ -89,4 +89,13 @@ public interface ITrafficBackend : IDisposable
     List<ProxyRouteRule> GetProxyRoutes();
     void UpsertProxyRoute(ProxyRouteRule rule);
     void RemoveProxyRoute(string id);
+    ProxyPacStatus GetProxyPacStatus();
+    ProxyPacStatus SetProxyPacRunning(bool running);
+    ProxyLaunchResult LaunchProxyApp(string ruleId);
+    LanDnsServerStatus SetLanDnsUpstream(string mode, string dohUrl);
+    List<WifiSignalPoint> GetWifiSignalHistory();
+    FleetAggregateSnapshot GetLanFleetSnapshot();
+    FleetAggregateSnapshot TriggerLanFleetScan();
+    bool ExportLanFleetSummary(string filePath);
+    FleetAggregateSnapshot ImportLanFleetDirectory(string dirPath);
 }

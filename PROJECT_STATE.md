@@ -1,6 +1,6 @@
-# NetMeter 7.0.0 — Loyiha Holati
+# NetMeter 7.1.0 — Loyiha Holati
 
-- **Arxitektura:** `NetMeter.sln` (4 ta loyiha: `NetMeter.Core`, `NetMeter.Service`, `NetMeter`, `NetMeter.Tests`), `Version=7.0.0`.
+- **Arxitektura:** `NetMeter.sln` (4 ta loyiha: `NetMeter.Core`, `NetMeter.Service`, `NetMeter`, `NetMeter.Tests`), `Version=7.1.0`.
 - **Ma'lumotlar bazasi:** SQLite WAL (`NetMeterDb`) + `AppPaths.MigrateLegacyData()` (`%ProgramData%\NetMeter`, `AuthenticatedUserSid` Modify ACL) + `ImportLegacyJsonIfEmpty()` + `EnsureColumnNames()`.
 - **NetLimiter 2.1 (Ravon va Aniq):**
   - `WinDivertEngine`: 5-tuple bog'lanish, big-endian port konvertatsiyasi (`HostPort`), oldindan ochiq ulanishlarni ham `ActiveConnectionsService` orqali darhol tutish.
@@ -157,4 +157,15 @@
   - **Tarmoq Sozlamalari Snapshot & 1-Klik Rollback (`NetworkSnapshotService` + `network_snapshots`):** DNS, `hosts` va `settings.json` nuqtalarini saqlash va 1 klikda tiklash.
   - **Wi-Fi QR Ulashish & 24s Signal Tarixi (`WifiQrService`, `WifiSignalHistory`, `WifiSignalChartControl` + `RadarPage`):** mehmonlar uchun `WIFI:T:WPA;...` QR kartasi va uzilish nuqtali signal grafigi.
   - **LAN Fleet Cross-PC Sync (`LanFleetSyncService`), Extension Version Check (`BrowserTerminatorService.CheckExtensionStatus`), `Uz/Ru/En` Lokalizatsiya (`OnboardingWindow`, `BoosterPage`, `DoctorPage`, `HomePage`) va WinGet CI manifest (`.github/workflows/release.yml`).**
-- **Testlar:** `dotnet test -c Release` — 40/40 o'tdi (0 xato, 0 ogohlantirish).
+- **NetMeter 7.1.0 — Stabilizatsiya, Haqiqiy 3D Qit'alar, Dynamic Island v2, PAC/Launcher Split-Tunnel, DoH/DoT LAN DNS & Auto LAN Fleet:**
+  - **Core Tuzatishlar & Fon Parvarishi (`PresetPackService`, `NetworkSnapshotService`, `WifiQrAndHistoryService`, `MaintenanceService`, `LocalBackend`):**
+    - `PresetPackService`: `app_quotas` va `domain_throttles` endi foydalanuvchi qoidalarini buzmasdan `preset_owned_keys` orqali 100% toza bekor qilinadi (`ClearPresetPacks` `_appQuotas.Load()` va `SyncShaperNow()` ni darhol chaqiradi).
+    - `NetworkSnapshotService`: Windows Registry (`NameServer`) orqali DHCP vs Static DNS ni ajratib saqlaydi (`source=dhcp` bilan toza tiklaydi) va `netsh` exit-code ni real tekshiradi.
+    - `WifiQrAndHistoryService`: `chcp 65001` bilan Rus/Ingliz/Nemis Windows da `netsh` UTF-8 o‘qish; `LocalBackend` har 2 daqiqada Wi-Fi signalini fonda yozib boradi (24s grafik doim to‘la!) + 30 kunlik retention va `RotateErrorLogIfNeeded()` 6 soatlik avtomatik parvarish.
+    - `.nmconfig` (AES-256-GCM parolli sozlamalar) va `.nmbackup` (to‘liq SQLite+SHA256 baza) kengaytmalari aniq ajratildi.
+  - **Haqiqiy Per-App Split-Tunnel v2 (`SplitTunnelProxyService` + `SecurityPage`):** `Block` qoidalari WinDivert/PacketShaper darajasida darhol to‘siladi; RFC-1928 SOCKS5 handshake tekshiruvi; 1-klik **`▶ Proksi bilan ochish`** (Chrome/Edge/Yandex/Brave/Telegram/Firefox + `HTTP_PROXY`/`ALL_PROXY`); lokal **`http://127.0.0.1:47829/proxy.pac`** serveri.
+  - **Shifrlangan DoH / DoT Upstream DNS (`LanDnsServerService` + `ShieldPage`):** Uy LAN DNS serveriga RFC 8484 **DoH** (Cloudflare, AdGuard, Quad9) va RFC 7858 **DoT (`TLS:853`)** qo‘shildi — ISP DPI/hijacking dan himoya + avtomatik UDP zaxira va `🔒 DoH/DoT` hisoblagich; `ShieldPage` da `CheckExtensionStatus()` jonli versiya nishonchasi.
+  - **Avtomatik LAN Fleet UDP Discovery (`LanFleetDiscoveryService` + `RadarPage`):** UDP:47826 orqali bitta Wi-Fi/LAN dagi barcha NetMeter kompyuterlarini nol-sozlama topish + `.nmfleet.json` eksport/import va umumiy KPI paneli.
+  - **3D Kiber-Globus v2 (`CyberGlobe3DControl`), Dynamic Island v2 (`DynamicIslandWindow`) & Radial Menu (`RadialMenuWindow`):** 235+ haqiqiy qit'a konturi (`world_countries_110m.json`), Slerp Great-Circle yoylar, `Freeze()` GPU resurslar, real Home GeoIP va hover tooltip; hoverda Top-3 ilova/Kill Switch/Shield/Boost ochiladigan Dynamic Island v2 + Fullscreen Auto-Hide + ko‘p monitor tanlovi; Radial Menu ekran chetiga qisilish (screen-clamp).
+  - **To‘liq `Uz/Ru/En` Lokalizatsiya (`Loc.cs` 612 kalit), WinGet 1.6.0 Valid Manifest + Optional Code Signing CI (`release.yml`) va Jonli Named Pipe Integration Testlari (`CoreTests.cs`).**
+- **Testlar:** `dotnet test -c Release` — 44/44 o'tdi (0 xato, 0 ogohlantirish).

@@ -28,14 +28,15 @@ public static class WifiQrService
     {
         try
         {
-            string ifaceOut = RunNetsh("wlan show interfaces");
+            string ifaceOut = RunNetshUtf8("wlan show interfaces");
             var ssidMatch = Regex.Match(ifaceOut, @"^\s*SSID\s*:\s*(.+)$", RegexOptions.Multiline);
             if (!ssidMatch.Success) return ("", "", "Faol Wi-Fi ulanish topilmadi.");
             string ssid = ssidMatch.Groups[1].Value.Trim();
             if (string.IsNullOrEmpty(ssid)) return ("", "", "SSID aniqlanmadi.");
 
-            string profOut = RunNetsh($"wlan show profile name=\"{ssid}\" key=clear");
-            var keyMatch = Regex.Match(profOut, @"(?:Key Content|Содержимое ключа)\s*:\s*(.+)$", RegexOptions.Multiline | RegexOptions.IgnoreCase);
+            string safeSsid = ssid.Replace("\"", "").Replace("&", "").Replace("|", "").Replace("^", "");
+            string profOut = RunNetshUtf8($"wlan show profile name=\"{safeSsid}\" key=clear");
+            var keyMatch = Regex.Match(profOut, @"(?:Key Content|Содержимое ключа|Schlüsselinhalt|Contenu de la clé|Clave|Kalit tarkibi)\s*:\s*(.+)$", RegexOptions.Multiline | RegexOptions.IgnoreCase);
             string pass = keyMatch.Success ? keyMatch.Groups[1].Value.Trim() : "";
             return (ssid, pass, "");
         }
@@ -45,9 +46,34 @@ public static class WifiQrService
         }
     }
 
-    private static string RunNetsh(string args)
+    public static (bool Connected, string Ssid, int SignalPercent) ReadCurrentWifiSignal()
     {
-        using var p = Process.Start(new ProcessStartInfo("netsh", args)
+        try
+        {
+            string ifaceOut = RunNetshUtf8("wlan show interfaces");
+            var stateMatch = Regex.Match(ifaceOut, @"^\s*(?:State|Состояние|Status|État)\s*:\s*(.+)$", RegexOptions.Multiline | RegexOptions.IgnoreCase);
+            bool connected = stateMatch.Success &&
+                (stateMatch.Groups[1].Value.Contains("connected", StringComparison.OrdinalIgnoreCase)
+                 || stateMatch.Groups[1].Value.Contains("подключено", StringComparison.OrdinalIgnoreCase)
+                 || stateMatch.Groups[1].Value.Contains("verbunden", StringComparison.OrdinalIgnoreCase)
+                 || stateMatch.Groups[1].Value.Contains("connecté", StringComparison.OrdinalIgnoreCase));
+            var ssidMatch = Regex.Match(ifaceOut, @"^\s*SSID\s*:\s*(.+)$", RegexOptions.Multiline);
+            string ssid = ssidMatch.Success ? ssidMatch.Groups[1].Value.Trim() : "";
+            var sigMatch = Regex.Match(ifaceOut, @"^\s*(?:Signal|Сигнал)\s*:\s*(\d+)\s*%", RegexOptions.Multiline | RegexOptions.IgnoreCase);
+            int sig = sigMatch.Success && int.TryParse(sigMatch.Groups[1].Value, out int v) ? Math.Clamp(v, 0, 100) : 0;
+            if (!connected && !string.IsNullOrEmpty(ssid) && sig > 0) connected = true;
+            return (connected, ssid, connected ? sig : 0);
+        }
+        catch
+        {
+            return (false, "", 0);
+        }
+    }
+
+    private static string RunNetshUtf8(string args)
+    {
+        // chcp 65001 majburlash orqali Rus/Nemis/Ingliz Windows OEM kodirovkalarida ham toza UTF-8 olamiz
+        using var p = Process.Start(new ProcessStartInfo("cmd.exe", $"/c chcp 65001>nul && netsh {args}")
         {
             UseShellExecute = false,
             RedirectStandardOutput = true,
@@ -127,5 +153,25 @@ public sealed class WifiSignalHistory
     public List<WifiSignalPoint> Recent(int max = 120)
     {
         lock (_lock) return _points.TakeLast(max).ToList();
+    }
+
+    public int PruneOlderThan(int days = 30)
+    {
+        if (_db == null) return 0;
+        try
+        {
+            string cutoff = DateTime.UtcNow.AddDays(-Math.Clamp(days, 1, 365)).ToString("O");
+            int removed = 0;
+            _db.Execute((conn, tx) =>
+            {
+                using var cmd = conn.CreateCommand();
+                cmd.Transaction = tx;
+                cmd.CommandText = "DELETE FROM wifi_signal_history WHERE ts_utc < $c;";
+                cmd.Parameters.AddWithValue("$c", cutoff);
+                removed = cmd.ExecuteNonQuery();
+            });
+            return removed;
+        }
+        catch { return 0; }
     }
 }

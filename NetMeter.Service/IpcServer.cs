@@ -328,6 +328,25 @@ public sealed class IpcServer : IDisposable
                     var prid = Deserialize<string>(req.Payload);
                     if (prid != null) _backend.RemoveProxyRoute(prid);
                     return new IpcResponse(true);
+                case "proxy_pac_status":
+                    return Ok(_backend.GetProxyPacStatus());
+                case "proxy_pac_run":
+                    return Ok(_backend.SetProxyPacRunning(Deserialize<bool>(req.Payload)));
+                case "proxy_launch":
+                    return Ok(_backend.LaunchProxyApp(Deserialize<string>(req.Payload) ?? ""));
+                case "landns_upstream":
+                    var ldu = Deserialize<SetLanDnsUpstreamCmd>(req.Payload);
+                    return Ok(ldu != null ? _backend.SetLanDnsUpstream(ldu.Mode, ldu.DohUrl) : _backend.GetLanDnsStatus());
+                case "wifi_signal_hist":
+                    return Ok(_backend.GetWifiSignalHistory());
+                case "fleet_get":
+                    return Ok(_backend.GetLanFleetSnapshot());
+                case "fleet_scan":
+                    return Ok(_backend.TriggerLanFleetScan());
+                case "fleet_export":
+                    return Ok(_backend.ExportLanFleetSummary(Deserialize<string>(req.Payload) ?? ""));
+                case "fleet_import_dir":
+                    return Ok(_backend.ImportLanFleetDirectory(Deserialize<string>(req.Payload) ?? ""));
                 default:
                     return new IpcResponse(false, Error: $"Unknown method: {req.Method}");
             }

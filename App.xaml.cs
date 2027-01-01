@@ -344,7 +344,8 @@ public partial class App : Application
             await Dispatcher.InvokeAsync(() =>
             {
                 Hub?.SyncFromSnapshot(snap);
-                _island?.UpdateSpeed(snap.DownBps, snap.UpBps, Settings.SpeedUnit, Settings.KillSwitch);
+                _island?.UpdateFromSnapshot(snap, Settings.SpeedUnit, FocusBooster?.ActiveApp,
+                    Settings.DynamicIslandAutoHideFullscreen, Settings.DynamicIslandMonitorIndex);
                 SurfaceLivePopups(snap);
             });
         }
@@ -570,7 +571,21 @@ public partial class App : Application
             {
                 _island = new DynamicIslandWindow();
                 _island.Clicked += () => OpenDashboard(DashboardPage.Home);
+                _island.ShieldClicked += () => OpenDashboard(DashboardPage.Shield);
+                _island.KillSwitchClicked += () =>
+                {
+                    Settings.KillSwitch = !Settings.KillSwitch;
+                    Settings.Commit();
+                    Task.Run(() => Backend?.SetKillSwitch(Settings.KillSwitch));
+                    ShowIslandEvent(Settings.KillSwitch ? "⛔ Kill Switch ON" : "✓ Kill Switch OFF",
+                        Settings.KillSwitch ? System.Windows.Media.Color.FromRgb(0xEF, 0x44, 0x44) : System.Windows.Media.Color.FromRgb(0x10, 0xB9, 0x81));
+                };
+                _island.PositionTopCenter(Settings.DynamicIslandMonitorIndex);
                 _island.Show();
+            }
+            else
+            {
+                _island.PositionTopCenter(Settings.DynamicIslandMonitorIndex);
             }
         }
         else if (_island != null)

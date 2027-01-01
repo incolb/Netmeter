@@ -30,8 +30,8 @@
                     BorderBrush="#88F59E0B" BorderThickness="1.2">
                 <DockPanel>
                     <Button DockPanel.Dock="Right" Style="{StaticResource PillButton}" Padding="12,5" FontSize="11.5"
-                            Click="OnRestartAdminClick" Content="🛡 Admin sifatida qayta ochish" />
-                    <TextBlock Text="⚠ Net.Booster ning BBRv2, Windows QoS (DSCP-46) va NIC LSOv2/EEE tuzatishlari ishlashi uchun dasturni Administrator huquqi bilan oching!"
+                            Click="OnRestartAdminClick" Content="{Binding [boost_admin_btn], Source={x:Static svc:Loc.Instance}}" />
+                    <TextBlock Text="{Binding [boost_admin_warn], Source={x:Static svc:Loc.Instance}}"
                                FontSize="12" FontWeight="SemiBold" Foreground="#F59E0B" VerticalAlignment="Center" TextWrapping="Wrap" Margin="0,0,12,0" />
                 </DockPanel>
             </Border>
@@ -48,7 +48,7 @@
                         <DockPanel Margin="0,0,0,6">
                             <TextBlock x:Name="LiveSpeedBadge" DockPanel.Dock="Right" FontSize="13" FontWeight="Bold"
                                        Foreground="{DynamicResource DownBrush}" Typography.NumeralAlignment="Tabular" VerticalAlignment="Center" />
-                            <TextBlock x:Name="TurboHeadlineText" FontSize="18" FontWeight="Bold" Text="Windows tarmoq steki tekshirilmoqda..." />
+                            <TextBlock x:Name="TurboHeadlineText" FontSize="18" FontWeight="Bold" Text="{Binding [boost_stack_scanning], Source={x:Static svc:Loc.Instance}}" />
                         </DockPanel>
                         <WrapPanel x:Name="StackBadgesPanel" Margin="0,0,0,8" />
                         <WrapPanel>
@@ -83,7 +83,7 @@
                         </StackPanel>
                     </DockPanel>
                     <TextBlock x:Name="IspThrottleVerdictText" FontSize="11.5" Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap" Margin="0,0,0,8"
-                               Text="Provayder Telegram, YouTube yoki GitHub tezligini cheklayaptimi — 1 klikda tekshiring." />
+                               Text="{Binding [boost_isp_hint], Source={x:Static svc:Loc.Instance}}" />
                     <ItemsControl x:Name="IspThrottleList" Focusable="False">
                         <ItemsControl.ItemsPanel>
                             <ItemsPanelTemplate>
@@ -122,21 +122,21 @@
                                        Text="1) Windows QoS DSCP-46 (Eng yuqori ustuvorlik) ni tanlangan ilovaga (.exe) biriktiradi.&#x0a;2) Har 2 soniyada yangi uyg'ongan fon ilovalarini avtomatik 12 KB/s ga tushirib turadi.&#x0a;3) Anti-Bufferbloat bilan TCP ACK larni himoya qiladi (upload navbati to'lib tezlik tushib ketmasligi uchun).&#x0a;Eslatma: agar masofaviy server (masalan Telegram Free DC) o'z tomonidan tezlikni cheklasa, Net.Booster buni pastdagi jonli grafik va tahlilda ochiq ko'rsatadi." />
                         </StackPanel>
                         <TextBlock Style="{StaticResource Hint}" Margin="0,0,0,8"
-                                   Text="Tanlangan ilova (Telegram, brauzer, bulut...) uzoq upload/download paytida maksimal tezlikni ushlab turishi uchun:" />
+                                   Text="{Binding [boost_focus_hint], Source={x:Static svc:Loc.Instance}}" />
                         <DockPanel Margin="0,0,0,8">
                             <Button x:Name="FocusStopBtn" DockPanel.Dock="Right" Style="{StaticResource DangerPillButton}" Padding="11,6" FontSize="11.5" Margin="6,0,0,0"
-                                    Click="OnStopFocusLaneClick" Visibility="Collapsed" Content="To'xtatish" />
+                                    Click="OnStopFocusLaneClick" Visibility="Collapsed" Content="{Binding [boost_stop_btn], Source={x:Static svc:Loc.Instance}}" />
                             <Button x:Name="FocusStartBtn" DockPanel.Dock="Right" Style="{StaticResource PillButton}" Padding="13,6" FontSize="11.5" Margin="8,0,0,0"
-                                    Click="OnStartFocusLaneClick" Content="🎯 Sustain Yoqish" />
+                                    Click="OnStartFocusLaneClick" Content="{Binding [boost_sustain_start], Source={x:Static svc:Loc.Instance}}" />
                             <ComboBox x:Name="FocusAppCombo" />
                         </DockPanel>
                         <TextBlock x:Name="FocusStatusText" FontSize="11.5" Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap" Margin="0,0,0,8"
-                                   Text="Sustain o'chiq — barcha ilovalar teng huquqda." />
+                                   Text="{Binding [boost_sustain_off], Source={x:Static svc:Loc.Instance}}" />
                         <Border Padding="8,6" CornerRadius="8" Background="{DynamicResource SegBg}" BorderBrush="{DynamicResource InsetBorder}" BorderThickness="1">
                             <StackPanel>
                                 <DockPanel Margin="0,0,0,4">
                                     <TextBlock x:Name="FocusTargetLiveText" DockPanel.Dock="Right" FontSize="11" FontWeight="Bold" Foreground="{DynamicResource UpBrush}" Typography.NumeralAlignment="Tabular" />
-                                    <TextBlock Text="Tanlangan ilova jonli tezlik grafigi (↓ / ↑):" FontSize="10.5" Foreground="{DynamicResource TextSecondary}" />
+                                    <TextBlock Text="{Binding [boost_focus_graph_lbl], Source={x:Static svc:Loc.Instance}}" FontSize="10.5" Foreground="{DynamicResource TextSecondary}" />
                                 </DockPanel>
                                 <v:GraphControl x:Name="FocusLiveGraph" Height="64" Capacity="45" ShowGrid="True" Interactive="False" />
                             </StackPanel>
@@ -155,15 +155,15 @@
                         <DockPanel Margin="0,0,0,12">
                             <CheckBox x:Name="AntiBloatToggle" DockPanel.Dock="Right" Style="{StaticResource Toggle}" Click="OnAntiBloatToggleClick" />
                             <StackPanel Margin="0,0,10,0">
-                                <TextBlock Text="Avto-Balanser (Anti-Bufferbloat)" FontWeight="SemiBold" FontSize="12.5" />
-                                <TextBlock Text="Yuklama 85%+ bo'lganda fon ilovalarini yumshoq cheklaydi" FontSize="11" Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap" />
+                                <TextBlock Text="{Binding [boost_antibloat_title], Source={x:Static svc:Loc.Instance}}" FontWeight="SemiBold" FontSize="12.5" />
+                                <TextBlock Text="{Binding [boost_antibloat_desc], Source={x:Static svc:Loc.Instance}}" FontSize="11" Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap" />
                             </StackPanel>
                         </DockPanel>
                         <DockPanel>
                             <CheckBox x:Name="KeepAliveToggle" DockPanel.Dock="Right" Style="{StaticResource Toggle}" Click="OnKeepAliveToggleClick" />
                             <StackPanel Margin="0,0,10,0">
-                                <TextBlock Text="Session Keep-Alive (Aloqa ushlagich)" FontWeight="SemiBold" FontSize="12.5" />
-                                <TextBlock x:Name="KeepAliveStatusText" Text="Uzoq upload/yuklash sessiyalarida NAT uzilishini oldini oladi" FontSize="11" Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap" />
+                                <TextBlock Text="{Binding [boost_keepalive_title], Source={x:Static svc:Loc.Instance}}" FontWeight="SemiBold" FontSize="12.5" />
+                                <TextBlock x:Name="KeepAliveStatusText" Text="{Binding [boost_keepalive_desc], Source={x:Static svc:Loc.Instance}}" FontSize="11" Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap" />
                             </StackPanel>
                         </DockPanel>
                     </StackPanel>
@@ -176,35 +176,35 @@
                     <DockPanel Margin="0,0,0,6">
                         <Border DockPanel.Dock="Right" Style="{StaticResource SegContainer}" Padding="2" VerticalAlignment="Center">
                             <StackPanel Orientation="Horizontal">
-                                <RadioButton x:Name="Str4" GroupName="tstr" Tag="4" Style="{StaticResource SegButton}" Padding="9,4" FontSize="11" Content="4 oqim" />
-                                <RadioButton x:Name="Str8" GroupName="tstr" Tag="8" Style="{StaticResource SegButton}" Padding="9,4" FontSize="11" IsChecked="True" Content="8 oqim" />
-                                <RadioButton x:Name="Str16" GroupName="tstr" Tag="16" Style="{StaticResource SegButton}" Padding="9,4" FontSize="11" Content="16 oqim" />
+                                <RadioButton x:Name="Str4" GroupName="tstr" Tag="4" Style="{StaticResource SegButton}" Padding="9,4" FontSize="11" Content="{Binding [boost_streams_4], Source={x:Static svc:Loc.Instance}}" />
+                                <RadioButton x:Name="Str8" GroupName="tstr" Tag="8" Style="{StaticResource SegButton}" Padding="9,4" FontSize="11" IsChecked="True" Content="{Binding [boost_streams_8], Source={x:Static svc:Loc.Instance}}" />
+                                <RadioButton x:Name="Str16" GroupName="tstr" Tag="16" Style="{StaticResource SegButton}" Padding="9,4" FontSize="11" Content="{Binding [boost_streams_16], Source={x:Static svc:Loc.Instance}}" />
                             </StackPanel>
                         </Border>
                         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                            <TextBlock Style="{StaticResource CardTitle}" Margin="0" Text="⚡ Ko'p Oqimli Turbo Yuklab Oluvchi (Multi-Stream Accelerator)" />
+                            <TextBlock Style="{StaticResource CardTitle}" Margin="0" Text="{Binding [boost_dl_title], Source={x:Static svc:Loc.Instance}}" />
                             <v:InfoTip Title="Nega ba'zi saytlardan yuklash sekin bo'ladi?"
                                        Text="Ko'p serverlar 1 ta brauzer ulanishini 1–2 MB/s ga cheklab qo'yadi, holbuki internet tezligingiz 50+ Mbit/s. Multi-Stream faylni 8 yoki 16 qismga bo'lib bir vaqtda parallel tortadi va internet kanalingizni to'liq band qiladi!" />
                         </StackPanel>
                     </DockPanel>
                     <TextBlock Style="{StaticResource Hint}" Margin="0,0,0,10"
-                               Text="Sekin yuklanayotgan to'g'ridan-to'g'ri fayl havolasini (URL) kiriting — NetMeter uni parallel oqimlarda maksimal tezlikda Downloads papkasiga yuklaydi:" />
+                               Text="{Binding [boost_dl_hint], Source={x:Static svc:Loc.Instance}}" />
 
                     <DockPanel Margin="0,0,0,10">
                         <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Margin="8,0,0,0">
                             <Button x:Name="ProbeUrlBtn" Style="{StaticResource PillButton}" Padding="11,6" FontSize="11.5" Margin="0,0,6,0"
-                                    Click="OnProbeUrlClick" Content="Tekshirish" />
+                                    Click="OnProbeUrlClick" Content="{Binding [boost_dl_probe], Source={x:Static svc:Loc.Instance}}" />
                             <Button x:Name="StartTurboDlBtn" Style="{StaticResource PillButton}" Padding="14,6" FontSize="12" FontWeight="Bold" Margin="0,0,6,0"
-                                    Click="OnStartTurboDownloadClick" Content="⚡ Turbo Yuklash" />
+                                    Click="OnStartTurboDownloadClick" Content="{Binding [boost_dl_start], Source={x:Static svc:Loc.Instance}}" />
                             <Button x:Name="CancelTurboDlBtn" Style="{StaticResource DangerPillButton}" Padding="11,6" FontSize="11.5"
-                                    Visibility="Collapsed" Click="OnCancelTurboDownloadClick" Content="To'xtatish" />
+                                    Visibility="Collapsed" Click="OnCancelTurboDownloadClick" Content="{Binding [boost_stop_btn], Source={x:Static svc:Loc.Instance}}" />
                         </StackPanel>
                         <TextBox x:Name="TurboUrlBox" Padding="10,6" Text="https://speed.cloudflare.com/__down?bytes=50000000" />
                     </DockPanel>
 
                     <DockPanel Margin="0,0,0,6">
                         <TextBlock x:Name="TurboDlSpeedText" DockPanel.Dock="Right" FontSize="13" FontWeight="Bold" Foreground="{DynamicResource DownBrush}" Typography.NumeralAlignment="Tabular" />
-                        <TextBlock x:Name="TurboDlStatusText" FontSize="12" Foreground="{DynamicResource TextSecondary}" Text="Sinov uchun tayyor havola kiritilgan — '⚡ Turbo Yuklash' ni bosing yoki o'zingizning havolangizni qo'ying." TextWrapping="Wrap" />
+                        <TextBlock x:Name="TurboDlStatusText" FontSize="12" Foreground="{DynamicResource TextSecondary}" Text="{Binding [boost_dl_ready], Source={x:Static svc:Loc.Instance}}" TextWrapping="Wrap" />
                     </DockPanel>
                     <ProgressBar x:Name="TurboTotalBar" Style="{StaticResource ShareBar}" Height="9" Minimum="0" Maximum="100" Value="0" Margin="0,0,0,10" />
 
@@ -231,7 +231,7 @@
                     </ItemsControl>
 
                     <Button x:Name="OpenSavedFileBtn" Style="{StaticResource PillButton}" Padding="11,5" FontSize="11.5" Margin="0,4,0,0"
-                            Visibility="Collapsed" Click="OnOpenSavedFileClick" Content="📂 Yuklangan faylni papkada ochish" />
+                            Visibility="Collapsed" Click="OnOpenSavedFileClick" Content="{Binding [boost_dl_open_folder], Source={x:Static svc:Loc.Instance}}" />
                 </StackPanel>
             </Border>
         </StackPanel>

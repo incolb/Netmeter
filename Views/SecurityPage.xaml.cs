@@ -156,6 +156,7 @@ public partial class SecurityPage : UserControl
     private string? _selectedCountryCode;
     private string? _selectedCountryName;
     private bool _syncing;
+    private bool _homeGeoLoaded;
 
     public SecurityPage()
     {
@@ -164,7 +165,27 @@ public partial class SecurityPage : UserControl
         WorldMap.AnyCountryPolygonClicked += SelectEmptyCountryForFlows;
         WorldMap.CountryClicked += cp => _ = ToggleCountryAsync(cp);
         Globe3D.CountryClicked += SelectCountryForFlows;
-        Loaded += (_, _) => _ = RefreshAllAsync();
+        Loaded += (_, _) =>
+        {
+            _ = RefreshAllAsync();
+            if (!_homeGeoLoaded) { _homeGeoLoaded = true; _ = ResolveGlobeHomeAsync(); }
+        };
+    }
+
+    private async Task ResolveGlobeHomeAsync()
+    {
+        try
+        {
+            using var http = new System.Net.Http.HttpClient { Timeout = TimeSpan.FromSeconds(5) };
+            var g = await NetInfo.GetGlobalAsync(http, default).ConfigureAwait(false);
+            if (g?.Lat is double lat && g.Lon is double lon)
+            {
+                string? code = GeoFirewallService.CountryCoords
+                    .FirstOrDefault(kv => !string.IsNullOrEmpty(g.Country) && kv.Value.Name.Equals(g.Country, StringComparison.OrdinalIgnoreCase)).Key;
+                await Dispatcher.InvokeAsync(() => Globe3D?.SetHomeCoordinates(lat, lon, code));
+            }
+        }
+        catch { }
     }
 
     private void OnMapDimChanged(object sender, RoutedEventArgs e)
@@ -514,8 +535,9 @@ public partial class SecurityPage : UserControl
         await RefreshAllAsync();
     }
 
-    // ---- 7.0: Per-App Split-Tunnel & SOCKS5/HTTP Proxy Manager ----
+    // ---- 7.0 / 7.1: Per-App Split-Tunnel, PAC Server & SOCKS5/HTTP Proxy Launcher ----
     private List<ProxyRouteRule> _proxyRules = new();
+    private ProxyPacStatus? _pacStatus;
 
     private async Task RefreshProxyRoutesAsync()
     {
@@ -525,6 +547,38 @@ public partial class SecurityPage : UserControl
         ProxyRoutesList.ItemsSource = list;
         if (ProxyEmptyText != null)
             ProxyEmptyText.Visibility = list.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+
+        _pacStatus = await Task.Run(() => _app.Backend.GetProxyPacStatus());
+        RenderPacStatus();
+    }
+
+    private void RenderPacStatus()
+    {
+        if (_pacStatus == null || ProxyPacStatusText == null || PacToggleBtn == null) return;
+        PacToggleBtn.Content = _pacStatus.Running ? "⏹ PAC O'chirish" : "🌐 PAC Server";
+        ProxyPacStatusText.Text = _pacStatus.Running
+            ? $"🟢 PAC faol: {_pacStatus.PacUrl} ({_pacStatus.ActiveRuleCount} ta qoida) — Windows Proxy → Script manziliga qo'ying"
+            : (!string.IsNullOrEmpty(_pacStatus.LastError) ? $"⚠ PAC xato: {_pacStatus.LastError}" : $"PAC serveri o'chiq ({_pacStatus.PacUrl})");
+    }
+
+    private async void OnTogglePacServerClick(object sender, RoutedEventArgs e)
+    {
+        bool next = !(_pacStatus?.Running == true);
+        _pacStatus = await Task.Run(() => _app.Backend.SetProxyPacRunning(next));
+        RenderPacStatus();
+    }
+
+    private void OnCopyPacUrlClick(object sender, RoutedEventArgs e)
+    {
+        string url = _pacStatus?.PacUrl ?? $"http://127.0.0.1:{SplitTunnelProxyService.DefaultPacPort}/proxy.pac";
+        try { Clipboard.SetText(url); ProxyStatusText.Text = $"✓ PAC URL nusxalandi: {url}"; } catch { }
+    }
+
+    private async void OnLaunchProxyAppClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button { Tag: string id }) return;
+        var res = await Task.Run(() => _app.Backend.LaunchProxyApp(id));
+        ProxyStatusText.Text = res.Message;
     }
 
     private async void OnAddProxyRouteClick(object sender, RoutedEventArgs e)
@@ -569,8 +623,10 @@ public partial class SecurityPage : UserControl
     {
         string host = (ProxyHostBox?.Text ?? "127.0.0.1").Trim();
         int.TryParse(ProxyPortBox?.Text, out int port);
-        ProxyStatusText.Text = $"Tekshirilmoqda: {host}:{port}...";
-        var res = await SplitTunnelProxyService.TestProxyAsync(host, port > 0 ? port : 1080);
+        string modeTag = (ProxyModeCombo?.SelectedItem as ComboBoxItem)?.Tag?.ToString() ?? "Socks5";
+        Enum.TryParse<ProxyRouteMode>(modeTag, out var mode);
+        ProxyStatusText.Text = $"Tekshirilmoqda: {host}:{port} ({mode})...";
+        var res = await SplitTunnelProxyService.TestProxyAsync(host, port > 0 ? port : 1080, expectedMode: mode);
         ProxyStatusText.Text = res.Message;
     }
 }

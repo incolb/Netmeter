@@ -2,7 +2,10 @@ using System.Buffers.Binary;
 using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Net;
+using System.Net.Http;
+using System.Net.Http.Headers;
 using System.Net.NetworkInformation;
+using System.Net.Security;
 using System.Net.Sockets;
 
 namespace TrafficMonitor.Services.Net;
@@ -18,19 +21,35 @@ public sealed record LanDnsServerStatus(
     long BlockedQueries,
     long CachedHits,
     List<LanDnsClientStat> Clients,
-    string LastError);
+    string LastError,
+    string UpstreamMode = "UDP",
+    long EncryptedQueries = 0);
 
 /// <summary>
 /// Butun uy tarmog'i uchun LAN DNS Ad-Shield Server (Telefon, Planshet, Smart TV — UDP:53):
 /// - Router DNS sifatida ushbu kompyuter LAN IP sini ko'rsatganda, uydagi barcha telefon va televizorlar
 ///   reklama, banner, Smart TV reklama va qimor domenlaridan 0ms da himoyalanadi.
-/// - Bloklanmagan so'rovlarni 60s tezkor kesh va Upstream DNS (1.1.1.1 / 8.8.8.8) orqali uzatadi.
+/// - NetMeter 7.1: Shifrlangan Upstream DNS qo'llovi — DoH (RFC 8484 HTTPS), DoT (RFC 7858 TLS:853)
+///   va avtomatik UDP:53 zaxira fallback bilan ISP DNS hijacking/DPI dan himoya qiladi.
 /// </summary>
 public sealed class LanDnsServerService : IDisposable
 {
     public const int DefaultPort = 53;
+    public const string DefaultDohUrl = "https://cloudflare-dns.com/dns-query";
+    public const string AdGuardDohUrl = "https://dns.adguard-dns.com/dns-query";
+    public const string Quad9DohUrl = "https://dns.quad9.net/dns-query";
+
     private const int MaxCacheEntries = 2048;
     private const int MaxClients = 256;
+
+    private static readonly HttpClient DohHttp = new(new SocketsHttpHandler
+    {
+        PooledConnectionLifetime = TimeSpan.FromMinutes(5),
+        ConnectTimeout = TimeSpan.FromSeconds(2)
+    })
+    {
+        Timeout = TimeSpan.FromMilliseconds(2600)
+    };
 
     private sealed class ClientCounter
     {
@@ -57,9 +76,17 @@ public sealed class LanDnsServerService : IDisposable
     private long _totalQueries;
     private long _blockedQueries;
     private long _cachedHits;
+    private long _encryptedQueries;
 
     public IPEndPoint UpstreamPrimary { get; set; } = new(IPAddress.Parse("1.1.1.1"), 53);
     public IPEndPoint UpstreamFallback { get; set; } = new(IPAddress.Parse("8.8.8.8"), 53);
+    /// <summary>Upstream protokoli: "UDP" | "DoH" (HTTPS RFC 8484) | "DoT" (TLS:853 RFC 7858).</summary>
+    public string UpstreamMode { get; set; } = "UDP";
+    public string DohEndpointUrl { get; set; } = DefaultDohUrl;
+    public string DotHost { get; set; } = "1.1.1.1";
+    public string DotServerName { get; set; } = "cloudflare-dns.com";
+    public int DotPort { get; set; } = 853;
+
     public bool SkipFirewallRule { get; set; }
     public bool IsRunning => _server != null && _cts != null && !_cts.IsCancellationRequested;
     public int BoundPort => _boundPort;
@@ -68,6 +95,17 @@ public sealed class LanDnsServerService : IDisposable
     {
         _shield = shield;
         _requestedPort = port;
+    }
+
+    public void ConfigureUpstream(string mode, string? dohUrl = null, string? dotHost = null, string? dotSni = null)
+    {
+        string m = (mode ?? "UDP").Trim();
+        UpstreamMode = m.Equals("DoH", StringComparison.OrdinalIgnoreCase) ? "DoH"
+            : m.Equals("DoT", StringComparison.OrdinalIgnoreCase) ? "DoT"
+            : "UDP";
+        if (!string.IsNullOrWhiteSpace(dohUrl)) DohEndpointUrl = dohUrl.Trim();
+        if (!string.IsNullOrWhiteSpace(dotHost)) DotHost = dotHost.Trim();
+        if (!string.IsNullOrWhiteSpace(dotSni)) DotServerName = dotSni.Trim();
     }
 
     public LanDnsServerStatus GetStatus()
@@ -83,16 +121,25 @@ public sealed class LanDnsServerService : IDisposable
             .Take(20)
             .ToList();
 
+        string upstreamLabel = UpstreamMode switch
+        {
+            "DoH" => $"DoH ({DohEndpointUrl})",
+            "DoT" => $"DoT ({DotServerName}:{DotPort})",
+            _ => UpstreamPrimary.Address.ToString()
+        };
+
         return new LanDnsServerStatus(
             IsRunning,
             lanIp,
             IsRunning ? _boundPort : _requestedPort,
-            UpstreamPrimary.Address.ToString(),
+            upstreamLabel,
             Interlocked.Read(ref _totalQueries),
             Interlocked.Read(ref _blockedQueries),
             Interlocked.Read(ref _cachedHits),
             clients,
-            _lastError);
+            _lastError,
+            UpstreamMode,
+            Interlocked.Read(ref _encryptedQueries));
     }
 
     public (bool Ok, string Message) Start()
@@ -117,7 +164,7 @@ public sealed class LanDnsServerService : IDisposable
                     EnsureFirewallRuleSafe();
 
                 _ = Task.Run(() => ReceiveLoopAsync(udp, _cts.Token));
-                return (true, $"LAN DNS Ad-Shield yoqildi — Router DNS: {_bindIp}");
+                return (true, $"LAN DNS Ad-Shield yoqildi ({UpstreamMode}) — Router DNS: {_bindIp}");
             }
             catch (SocketException sex)
             {
@@ -220,12 +267,26 @@ public sealed class LanDnsServerService : IDisposable
                 return;
             }
 
-            // 4) Upstream DNS (1.1.1.1 -> fallback 8.8.8.8) ga so'rov yuborish
-            byte[]? upstreamResp = await ForwardToUpstreamAsync(queryBytes, UpstreamPrimary, ct).ConfigureAwait(false)
-                                ?? await ForwardToUpstreamAsync(queryBytes, UpstreamFallback, ct).ConfigureAwait(false);
+            // 4) Upstream DNS (DoH / DoT shifrlangan kanal -> avtomatik UDP fallback)
+            byte[]? upstreamResp = null;
+            if (string.Equals(UpstreamMode, "DoH", StringComparison.OrdinalIgnoreCase))
+            {
+                upstreamResp = await ForwardToDohAsync(queryBytes, DohEndpointUrl, ct).ConfigureAwait(false);
+                if (upstreamResp != null) Interlocked.Increment(ref _encryptedQueries);
+            }
+            else if (string.Equals(UpstreamMode, "DoT", StringComparison.OrdinalIgnoreCase))
+            {
+                upstreamResp = await ForwardToDotAsync(queryBytes, DotHost, DotPort, DotServerName, ct).ConfigureAwait(false);
+                if (upstreamResp != null) Interlocked.Increment(ref _encryptedQueries);
+            }
+
+            upstreamResp ??= await ForwardToUpstreamAsync(queryBytes, UpstreamPrimary, ct).ConfigureAwait(false)
+                          ?? await ForwardToUpstreamAsync(queryBytes, UpstreamFallback, ct).ConfigureAwait(false);
 
             if (upstreamResp != null && upstreamResp.Length >= 12)
             {
+                // Transaction ID ni mijoz so'rovinikiga moslashtiramiz (DoH/DoT serveri 0 qaytarishi mumkin)
+                BinaryPrimitives.WriteUInt16BigEndian(upstreamResp.AsSpan(0, 2), q.TransactionId);
                 if (_cache.Count >= MaxCacheEntries) _cache.Clear();
                 _cache[cacheKey] = new CacheEntry(upstreamResp, DateTime.UtcNow.AddSeconds(60));
                 await server.SendAsync(upstreamResp, remote, ct).ConfigureAwait(false);
@@ -243,6 +304,81 @@ public sealed class LanDnsServerService : IDisposable
         if (_clients.TryGetValue(clientIp, out var existing)) return existing;
         if (_clients.Count >= MaxClients) _clients.Clear();
         return _clients.GetOrAdd(clientIp, _ => new ClientCounter());
+    }
+
+    /// <summary>RFC 8484 DNS-over-HTTPS (binary application/dns-message POST).</summary>
+    public static async Task<byte[]?> ForwardToDohAsync(byte[] query, string endpointUrl, CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(endpointUrl) || query.Length < 12) return null;
+        try
+        {
+            using var req = new HttpRequestMessage(HttpMethod.Post, endpointUrl);
+            req.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/dns-message"));
+            var content = new ByteArrayContent(query);
+            content.Headers.ContentType = new MediaTypeHeaderValue("application/dns-message");
+            req.Content = content;
+
+            using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            timeoutCts.CancelAfter(TimeSpan.FromMilliseconds(2400));
+            using var resp = await DohHttp.SendAsync(req, timeoutCts.Token).ConfigureAwait(false);
+            if (!resp.IsSuccessStatusCode) return null;
+            byte[] body = await resp.Content.ReadAsByteArrayAsync(timeoutCts.Token).ConfigureAwait(false);
+            return body.Length >= 12 ? body : null;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    /// <summary>RFC 7858 DNS-over-TLS (TLS:853, 2-bayt uzunlik prefiksli DNS xabari).</summary>
+    public static async Task<byte[]?> ForwardToDotAsync(byte[] query, string host, int port, string serverName, CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(host) || query.Length < 12 || query.Length > 4096) return null;
+        try
+        {
+            using var tcp = new TcpClient();
+            using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            timeoutCts.CancelAfter(TimeSpan.FromMilliseconds(2400));
+            await tcp.ConnectAsync(host, port, timeoutCts.Token).ConfigureAwait(false);
+
+            await using var ssl = new SslStream(tcp.GetStream(), leaveInnerStreamOpen: false);
+            await ssl.AuthenticateAsClientAsync(new SslClientAuthenticationOptions
+            {
+                TargetHost = string.IsNullOrWhiteSpace(serverName) ? host : serverName
+            }, timeoutCts.Token).ConfigureAwait(false);
+
+            byte[] framed = new byte[2 + query.Length];
+            BinaryPrimitives.WriteUInt16BigEndian(framed.AsSpan(0, 2), (ushort)query.Length);
+            query.CopyTo(framed, 2);
+            await ssl.WriteAsync(framed, timeoutCts.Token).ConfigureAwait(false);
+            await ssl.FlushAsync(timeoutCts.Token).ConfigureAwait(false);
+
+            byte[] lenBuf = new byte[2];
+            if (!await ReadExactAsync(ssl, lenBuf, timeoutCts.Token).ConfigureAwait(false)) return null;
+            int respLen = BinaryPrimitives.ReadUInt16BigEndian(lenBuf);
+            if (respLen is < 12 or > 8192) return null;
+
+            byte[] resp = new byte[respLen];
+            if (!await ReadExactAsync(ssl, resp, timeoutCts.Token).ConfigureAwait(false)) return null;
+            return resp;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    private static async Task<bool> ReadExactAsync(System.IO.Stream stream, byte[] buffer, CancellationToken ct)
+    {
+        int offset = 0;
+        while (offset < buffer.Length)
+        {
+            int n = await stream.ReadAsync(buffer.AsMemory(offset, buffer.Length - offset), ct).ConfigureAwait(false);
+            if (n <= 0) return false;
+            offset += n;
+        }
+        return true;
     }
 
     private static async Task<byte[]?> ForwardToUpstreamAsync(byte[] query, IPEndPoint upstream, CancellationToken ct)

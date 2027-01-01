@@ -14,15 +14,15 @@
                     <Border DockPanel.Dock="Right" Style="{StaticResource SegContainer}" VerticalAlignment="Center">
                         <StackPanel Orientation="Horizontal">
                             <RadioButton x:Name="SetModeSimple" GroupName="expmode_set" Tag="Simple" Style="{StaticResource SegButton}"
-                                         Padding="14,6" Checked="OnChipChecked" Content="Oddiy" />
+                                         Padding="14,6" Checked="OnChipChecked" Content="{Binding [set_mode_simple], Source={x:Static svc:Loc.Instance}}" />
                             <RadioButton x:Name="SetModeAdvanced" GroupName="expmode_set" Tag="Advanced" Style="{StaticResource SegButton}"
-                                         Padding="14,6" Checked="OnChipChecked" Content="Advanced (Pro)" />
+                                         Padding="14,6" Checked="OnChipChecked" Content="{Binding [set_mode_advanced], Source={x:Static svc:Loc.Instance}}" />
                         </StackPanel>
                     </Border>
                     <StackPanel VerticalAlignment="Center" Margin="0,0,14,0">
-                        <TextBlock Style="{StaticResource CardTitle}" Margin="0,0,0,2" Text="Interfeys rejimi (Oddiy / Advanced)" />
+                        <TextBlock Style="{StaticResource CardTitle}" Margin="0,0,0,2" Text="{Binding [set_exp_mode_title], Source={x:Static svc:Loc.Instance}}" />
                         <TextBlock Style="{StaticResource Hint}" Margin="0" TextWrapping="Wrap"
-                                   Text="Oddiy rejimda faqat eng asosiy trafik ko'rsatkichlari ko'rinadi; Advanced barcha 70+ pro vositalarni ochadi." />
+                                   Text="{Binding [set_exp_mode_hint], Source={x:Static svc:Loc.Instance}}" />
                     </StackPanel>
                 </DockPanel>
             </Border>
@@ -311,9 +311,9 @@
                         <Button Style="{StaticResource PillButton}" Margin="0,0,10,8" Click="OnOpenData"
                                 Content="{Binding [set_open_data], Source={x:Static svc:Loc.Instance}}" />
                         <Button Style="{StaticResource PillButton}" Margin="0,0,10,8" Click="OnExportBackupBundle"
-                                Content="🔐 Zaxira eksport (.nmbackup)" />
+                                Content="{Binding [set_cfg_export], Source={x:Static svc:Loc.Instance}}" />
                         <Button Style="{StaticResource PillButton}" Margin="0,0,10,8" Click="OnImportBackupBundle"
-                                Content="📥 Zaxira import (.nmbackup)" />
+                                Content="{Binding [set_cfg_import], Source={x:Static svc:Loc.Instance}}" />
                         <Button Style="{StaticResource PillButton}" Margin="0,0,10,8" Click="OnClearStats"
                                 Content="{Binding [set_reset_stats], Source={x:Static svc:Loc.Instance}}" />
                         <Button Style="{StaticResource PillButton}" Margin="0,0,10,8" Click="OnClearAppStats"
@@ -323,21 +323,21 @@
                     </WrapPanel>
 
                     <!-- #12 Trafik narxi kalkulyatori (1 GB narxi) -->
-                    <TextBlock Style="{StaticResource Label}" Margin="0,16,0,6" Text="Trafik xarajat kalkulyatori (1 GB narxi)" />
+                    <TextBlock Style="{StaticResource Label}" Margin="0,16,0,6" Text="{Binding [set_cost_title], Source={x:Static svc:Loc.Instance}}" />
                     <StackPanel Orientation="Horizontal">
                         <TextBox x:Name="PricePerGbBox" Width="90" Padding="8,5" Margin="0,0,8,0" Text="0" />
                         <TextBox x:Name="CurrencyBox" Width="64" Padding="8,5" Margin="0,0,8,0" Text="UZS" />
-                        <Button Style="{StaticResource PillButton}" Padding="12,5" Click="OnSaveCostSettings" Content="Saqlash" />
+                        <Button Style="{StaticResource PillButton}" Padding="12,5" Click="OnSaveCostSettings" Content="{Binding [set_save_btn], Source={x:Static svc:Loc.Instance}}" />
                     </StackPanel>
 
                     <!-- 1-Klik Zaxira / Ko'chirish (.nmbackup) + Baza & Kesh Gigiyenasi -->
-                    <TextBlock Style="{StaticResource Label}" Margin="0,20,0,6" Text="💾 Zaxira va Boshqa Kompyuterga Ko'chirish (.nmbackup)" />
+                    <TextBlock Style="{StaticResource Label}" Margin="0,20,0,6" Text="{Binding [set_full_backup_title], Source={x:Static svc:Loc.Instance}}" />
                     <TextBlock Style="{StaticResource Hint}" Margin="0,0,0,8" TextWrapping="Wrap"
-                               Text="Barcha statistika, NetLimiter qoidalari, DNS qalqon ro'yxatlari va sozlamalarni bitta SHA-256 tekshirilgan faylga saqlaydi." />
+                               Text="{Binding [set_full_backup_hint], Source={x:Static svc:Loc.Instance}}" />
                     <WrapPanel>
-                        <Button Style="{StaticResource PillButton}" Padding="11,6" Margin="0,0,8,6" Click="OnExportBackupClick" Content="📤 Zaxira olish (.nmbackup)" />
-                        <Button Style="{StaticResource PillButton}" Padding="11,6" Margin="0,0,8,6" Click="OnRestoreBackupClick" Content="📥 Zaxiradan tiklash" />
-                        <Button Style="{StaticResource PillButton}" Padding="11,6" Margin="0,0,0,6" Click="OnOptimizeDbCacheClick" Content="🧹 DB &amp; Kesh optimizatsiya" />
+                        <Button Style="{StaticResource PillButton}" Padding="11,6" Margin="0,0,8,6" Click="OnExportBackupClick" Content="{Binding [set_backup_export], Source={x:Static svc:Loc.Instance}}" />
+                        <Button Style="{StaticResource PillButton}" Padding="11,6" Margin="0,0,8,6" Click="OnRestoreBackupClick" Content="{Binding [set_backup_restore], Source={x:Static svc:Loc.Instance}}" />
+                        <Button Style="{StaticResource PillButton}" Padding="11,6" Margin="0,0,0,6" Click="OnOptimizeDbCacheClick" Content="{Binding [set_backup_optimize], Source={x:Static svc:Loc.Instance}}" />
                     </WrapPanel>
                     <TextBlock x:Name="BackupStatusText" Style="{StaticResource Hint}" Margin="0,2,0,0" TextWrapping="Wrap" />
 
@@ -346,21 +346,21 @@
                     <TextBlock Style="{StaticResource Hint}" Margin="0,0,0,8" TextWrapping="Wrap"
                                Text="{Binding [set_presets_hint], Source={x:Static svc:Loc.Instance}}" />
                     <WrapPanel>
-                        <Button Style="{StaticResource PillButton}" Padding="11,6" Margin="0,0,6,6" Tag="gaming" Click="OnApplyPresetClick" Content="🎮 O'yinchi" />
-                        <Button Style="{StaticResource PillButton}" Padding="11,6" Margin="0,0,6,6" Tag="work" Click="OnApplyPresetClick" Content="💼 Ish &amp; Fokus" />
-                        <Button Style="{StaticResource PillButton}" Padding="11,6" Margin="0,0,6,6" Tag="family" Click="OnApplyPresetClick" Content="👨‍👩‍👧 Oila" />
-                        <Button Style="{StaticResource PillButton}" Padding="11,6" Margin="0,0,6,6" Tag="hotspot" Click="OnApplyPresetClick" Content="📶 Hotspot" />
-                        <Button Style="{StaticResource DangerPillButton}" Padding="11,6" Margin="0,0,0,6" Click="OnClearPresetsClick" Content="✕ Preset tozalash" />
+                        <Button Style="{StaticResource PillButton}" Padding="11,6" Margin="0,0,6,6" Tag="gaming" Click="OnApplyPresetClick" Content="{Binding [set_preset_gaming], Source={x:Static svc:Loc.Instance}}" />
+                        <Button Style="{StaticResource PillButton}" Padding="11,6" Margin="0,0,6,6" Tag="work" Click="OnApplyPresetClick" Content="{Binding [set_preset_work], Source={x:Static svc:Loc.Instance}}" />
+                        <Button Style="{StaticResource PillButton}" Padding="11,6" Margin="0,0,6,6" Tag="family" Click="OnApplyPresetClick" Content="{Binding [set_preset_family], Source={x:Static svc:Loc.Instance}}" />
+                        <Button Style="{StaticResource PillButton}" Padding="11,6" Margin="0,0,6,6" Tag="hotspot" Click="OnApplyPresetClick" Content="{Binding [set_preset_hotspot], Source={x:Static svc:Loc.Instance}}" />
+                        <Button Style="{StaticResource DangerPillButton}" Padding="11,6" Margin="0,0,0,6" Click="OnClearPresetsClick" Content="{Binding [set_preset_clear], Source={x:Static svc:Loc.Instance}}" />
                     </WrapPanel>
                     <TextBlock x:Name="PresetStatusText" Style="{StaticResource Hint}" Margin="0,2,0,0" TextWrapping="Wrap" />
 
                     <!-- 7.0: Disk & Baza Parvarishi + Legacy error.log tozalash + Self-Check -->
                     <TextBlock Style="{StaticResource Label}" Margin="0,20,0,6" Text="{Binding [set_maint_title], Source={x:Static svc:Loc.Instance}}" />
                     <WrapPanel>
-                        <Button Style="{StaticResource PillButton}" Padding="11,6" Margin="0,0,6,6" Click="OnScanMaintClick" Content="🔍 Tekshirish" />
-                        <Button Style="{StaticResource PillButton}" Padding="11,6" Margin="0,0,6,6" Click="OnCleanLegacyLogsClick" Content="🗑 Eski loglarni tozalash" />
-                        <Button Style="{StaticResource PillButton}" Padding="11,6" Margin="0,0,6,6" Click="OnPruneVacuumDbClick" Content="⚡ VACUUM &amp; 180k Retention" />
-                        <Button Style="{StaticResource PillButton}" Padding="11,6" Margin="0,0,0,6" Click="OnSelfCheckClick" Content="🩺 Konflikt Self-Check" />
+                        <Button Style="{StaticResource PillButton}" Padding="11,6" Margin="0,0,6,6" Click="OnScanMaintClick" Content="{Binding [set_maint_scan], Source={x:Static svc:Loc.Instance}}" />
+                        <Button Style="{StaticResource PillButton}" Padding="11,6" Margin="0,0,6,6" Click="OnCleanLegacyLogsClick" Content="{Binding [set_maint_clean], Source={x:Static svc:Loc.Instance}}" />
+                        <Button Style="{StaticResource PillButton}" Padding="11,6" Margin="0,0,6,6" Click="OnPruneVacuumDbClick" Content="{Binding [set_maint_vacuum], Source={x:Static svc:Loc.Instance}}" />
+                        <Button Style="{StaticResource PillButton}" Padding="11,6" Margin="0,0,0,6" Click="OnSelfCheckClick" Content="{Binding [set_maint_selfcheck], Source={x:Static svc:Loc.Instance}}" />
                     </WrapPanel>
                     <TextBlock x:Name="MaintStatusText" Style="{StaticResource Hint}" Margin="0,2,0,0" TextWrapping="Wrap" />
 
@@ -368,8 +368,8 @@
                     <TextBlock Style="{StaticResource Label}" Margin="0,20,0,6" Text="{Binding [set_snap_title], Source={x:Static svc:Loc.Instance}}" />
                     <WrapPanel Margin="0,0,0,6">
                         <TextBox x:Name="SnapLabelBox" Width="170" Padding="7,5" Margin="0,0,6,6" Text="DNS/Hosts Backup" />
-                        <Button Style="{StaticResource PillButton}" Padding="11,6" Margin="0,0,6,6" Click="OnCreateSnapshotClick" Content="📸 Nuqta olish" />
-                        <Button Style="{StaticResource PillButton}" Padding="11,6" Margin="0,0,0,6" Click="OnRefreshSnapshotsClick" Content="🔄 Yangilash" />
+                        <Button Style="{StaticResource PillButton}" Padding="11,6" Margin="0,0,6,6" Click="OnCreateSnapshotClick" Content="{Binding [set_snap_take], Source={x:Static svc:Loc.Instance}}" />
+                        <Button Style="{StaticResource PillButton}" Padding="11,6" Margin="0,0,0,6" Click="OnRefreshSnapshotsClick" Content="{Binding [set_snap_refresh], Source={x:Static svc:Loc.Instance}}" />
                     </WrapPanel>
                     <ItemsControl x:Name="SnapshotsList" Focusable="False">
                         <ItemsControl.ItemTemplate>
@@ -379,7 +379,7 @@
                                         <Button DockPanel.Dock="Right" Style="{StaticResource IconButton}" Width="22" Height="22"
                                                 Tag="{Binding Id}" Click="OnDeleteSnapshotClick" Content="&#xE711;" />
                                         <Button DockPanel.Dock="Right" Style="{StaticResource PillButton}" Padding="8,3" FontSize="10.5" Margin="0,0,6,0"
-                                                Tag="{Binding Id}" Click="OnRestoreSnapshotClick" Content="↺ Tiklash" />
+                                                Tag="{Binding Id}" Click="OnRestoreSnapshotClick" Content="{Binding [set_snap_restore], Source={x:Static svc:Loc.Instance}}" />
                                         <TextBlock Text="{Binding Label}" FontSize="12" FontWeight="SemiBold" VerticalAlignment="Center" />
                                     </DockPanel>
                                 </Border>
@@ -416,30 +416,30 @@
                         <CheckBox x:Name="TaskbarPillToggle" DockPanel.Dock="Right" Style="{StaticResource Toggle}"
                                   VerticalAlignment="Center" Click="OnToggleClick" />
                         <StackPanel>
-                            <TextBlock Style="{StaticResource Label}" Margin="0" Text="Windows Taskbar mini-kapsula" />
+                            <TextBlock Style="{StaticResource Label}" Margin="0" Text="{Binding [set_taskbar_pill], Source={x:Static svc:Loc.Instance}}" />
                             <TextBlock Style="{StaticResource Hint}" Margin="0,4,12,0" TextWrapping="Wrap"
-                                       Text="Soat yonida doimiy turadigan juda ixcham ↓/↑ tezlik kapsulasi." />
+                                       Text="{Binding [set_taskbar_pill_hint], Source={x:Static svc:Loc.Instance}}" />
                         </StackPanel>
                     </DockPanel>
                     <DockPanel Margin="0,16,0,0">
                         <CheckBox x:Name="BreathingGlassToggle" DockPanel.Dock="Right" Style="{StaticResource Toggle}"
                                   VerticalAlignment="Center" Click="OnToggleClick" />
                         <StackPanel>
-                            <TextBlock Style="{StaticResource Label}" Margin="0" Text="Breathing Glass (Trafikka sezgir fon)" />
+                            <TextBlock Style="{StaticResource Label}" Margin="0" Text="{Binding [set_breathing_glass], Source={x:Static svc:Loc.Instance}}" />
                             <TextBlock Style="{StaticResource Hint}" Margin="0,4,12,0" TextWrapping="Wrap"
-                                       Text="Tarmoq yuklamasi oshganda oyna foni nuri mayin o'zgarib turadi." />
+                                       Text="{Binding [set_breathing_glass_hint], Source={x:Static svc:Loc.Instance}}" />
                         </StackPanel>
                     </DockPanel>
                     <DockPanel Margin="0,16,0,0">
                         <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
                             <Button Style="{StaticResource PillButton}" Padding="9,4" FontSize="11" Margin="0,0,8,0"
-                                    Click="OnTestSoundClick" Content="🔔 Sinash" />
+                                    Click="OnTestSoundClick" Content="{Binding [set_test_btn], Source={x:Static svc:Loc.Instance}}" />
                             <CheckBox x:Name="SoundAlertsToggle" Style="{StaticResource Toggle}" Click="OnToggleClick" />
                         </StackPanel>
                         <StackPanel>
-                            <TextBlock Style="{StaticResource Label}" Margin="0" Text="Tovushli signallar (Soundscape)" />
+                            <TextBlock Style="{StaticResource Label}" Margin="0" Text="{Binding [set_soundscape], Source={x:Static svc:Loc.Instance}}" />
                             <TextBlock Style="{StaticResource Hint}" Margin="0,4,12,0" TextWrapping="Wrap"
-                                       Text="Uzilish, yuklama tugashi va xavfsizlik hodisalarida minimalist tovush." />
+                                       Text="{Binding [set_soundscape_hint], Source={x:Static svc:Loc.Instance}}" />
                         </StackPanel>
                     </DockPanel>
 
@@ -530,19 +530,30 @@
                         </WrapPanel>
                         <TextBlock x:Name="WebhookStatusText" FontSize="11" Foreground="{DynamicResource TextSecondary}" />
 
-                        <!-- 7.0: Dynamic Island, Radial Wheel (Alt+N) & Gaming HUD Editor -->
+                        <!-- 7.0 / 7.1: Dynamic Island v2, Radial Wheel (Alt+N) & Gaming HUD Editor -->
                         <DockPanel Margin="0,16,0,6">
                             <CheckBox x:Name="IslandToggle" DockPanel.Dock="Right" Style="{StaticResource Toggle}" Click="OnIslandToggleClick" />
                             <StackPanel>
                                 <TextBlock Style="{StaticResource Label}" Margin="0" Text="{Binding [set_island_title], Source={x:Static svc:Loc.Instance}}" />
-                                <TextBlock Style="{StaticResource Hint}" Margin="0,2,10,0" Text="Ekran yuqori markazida jonli tezlik va ogohlantirish orolchasi." />
+                                <TextBlock Style="{StaticResource Hint}" Margin="0,2,10,0" Text="{Binding [set_island_hint], Source={x:Static svc:Loc.Instance}}" />
                             </StackPanel>
                         </DockPanel>
+                        <DockPanel Margin="0,8,0,6">
+                            <CheckBox x:Name="IslandAutoHideToggle" DockPanel.Dock="Right" Style="{StaticResource Toggle}" Click="OnIslandAutoHideClick" />
+                            <StackPanel>
+                                <TextBlock Style="{StaticResource Label}" Margin="0" Text="{Binding [set_island_autohide], Source={x:Static svc:Loc.Instance}}" />
+                                <TextBlock Style="{StaticResource Hint}" Margin="0,2,10,0" Text="{Binding [set_island_autohide_hint], Source={x:Static svc:Loc.Instance}}" />
+                            </StackPanel>
+                        </DockPanel>
+                        <WrapPanel Margin="0,4,0,6" VerticalAlignment="Center">
+                            <TextBlock Text="{Binding [set_island_monitor], Source={x:Static svc:Loc.Instance}}" FontSize="11.5" Foreground="{DynamicResource TextSecondary}" VerticalAlignment="Center" Margin="0,0,8,4" />
+                            <ComboBox x:Name="IslandMonitorCombo" Width="160" Margin="0,0,0,4" SelectionChanged="OnIslandMonitorChanged" />
+                        </WrapPanel>
                         <DockPanel Margin="0,10,0,6">
                             <CheckBox x:Name="RadialToggle" DockPanel.Dock="Right" Style="{StaticResource Toggle}" Click="OnRadialToggleClick" />
                             <StackPanel>
                                 <TextBlock Style="{StaticResource Label}" Margin="0" Text="{Binding [set_radial_title], Source={x:Static svc:Loc.Instance}}" />
-                                <TextBlock Style="{StaticResource Hint}" Margin="0,2,10,0" Text="Alt+N bosilganda kursor atrofida 6-tugmali tezkor doiraviy menyu." />
+                                <TextBlock Style="{StaticResource Hint}" Margin="0,2,10,0" Text="{Binding [set_radial_hint], Source={x:Static svc:Loc.Instance}}" />
                             </StackPanel>
                         </DockPanel>
                         <WrapPanel Margin="0,8,0,0" VerticalAlignment="Center">
@@ -570,7 +581,7 @@
                                 Click="OnApplyUpdate" Visibility="Collapsed"
                                 Content="{Binding [set_apply_update], Source={x:Static svc:Loc.Instance}}" />
                         <Button Style="{StaticResource PillButton}" Margin="0,0,0,8"
-                                Click="OnOpenOnboardingClick" Content="✨ Tezkor sozlash ustasi" />
+                                Click="OnOpenOnboardingClick" Content="{Binding [set_onboarding_btn], Source={x:Static svc:Loc.Instance}}" />
                     </WrapPanel>
                     <TextBlock x:Name="UpdateStatusText" Style="{StaticResource Hint}" Margin="0,2,0,0" TextWrapping="Wrap" />
                     <TextBlock Style="{StaticResource Label}" Margin="0,20,0,4"

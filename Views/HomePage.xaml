@@ -9,9 +9,9 @@
             <DockPanel Margin="0,0,0,16">
                 <StackPanel x:Name="HomeProQuickBar" Orientation="Horizontal" DockPanel.Dock="Right" VerticalAlignment="Center">
                     <Button Style="{StaticResource PillButton}" Padding="9,7" FontSize="11.5" Margin="0,0,6,0"
-                            Click="OnOpenGadgetsClick" Content="🧩 Vidjetlar" ToolTip="#65 Ish stoli mini-vidjetlari (Spidometr, Shield, Top-3)" />
+                            Click="OnOpenGadgetsClick" Content="{Binding [home_widgets_btn], Source={x:Static svc:Loc.Instance}}" ToolTip="#65 Ish stoli mini-vidjetlari (Spidometr, Shield, Top-3)" />
                     <Button Style="{StaticResource PillButton}" Padding="10,7" FontSize="12" Margin="0,0,8,0"
-                            Click="OnCustomizeBentoClick" Content="⊞ Tartiblash" ToolTip="Bento kartochkalarni yashirish/ko'rsatish" />
+                            Click="OnCustomizeBentoClick" Content="{Binding [home_customize_btn], Source={x:Static svc:Loc.Instance}}" ToolTip="Bento kartochkalarni yashirish/ko'rsatish" />
                     <Button Style="{StaticResource PillButton}" Padding="12,7" FontSize="12" Margin="0,0,8,0"
                             Click="OnQuickGamingClick" Content="🎮 Gaming" />
                     <Button Style="{StaticResource PillButton}" Padding="12,7" FontSize="12" Margin="0,0,8,0"
@@ -248,7 +248,7 @@
 
                 <Border x:Name="TachoCard" Grid.Column="0" Style="{StaticResource CardPanel}" Margin="0,0,12,0" Padding="12">
                     <StackPanel>
-                        <TextBlock Style="{StaticResource Label}" HorizontalAlignment="Center" Margin="0,0,0,2" Text="JONLI SPIDOMETR" />
+                        <TextBlock Style="{StaticResource Label}" HorizontalAlignment="Center" Margin="0,0,0,2" Text="{Binding [home_tacho_title], Source={x:Static svc:Loc.Instance}}" />
                         <v:TachometerGaugeControl x:Name="HomeTacho" Height="142" />
                     </StackPanel>
                 </Border>
@@ -256,7 +256,7 @@
                 <Border x:Name="StreamCard" Grid.Column="1" Style="{StaticResource CardPanel}" Margin="0,0,12,0" Padding="16">
                     <StackPanel>
                         <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
-                            <TextBlock Style="{StaticResource CardTitle}" Margin="0" Text="🎬 Strim &amp; Qo'ng'iroq Tayyorligi" />
+                            <TextBlock Style="{StaticResource CardTitle}" Margin="0" Text="{Binding [home_stream_title], Source={x:Static svc:Loc.Instance}}" />
                             <v:InfoTip Title="Strim &amp; Qo'ng'iroq Tayyorligi" Text="Oxirgi tezlik testi natijalari va joriy ping asosida 4K HDR video, 1080p60 strim, Zoom HD va Cloud Gaming ga tayyorlikni baholaydi." />
                         </StackPanel>
                         <WrapPanel Margin="0,0,0,8">
@@ -279,7 +279,7 @@
 
                 <Border x:Name="InsightsCard" Grid.Column="2" Style="{StaticResource CardPanel}" Padding="16">
                     <StackPanel>
-                        <TextBlock Style="{StaticResource CardTitle}" Margin="0,0,0,8" Text="💡 Tarmoq Maslahatchisi" />
+                        <TextBlock Style="{StaticResource CardTitle}" Margin="0,0,0,8" Text="{Binding [home_insights_title], Source={x:Static svc:Loc.Instance}}" />
                         <StackPanel x:Name="InsightsPanel" />
                     </StackPanel>
                 </Border>

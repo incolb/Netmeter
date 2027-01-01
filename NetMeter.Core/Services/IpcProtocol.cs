@@ -51,6 +51,7 @@ public sealed record ToggleCustomFilterUrlCmd(string Id, bool Enabled);
 public sealed record SetLanTrustCmd(string Mac, string CustomName, bool Trusted);
 public sealed record SetCountryBlockedCmd(string Code, bool Blocked);
 public sealed record ConfigureAutopilotCmd(bool GamingAutopilot, bool SsidAutoProfile, bool VpnKillSwitch);
+public sealed record SetLanDnsUpstreamCmd(string Mode, string DohUrl);
 
 public sealed record BackendSnapshot(
     double DownBps,

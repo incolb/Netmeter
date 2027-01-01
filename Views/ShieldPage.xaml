@@ -180,6 +180,9 @@
                                 <Border Margin="6,0,0,0" Padding="7,2" CornerRadius="6" Background="#2238BDF8" VerticalAlignment="Center">
                                     <TextBlock x:Name="ExtRulesCountText" Text="DNR tayyor" FontSize="10" FontWeight="Bold" Foreground="#38BDF8" />
                                 </Border>
+                                <Border x:Name="ExtVerBadge" Margin="6,0,0,0" Padding="7,2" CornerRadius="6" Background="#2410B981" VerticalAlignment="Center">
+                                    <TextBlock x:Name="ExtVerText" Text="✓ v4.0.0" FontSize="10" FontWeight="Bold" Foreground="#10B981" />
+                                </Border>
                             </WrapPanel>
                             <TextBlock x:Name="ExtStatusText" FontSize="11.5" Foreground="{DynamicResource TextSecondary}" Margin="0,3,0,0"
                                        Text="{Binding [shield_ext_hint_short], Source={x:Static svc:Loc.Instance}}" TextWrapping="Wrap" />
@@ -598,7 +601,7 @@
                                     </StackPanel>
                                 </Border>
                                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                    <TextBlock Style="{StaticResource CardTitle}" Margin="0" Text="🔐 Lokal HTTPS Ad-Filter Proxy" />
+                                    <TextBlock Style="{StaticResource CardTitle}" Margin="0" Text="{Binding [shield_https_proxy_title], Source={x:Static svc:Loc.Instance}}" />
                                     <v:InfoTip Title="Lokal HTTPS Ad-Filter Proxy (Ixtiyoriy Pro)"
                                                Text="• Brauzer kengaytmasisiz va desktop/WebView2/Electron ilovalar ichidagi HTTPS video-reklama (YouTube JSON, HLS .m3u8, DASH, VAST) hamda HTML bannerlarni tozalaydi.&#x0a;• Banklar, gov.uz, payme.uz, click.uz, uzcard, login va Telegram HECH QACHON shifrdan ochilmaydi (avtomatik passthrough).&#x0a;• Avval lokal CA sertifikatni o'rnating, so'ng Proxy ni yoqing; o'chirganda Windows sozlamalari darhol asl holiga qaytadi." />
                                 </StackPanel>
@@ -656,7 +659,7 @@
                                     </StackPanel>
                                 </Border>
                                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                    <TextBlock Style="{StaticResource CardTitle}" Margin="0" Text="📡 Uy LAN DNS Server (Telefon &amp; TV)" />
+                                    <TextBlock Style="{StaticResource CardTitle}" Margin="0" Text="{Binding [shield_lan_dns_title], Source={x:Static svc:Loc.Instance}}" />
                                     <v:InfoTip Title="Butun Uy Tarmog'i uchun LAN DNS Ad-Shield"
                                                Text="• Ushbu kompyuterda UDP:53 DNS serverini ishga tushiradi.&#x0a;• Wi-Fi routeringizning DHCP/DNS sozlamasiga ushbu kompyuter IP manzilini kiritsangiz, uydagi barcha telefon, planshet va Samsung/LG/Android TV lardagi reklama, banner va qimor saytlari 0 ms da bloklanadi." />
                                 </StackPanel>
@@ -665,14 +668,22 @@
                             <TextBlock x:Name="LanDnsHintText" Style="{StaticResource Hint}" Margin="0,0,0,10" TextWrapping="Wrap"
                                        Text="Router DNS manzili tayyorlanmoqda..." />
 
-                            <WrapPanel Margin="0,0,0,10">
+                            <WrapPanel Margin="0,0,0,10" VerticalAlignment="Center">
                                 <Button x:Name="LanDnsToggleBtn" Style="{StaticResource PillButton}" Padding="12,6" FontSize="11.5" Margin="0,0,6,6"
                                         Click="OnToggleLanDnsClick" Content="▶ LAN DNS Yoqish" />
-                                <Button Style="{StaticResource PillButton}" Padding="10,6" FontSize="11.5" Margin="0,0,0,6"
+                                <Button Style="{StaticResource PillButton}" Padding="10,6" FontSize="11.5" Margin="0,0,6,6"
                                         Click="OnCopyLanDnsIpClick" Content="📋 IP nusxalash" />
+                                <ComboBox x:Name="LanDnsUpstreamCombo" Width="168" Margin="0,0,0,6" SelectionChanged="OnLanDnsUpstreamChanged"
+                                          ToolTip="Shifrlangan Upstream DNS (ISP DPI/hijacking dan himoya)">
+                                    <ComboBoxItem Tag="UDP|1.1.1.1" Content="UDP · Cloudflare 1.1.1.1" />
+                                    <ComboBoxItem Tag="DoH|https://cloudflare-dns.com/dns-query" Content="🔒 DoH · Cloudflare" />
+                                    <ComboBoxItem Tag="DoH|https://dns.adguard-dns.com/dns-query" Content="🔒 DoH · AdGuard" />
+                                    <ComboBoxItem Tag="DoH|https://dns.quad9.net/dns-query" Content="🔒 DoH · Quad9" />
+                                    <ComboBoxItem Tag="DoT|1.1.1.1" Content="🔒 DoT · TLS :853" />
+                                </ComboBox>
                             </WrapPanel>
 
-                            <UniformGrid Columns="3" Margin="0,0,0,8">
+                            <UniformGrid Columns="4" Margin="0,0,0,8">
                                 <Border Margin="0,0,6,0" Padding="8,6" CornerRadius="8" Background="{DynamicResource SegBg}">
                                     <StackPanel>
                                         <TextBlock Text="So'rovlar" FontSize="10" Foreground="{DynamicResource TextSecondary}" />
@@ -685,10 +696,16 @@
                                         <TextBlock x:Name="LanDnsBlockedText" Text="0" FontSize="15" FontWeight="Bold" Foreground="#F43F5E" Typography.NumeralAlignment="Tabular" />
                                     </StackPanel>
                                 </Border>
-                                <Border Padding="8,6" CornerRadius="8" Background="{DynamicResource SegBg}">
+                                <Border Margin="0,0,6,0" Padding="8,6" CornerRadius="8" Background="{DynamicResource SegBg}">
                                     <StackPanel>
                                         <TextBlock Text="Kesh 0ms" FontSize="10" Foreground="{DynamicResource TextSecondary}" />
                                         <TextBlock x:Name="LanDnsCacheText" Text="0" FontSize="15" FontWeight="Bold" Foreground="#10B981" Typography.NumeralAlignment="Tabular" />
+                                    </StackPanel>
+                                </Border>
+                                <Border Padding="8,6" CornerRadius="8" Background="{DynamicResource SegBg}">
+                                    <StackPanel>
+                                        <TextBlock Text="🔒 DoH/DoT" FontSize="10" Foreground="{DynamicResource TextSecondary}" />
+                                        <TextBlock x:Name="LanDnsEncText" Text="0" FontSize="15" FontWeight="Bold" Foreground="#38BDF8" Typography.NumeralAlignment="Tabular" />
                                     </StackPanel>
                                 </Border>
                             </UniformGrid>

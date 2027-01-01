@@ -288,6 +288,18 @@ public partial class SettingsPage : UserControl
             if (ProGeneralPanel != null) ProGeneralPanel.Visibility = S.IsAdvanced ? Visibility.Visible : Visibility.Collapsed;
             GlobalHotkeysToggle.IsChecked = S.GlobalHotkeysEnabled;
             if (IslandToggle != null) IslandToggle.IsChecked = S.DynamicIslandEnabled;
+            if (IslandAutoHideToggle != null) IslandAutoHideToggle.IsChecked = S.DynamicIslandAutoHideFullscreen;
+            if (IslandMonitorCombo != null)
+            {
+                int scCount = Math.Max(1, System.Windows.Forms.Screen.AllScreens.Length);
+                if (IslandMonitorCombo.Items.Count != scCount)
+                {
+                    IslandMonitorCombo.Items.Clear();
+                    for (int mi = 0; mi < scCount; mi++)
+                        IslandMonitorCombo.Items.Add($"Monitor {mi + 1}" + (System.Windows.Forms.Screen.AllScreens[mi].Primary ? " (Primary)" : ""));
+                }
+                IslandMonitorCombo.SelectedIndex = Math.Clamp(S.DynamicIslandMonitorIndex, 0, scCount - 1);
+            }
             if (RadialToggle != null) RadialToggle.IsChecked = S.RadialHotkeyEnabled;
             LiveTrayMeterToggle.IsChecked = S.LiveTrayMeterEnabled;
             AutoMonthlyArchiveToggle.IsChecked = S.AutoMonthlyReportEnabled;
@@ -687,6 +699,19 @@ public partial class SettingsPage : UserControl
         S.Commit();
     }
 
+    private void OnIslandAutoHideClick(object sender, RoutedEventArgs e)
+    {
+        S.DynamicIslandAutoHideFullscreen = IslandAutoHideToggle.IsChecked == true;
+        S.Commit();
+    }
+
+    private void OnIslandMonitorChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_loading || IslandMonitorCombo == null || IslandMonitorCombo.SelectedIndex < 0) return;
+        S.DynamicIslandMonitorIndex = IslandMonitorCombo.SelectedIndex;
+        S.Commit();
+    }
+
     private void OnRadialToggleClick(object sender, RoutedEventArgs e)
     {
         S.RadialHotkeyEnabled = RadialToggle.IsChecked == true;
@@ -786,12 +811,12 @@ public partial class SettingsPage : UserControl
     // #35 Soundscape test
     private void OnTestSoundClick(object sender, RoutedEventArgs e) => SoundscapeService.Play(SoundCue.Success, true);
 
-    // #39 1-faylli shifrlangan zaxira (.nmbackup) Eksport & Import
+    // #39 1-faylli parolli sozlamalar paketi (.nmconfig) Eksport & Import
     private void OnExportBackupBundle(object sender, RoutedEventArgs e)
     {
-        var pwd = PromptWindow.Ask(Window.GetWindow(this), "Shifrlangan zaxira (.nmbackup)", "Zaxira fayli uchun parol kiriting:", isPassword: true);
+        var pwd = PromptWindow.Ask(Window.GetWindow(this), "Shifrlangan sozlamalar (.nmconfig)", "Paket uchun parol kiriting:", isPassword: true);
         if (string.IsNullOrWhiteSpace(pwd)) return;
-        var dlg = new SaveFileDialog { Filter = "NetMeter Backup (*.nmbackup)|*.nmbackup", FileName = $"NetMeter-Backup-{DateTime.Now:yyyyMMdd}.nmbackup" };
+        var dlg = new SaveFileDialog { Filter = "NetMeter Encrypted Config (*.nmconfig)|*.nmconfig", FileName = $"NetMeter-Config-{DateTime.Now:yyyyMMdd}.nmconfig" };
         if (dlg.ShowDialog() != true) return;
         try
         {
@@ -806,16 +831,16 @@ public partial class SettingsPage : UserControl
                 UrlFilterRules = _app.Backend.GetShieldSnapshot().UrlRules ?? new()
             };
             File.WriteAllBytes(dlg.FileName, BackupBundleService.Encrypt(payload, pwd));
-            MessageBox.Show("Shifrlangan zaxira saqlandi!", "NetMeter", MessageBoxButton.OK, MessageBoxImage.Information);
+            MessageBox.Show("Shifrlangan sozlamalar paketi (.nmconfig) saqlandi!", "NetMeter", MessageBoxButton.OK, MessageBoxImage.Information);
         }
         catch (Exception ex) { MessageBox.Show(ex.Message, "NetMeter", MessageBoxButton.OK, MessageBoxImage.Warning); }
     }
 
     private void OnImportBackupBundle(object sender, RoutedEventArgs e)
     {
-        var dlg = new OpenFileDialog { Filter = "NetMeter Backup (*.nmbackup)|*.nmbackup" };
+        var dlg = new OpenFileDialog { Filter = "NetMeter Config (*.nmconfig;*.nmbackup)|*.nmconfig;*.nmbackup" };
         if (dlg.ShowDialog() != true) return;
-        var pwd = PromptWindow.Ask(Window.GetWindow(this), "Zaxirani tiklash", "Zaxira fayli parolini kiriting:", isPassword: true);
+        var pwd = PromptWindow.Ask(Window.GetWindow(this), "Sozlamalarni tiklash", "Fayl parolini kiriting:", isPassword: true);
         if (string.IsNullOrWhiteSpace(pwd)) return;
         try
         {
