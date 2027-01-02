@@ -1,26 +1,62 @@
-# NetMeter 2.0.0
+# NetMeter
 
-Windows 10/11 (x64) uchun real-vaqt internet trafik monitori, ilova/sayt statistikasi, faol ulanishlar boshqaruvi va WinDivert 2.2 asosidagi NetLimiter.
+Real-time network usage and per-app traffic controls for Windows 10 and 11 x64. The desktop interface supports Uzbek, Russian and English.
 
-## Arxitektura (`NetMeter.sln`)
-- **`NetMeter.Core`** (`net8.0-windows`, `AllowUnsafeBlocks=true`) — SQLite WAL baza (`NetMeterDb`), `AppPaths` (`%ProgramData%\NetMeter` + 1.4.1 migratsiyasi), ETW monitoring (`EtwNetworkMonitor`), WinDivert 2.2 (`WinDivertNative`, `WinDivertEngine`, `TlsSniParser`, `PacketShaper`, `LimitEngine`), `ActiveConnectionsService`, `UptimeMonitor`, `AlertEngine`, `ExportService`, `UpdateChecker`, IPC protokoli (`LocalBackend` / `RemotePipeBackend`).
-- **`NetMeter.Service`** (`net8.0-windows`, LocalSystem Windows xizmati) — `NetMeterWorker`, `IpcServer` (Named Pipe: `"NetMeter.Service.Pipe"`), fon rejimida avtomatik yangilanish (Auto-Update).
-- **`NetMeter`** (`net8.0-windows`, WPF + WinForms NotifyIcon, `asInvoker`) — taskbar vidjeti, tray menyusi, Statistika / Ilovalar / Jonli / Ulanishlar / Tezlik / NetLimiter / Sozlamalar sahifalari (Uz/Ru/En).
-- **`NetMeter.Tests`** (xUnit) — baza, migratsiya, paket shakllantirish, TLS SNI, tarif/ogohlantirishlar, eksport/yangilanish va Named Pipe IPC roundtrip testlari.
+[Latest Windows release](https://github.com/incolb/Netmeter/releases/latest) · [Build history](https://github.com/incolb/Netmeter/actions/workflows/release.yml) · [Report an issue](https://github.com/incolb/Netmeter/issues)
 
-## Build, Test va Installer
-Talablar: `.NET 8 SDK` va `Inno Setup 6`.
+**O‘zbekcha** — NetMeter qaysi ilova qancha internet ishlatayotganini ko‘rsatadi. Dasturda trafik tarixini ko‘rish, faol ulanishlarni tekshirish va alohida ilovaga tezlik chegarasini qo‘yish mumkin.
+
+**Русский** — NetMeter показывает расход трафика по приложениям, историю и активные подключения. Для первой установки откройте **Releases → Assets** и выберите `NetMeter-Installer.exe`.
+
+## Windows’ga o‘rnatish
+
+[Releases](https://github.com/incolb/Netmeter/releases/latest) sahifasidagi **Assets** ro‘yxatidan kerakli faylni tanlang.
+
+| Fayl | Vazifasi |
+| --- | --- |
+| `NetMeter-Installer.exe` | Yangi kompyuterga o‘rnatish |
+| `NetMeter-Update.zip` | Mavjud dastur fayllarini yangilash uchun paket |
+| `SHA256.txt` | Yuklangan faylning nazorat summasini solishtirish |
+| `incolb.NetMeter.yaml` | WinGet uchun paket tavsifi |
+
+Yuklangan faylni tekshirish uchun shu papkada PowerShell oching va buyruqni bajaring.
 
 ```powershell
-# Testlarni ishga tushirish
-dotnet test NetMeter.sln -c Release
-
-# O'rnatuvchi (dist\NetMeter-Installer.exe) yig'ish
-powershell -NoProfile -ExecutionPolicy Bypass -File .\build-installer.ps1
+Get-FileHash .\NetMeter-Installer.exe -Algorithm SHA256
 ```
 
-## Avtomatik yangilanish (Auto-Update)
-1. Yangi versiya chiqarishda `NetMeter.csproj`, `NetMeter.Core/NetMeter.Core.csproj` va `NetMeter.Service/NetMeter.Service.csproj` ichidagi `<Version>` ni oshiring (masalan, `2.0.1`) va `main` ga push qiling.
-2. `.github/workflows/release.yml` avtomatik testlarni o‘tkazadi, `NetMeter-Installer.exe` ni yig‘adi va GitHub Release (`v2.0.1`) ga yuklaydi.
-3. O‘rnatilgan `NetMeter.Service` (har 6 soatda va ishga tushganda 30 s dan keyin) GitHub Releases API (`incolb/Netmeter`) ni tekshiradi, yangi installerni yuklab olib `/VERYSILENT /SUPPRESSMSGBOXES /NORESTART` rejimida avtomatik yangilaydi.
-   > Eslatma: Ochiq (tokensiz) auto-update ishlashi uchun GitHub repozitoriysi **Public** bo‘lishi kerak.
+Natijani aynan shu versiyadagi `SHA256.txt` faylining `NetMeter-Installer.exe` qatori bilan solishtiring. Qiymatlar farq qilsa, o‘rnatishni to‘xtating.
+
+## Dastlabki tekshiruv
+
+1. NetMeter’ni oching va interfeys tilini tanlang.
+2. **Ilovalar** bo‘limidan brauzeringizni toping. Brauzerda kichik fayl yuklab, qabul qilingan trafik qiymati o‘zgarishini tekshiring.
+3. Statistikani kuzatish uchun tezlik cheklovlari yoki ulanish qoidalarini o‘zgartirish shart emas.
+4. Xato uchrasa, [Issues](https://github.com/incolb/Netmeter/issues) bo‘limida Windows va dastur versiyasi, takrorlash qadamlari, kutilgan va amaldagi natijani yozing. IP manzillar, domenlar, foydalanuvchi nomlari va shaxsiy trafik tarixini yashiring.
+
+## Components
+
+| Project | Responsibilities |
+| --- | --- |
+| [NetMeter](NetMeter.csproj) | WPF interface, tray controls, widget and localized views |
+| [NetMeter.Core](NetMeter.Core) | ETW traffic measurement, SQLite storage, WinDivert integration, reporting and update checks |
+| [NetMeter.Service](NetMeter.Service) | Background Windows service and communication over the `NetMeter.Service.Pipe` named pipe |
+| [NetMeter.Tests](NetMeter.Tests) | xUnit tests for storage, migration, traffic rules and service communication |
+
+The service and desktop application share data under `%ProgramData%\NetMeter`. Treat the database, settings and exported reports as private data.
+
+## Build and test
+
+Use Windows x64, the .NET 8 SDK and Inno Setup 6. Run these commands in PowerShell from the repository root.
+
+```powershell
+dotnet test NetMeter.sln -c Release
+if ($LASTEXITCODE -ne 0) { throw 'Tests failed' }
+.\build-installer.ps1
+```
+
+The installer is written to `dist\NetMeter-Installer.exe`. See [project notes](PROJECT_STATE.md), [engineering guidance](AGENTS.md) and [font notices](THIRD-PARTY-FONTS.md).
+
+## Publishing a version
+
+Keep the version in all three application project files synchronized. The [Windows workflow](.github/workflows/release.yml) derives the release tag from `NetMeter.csproj`. It runs on pushes to `main`, version tags and manual dispatch. A successful run can replace files in an existing release when the version is unchanged. Check the release impact before merging.
